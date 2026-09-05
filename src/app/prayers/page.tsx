@@ -1,187 +1,619 @@
-
 "use client";
 
-import * as React from "react";
-import { useAuth } from "@/components/auth-provider";
-import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import { onSinglePrayerProgressUpdate, updatePrayerProgress } from "@/lib/dataService";
-import type { PrayerProgress, FamilyMember } from "@/lib/data";
-import { cn } from "@/lib/utils";
-import { startOfWeek, addDays, format, subWeeks, addWeeks, isSameDay, parseISO } from 'date-fns';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useAuth } from '@/components/auth-provider';
+import { db } from '@/lib/firebase';
+import { doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { format, subDays, addDays, isToday, parseISO, startOfWeek } from 'date-fns';
 import { tr } from 'date-fns/locale';
-import { useToast } from "@/hooks/use-toast";
-import { Heart, ChevronLeft, ChevronRight } from "lucide-react";
+import { useToast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
+import { 
+  Sunrise, Sun, CloudMoon, Sunset, Moon, Sparkles, Heart, Compass, 
+  MapPin, Clock, RotateCcw, Plus, Minus, Check, Award, ChevronLeft, ChevronRight,
+  BookOpen, Users, Volume2, Flame, X, Target, Share2, CheckCircle2
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Badge } from '@/components/ui/badge';
+import type { FamilyMember } from '@/lib/data';
 
-const prayerTimes = ["Sabah", "Öğle", "İkindi", "Akşam", "Yatsı"];
+// --- PRAYER CONSTANTS ---
+interface PrayerDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  icon: any;
+  rakats: string;
+  color: string;
+  accent: string;
+}
 
-const dayLabels = [
-    { full: "Pazartesi", short: "Pzt" },
-    { full: "Salı", short: "Sal" },
-    { full: "Çarşamba", short: "Çar" },
-    { full: "Perşembe", short: "Per" },
-    { full: "Cuma", short: "Cum" },
-    { full: "Cumartesi", short: "Cmt" },
-    { full: "Pazar", short: "Paz" }
+const PRAYERS: PrayerDef[] = [
+  { id: 'fajr', name: 'Sabah', subtitle: '2 Sünnet + 2 Farz', icon: Sunrise, rakats: '4 Rekat', color: 'text-amber-500', accent: 'bg-amber-50 dark:bg-amber-950/30' },
+  { id: 'dhuhr', name: 'Öğle', subtitle: '4 İlk Sünnet + 4 Farz + 2 Son Sünnet', icon: Sun, rakats: '10 Rekat', color: 'text-sky-500', accent: 'bg-sky-50 dark:bg-sky-950/30' },
+  { id: 'asr', name: 'İkindi', subtitle: '4 Sünnet + 4 Farz', icon: CloudMoon, rakats: '8 Rekat', color: 'text-purple-500', accent: 'bg-purple-50 dark:bg-purple-950/30' },
+  { id: 'maghrib', name: 'Akşam', subtitle: '3 Farz + 2 Sünnet', icon: Sunset, rakats: '5 Rekat', color: 'text-orange-500', accent: 'bg-orange-50 dark:bg-orange-950/30' },
+  { id: 'isha', name: 'Yatsı', subtitle: '4 İlk Sünnet + 4 Farz + 2 Son Sünnet + 3 Vitir', icon: Moon, rakats: '13 Rekat', color: 'text-indigo-500', accent: 'bg-indigo-50 dark:bg-indigo-950/30' },
 ];
 
-export default function PrayerTrackerPage() {
-    const { familyMembers } = useAuth();
-    const [selectedMember, setSelectedMember] = React.useState<FamilyMember | null>(null);
-    const [prayerProgress, setPrayerProgress] = React.useState<PrayerProgress | null>(null);
-    const [currentDate, setCurrentDate] = React.useState(new Date());
-    const { toast } = useToast();
-    
-    const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
-    const weekEnd = addDays(weekStart, 6);
-    const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+const NAFILE_PRAYERS = [
+  { id: 'teheccud', name: 'Teheccüd', time: 'Gece', desc: 'Gecenin üçte birinde kılınan mübarek namaz', rakats: '2-8 Rekat', icon: Moon, color: 'text-indigo-500' },
+  { id: 'israk', name: 'İşrak', time: 'Sabah / Kuşluk Başı', desc: 'Güneş doğup 45 dk geçtikten sonra', rakats: '2 Rekat', icon: Sunrise, color: 'text-amber-500' },
+  { id: 'duha', name: 'Kuşluk (Duha)', time: 'Öğle Öncesi', desc: 'Güneşin yükseldiği kuşluk vaktinde', rakats: '4-8 Rekat', icon: Sun, color: 'text-emerald-500' },
+  { id: 'evvabin', name: 'Evvabin', time: 'Akşam Sonrası', desc: 'Akşam namazından hemen sonra', rakats: '6 Rekat', icon: Sunset, color: 'text-orange-500' },
+  { id: 'sukur', name: 'Şükür / Hacet', time: 'Her Zaman', desc: 'Şükretmek veya bir murat için', rakats: '2 Rekat', icon: Sparkles, color: 'text-cyan-500' },
+];
 
-    React.useEffect(() => {
-        if (familyMembers.length > 0 && !selectedMember) {
-            const child = familyMembers.find(m => m.role.includes('Çocuk'));
-            setSelectedMember(child || familyMembers[0]);
-        }
-    }, [familyMembers, selectedMember]);
+const CITIES = [
+  { id: 'istanbul', name: 'İstanbul', lat: 41.0082, lng: 28.9784, baseOffset: 0 },
+  { id: 'ankara', name: 'Ankara', lat: 39.9334, lng: 32.8597, baseOffset: -14 },
+  { id: 'izmir', name: 'İzmir', lat: 38.4237, lng: 27.1428, baseOffset: 8 },
+  { id: 'bursa', name: 'Bursa', lat: 40.1885, lng: 29.0610, baseOffset: 1 },
+  { id: 'antalya', name: 'Antalya', lat: 36.8969, lng: 30.7133, baseOffset: -3 },
+  { id: 'konya', name: 'Konya', lat: 37.8746, lng: 32.4932, baseOffset: -7 },
+  { id: 'adana', name: 'Adana', lat: 37.0000, lng: 35.3213, baseOffset: -16 },
+  { id: 'gaziantep', name: 'Gaziantep', lat: 37.0662, lng: 37.3833, baseOffset: -22 },
+  { id: 'kayseri', name: 'Kayseri', lat: 38.7205, lng: 35.4826, baseOffset: -14 },
+  { id: 'trabzon', name: 'Trabzon', lat: 41.0027, lng: 39.7168, baseOffset: -26 },
+  { id: 'diyarbakir', name: 'Diyarbakır', lat: 37.9144, lng: 40.2306, baseOffset: -30 },
+  { id: 'samsun', name: 'Samsun', lat: 41.2867, lng: 36.3300, baseOffset: -16 },
+];
 
-    React.useEffect(() => {
-        if (!selectedMember) return;
+const DHIKR_PRESETS = [
+  { id: 'subhanallah', text: 'سُبْحَانَ اللَّهِ', tr: 'Sübhanallâh', desc: 'Allah her türlü noksanlıktan uzaktır', target: 33 },
+  { id: 'alhamdulillah', text: 'الْحَمْدُ لِلَّهِ', tr: 'Elhamdülillâh', desc: 'Hamd ve övgü yalnızca Allah’adır', target: 33 },
+  { id: 'allahuakbar', text: 'اللَّهُ أَكْبَرُ', tr: 'Allâhuekber', desc: 'Allah her şeyden büyüktür', target: 33 },
+  { id: 'tevhid', text: 'لاَ إِلٰهَ إِلاَّ اللَّهُ', tr: 'Lâ ilâhe illallâh', desc: 'Allah’tan başka ilah yoktur', target: 100 },
+  { id: 'istigfar', text: 'أَسْتَغْفِرُ اللَّهَ', tr: 'Estağfirullâh', desc: 'Allah’tan bağışlanma dilerim', target: 100 },
+  { id: 'salavat', text: 'اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ', tr: 'Allâhümme Salli Alâ Muhammed', desc: 'Peygamberimize salat ve selam olsun', target: 100 },
+  { id: 'lahavle', text: 'لاَ حَوْلَ وَلاَ قُوَّةَ إِلاَّ بِاللَّهِ', tr: 'Lâ havle velâ kuvvete illâ billâh', desc: 'Güç ve kuvvet ancak Allah’ındır', target: 100 },
+  { id: 'serbest', text: 'Zikir & Tesbih', tr: 'Serbest Zikir', desc: 'Kendi hedefini belirle', target: 99 },
+];
 
-        const unsub = onSinglePrayerProgressUpdate(selectedMember.id, (progress) => {
-            setPrayerProgress(progress);
+function calculatePrayerTimes(cityId: string, targetDate: Date = new Date()) {
+  const city = CITIES.find(c => c.id === cityId) || CITIES[0];
+  const startOfYearDate = new Date(targetDate.getFullYear(), 0, 0);
+  const diff = targetDate.getTime() - startOfYearDate.getTime();
+  const oneDay = 1000 * 60 * 60 * 24;
+  const dayOfYear = Math.floor(diff / oneDay);
+
+  const declination = 23.45 * Math.sin(((2 * Math.PI) / 365) * (dayOfYear - 81));
+  const seasonalMinutes = Math.round(declination * 2.2);
+
+  let fajrMin = 5 * 60 + 15 - seasonalMinutes + city.baseOffset;
+  let sunriseMin = 6 * 60 + 40 - seasonalMinutes + city.baseOffset;
+  let dhuhrMin = 13 * 60 + 10 + city.baseOffset;
+  let asrMin = 16 * 60 + 45 + seasonalMinutes + city.baseOffset;
+  let maghribMin = 19 * 60 + 35 + seasonalMinutes + city.baseOffset;
+  let ishaMin = 21 * 60 + 0 + seasonalMinutes + city.baseOffset;
+
+  const toTimeString = (minutes: number) => {
+    const norm = (minutes + 1440) % 1440;
+    const h = Math.floor(norm / 60).toString().padStart(2, '0');
+    const m = (norm % 60).toString().padStart(2, '0');
+    return `${h}:${m}`;
+  };
+
+  return [
+    { id: 'fajr', name: 'İmsak / Sabah', time: toTimeString(fajrMin), minutes: fajrMin },
+    { id: 'sunrise', name: 'Güneş', time: toTimeString(sunriseMin), minutes: sunriseMin },
+    { id: 'dhuhr', name: 'Öğle', time: toTimeString(dhuhrMin), minutes: dhuhrMin },
+    { id: 'asr', name: 'İkindi', time: toTimeString(asrMin), minutes: asrMin },
+    { id: 'maghrib', name: 'Akşam', time: toTimeString(maghribMin), minutes: maghribMin },
+    { id: 'isha', name: 'Yatsı', time: toTimeString(ishaMin), minutes: ishaMin },
+  ];
+}
+
+function getEstimatedHijriDate(date: Date): string {
+  const gregorianYear = date.getFullYear();
+  const gregorianMonth = date.getMonth() + 1;
+  const gregorianDay = date.getDate();
+
+  const jd = Math.floor((1461 * (gregorianYear + 4800 + Math.floor((gregorianMonth - 14) / 12))) / 4)
+    + Math.floor((367 * (gregorianMonth - 2 - 12 * (Math.floor((gregorianMonth - 14) / 12)))) / 12)
+    - Math.floor((3 * (Math.floor((gregorianYear + 4900 + Math.floor((gregorianMonth - 14) / 12)) / 100))) / 4)
+    + gregorianDay - 32075;
+
+  let l = jd - 1948440 + 10632;
+  const n = Math.floor((l - 1) / 10631);
+  l = l - 10631 * n + 354;
+  const j = (Math.floor((10985 - l) / 5316)) * (Math.floor((50 * l) / 17719)) + (Math.floor(l / 5670)) * (Math.floor((43 * l) / 15238));
+  l = l - (Math.floor((30 - j) / 15)) * (Math.floor((17719 * j) / 50)) - (Math.floor(j / 16)) * (Math.floor((15238 * j) / 43)) + 29;
+  const hijriMonth = Math.floor((24 * l) / 709);
+  const hijriDay = l - Math.floor((709 * hijriMonth) / 24);
+  const hijriYear = 30 * n + j - 30;
+
+  const hijriMonths = [
+    'Muharrem', 'Safer', 'Rebiülevvel', 'Rebiülahir', 'Cemaziyelevvel', 'Cemaziyelahir',
+    'Recep', 'Şaban', 'Ramazan', 'Şevval', 'Zilkade', 'Zilhicce'
+  ];
+
+  const monthName = hijriMonths[(hijriMonth - 1) % 12] || 'Ramazan';
+  return `${hijriDay} ${monthName} ${hijriYear}`;
+}
+
+export default function PrayersPage() {
+  const { user, familyMembers } = useAuth();
+  const { toast } = useToast();
+
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [selectedMember, setSelectedMember] = useState<FamilyMember | null>(null);
+  const [selectedCity, setSelectedCity] = useState<string>('istanbul');
+  const [activeTab, setActiveTab] = useState<'daily' | 'nafile' | 'dhikr' | 'kaza'>('daily');
+  const [loading, setLoading] = useState(true);
+
+  const [prayerData, setPrayerData] = useState<any>({
+    completions: {},
+    congregations: {},
+    nafileCompletions: {},
+    kazaCounters: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0, witr: 0 },
+    dhikrStats: { totalCount: 0 },
+  });
+
+  const [isCityModalOpen, setIsCityModalOpen] = useState(false);
+  const [isDhikrSelectModalOpen, setIsDhikrSelectModalOpen] = useState(false);
+
+  // Dhikr Counter State
+  const [currentDhikrIndex, setCurrentDhikrIndex] = useState(0);
+  const [dhikrCount, setDhikrCount] = useState(0);
+  const [dhikrLaps, setDhikrLaps] = useState(0);
+
+  const activeDhikr = DHIKR_PRESETS[currentDhikrIndex];
+  const dateKey = format(selectedDate, 'yyyy-MM-dd');
+
+  const currentTargetMemberId = selectedMember?.id || user?.uid || '';
+
+  useEffect(() => {
+    if (familyMembers.length > 0 && !selectedMember) {
+      setSelectedMember(familyMembers[0]);
+    }
+  }, [familyMembers, selectedMember]);
+
+  useEffect(() => {
+    if (!currentTargetMemberId) return;
+
+    setLoading(true);
+    const docRef = doc(db, 'prayerProgress', currentTargetMemberId);
+    const unsubscribe = onSnapshot(docRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        setPrayerData({
+          completions: data.completions || {},
+          congregations: data.congregations || {},
+          nafileCompletions: data.nafileCompletions || {},
+          kazaCounters: data.kazaCounters || { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0, witr: 0 },
+          dhikrStats: data.dhikrStats || { totalCount: 0 },
         });
+      } else {
+        setPrayerData({
+          completions: {},
+          congregations: {},
+          nafileCompletions: {},
+          kazaCounters: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0, witr: 0 },
+          dhikrStats: { totalCount: 0 },
+        });
+      }
+      setLoading(false);
+    }, (err) => {
+      setLoading(false);
+    });
 
-        return () => unsub();
-    }, [selectedMember]);
+    return () => unsubscribe();
+  }, [currentTargetMemberId]);
 
-    const handlePrayerToggle = async (dayKey: string, prayerName: string) => {
-        if (!selectedMember) return;
-    
-        const allCompletions = JSON.parse(JSON.stringify(prayerProgress?.completions || {}));
-    
-        const dayCompletions: string[] = allCompletions[dayKey] || [];
-        
-        const isCompleted = dayCompletions.includes(prayerName);
-        const newDayCompletions = isCompleted
-            ? dayCompletions.filter((p: string) => p !== prayerName)
-            : [...dayCompletions, prayerName];
-            
-        allCompletions[dayKey] = newDayCompletions;
-    
-        const newProgressState: PrayerProgress = {
-            id: prayerProgress?.id || `${selectedMember.id}`,
-            memberId: prayerProgress?.memberId || selectedMember.id,
-            familyId: prayerProgress?.familyId || '', 
-            completions: allCompletions,
-        };
-    
-        setPrayerProgress(newProgressState);
-        
-        try {
-            await updatePrayerProgress(selectedMember.id, allCompletions);
-        } catch (error) {
-            toast({
-                title: "Hata",
-                description: "Bir sorun oluştu, lütfen tekrar deneyin.",
-                variant: "destructive"
-            });
-            console.error("Failed to update prayer progress:", error);
-        }
-    };
-    
-    return (
-         <div className="h-full flex flex-col bg-gradient-to-b from-lime-300 via-yellow-200 to-yellow-300 dark:from-lime-900 dark:to-yellow-800 px-0 sm:px-4 py-4">
-            <header className="text-center my-4">
-                <h1 className="text-5xl font-extrabold text-white" style={{
-                    textShadow: '3px 3px 0px #c026d3, 6px 6px 0px #a21caf',
-                    fontFamily: "'Arial Black', sans-serif",
-                }}>
-                    Haftalık Namaz Tablom
-                </h1>
-            </header>
-            
-             <div className="flex flex-col items-center justify-center gap-4 mb-4 text-purple-800 dark:text-purple-200 font-semibold">
-                <div className="flex gap-1">
-                    <Heart className="size-6 text-red-500 fill-current"/>
+  const prayerTimes = useMemo(() => {
+    return calculatePrayerTimes(selectedCity, selectedDate);
+  }, [selectedCity, selectedDate]);
+
+  const selectedCityObj = CITIES.find(c => c.id === selectedCity) || CITIES[0];
+  const hijriDateStr = getEstimatedHijriDate(selectedDate);
+
+  const handleTogglePrayer = async (prayerName: string) => {
+    if (!currentTargetMemberId) return;
+    const currentList: string[] = prayerData.completions[dateKey] || [];
+    const isCompleted = currentList.includes(prayerName);
+    const updatedList = isCompleted
+      ? currentList.filter(p => p !== prayerName)
+      : [...currentList, prayerName];
+
+    const updatedCompletions = { ...prayerData.completions, [dateKey]: updatedList };
+    setPrayerData((prev: any) => ({ ...prev, completions: updatedCompletions }));
+
+    try {
+      await setDoc(doc(db, 'prayerProgress', currentTargetMemberId), {
+        memberId: currentTargetMemberId,
+        completions: updatedCompletions,
+      }, { merge: true });
+      toast({
+        title: isCompleted ? "Namaz İptal Edildi" : "Namaz Kılındı! 🤲",
+        description: `${prayerName} namazı güncellendi.`
+      });
+    } catch (e) {
+      toast({ title: "Hata", variant: "destructive" });
+    }
+  };
+
+  const handleToggleNafile = async (nafileId: string) => {
+    if (!currentTargetMemberId) return;
+    const currentList: string[] = prayerData.nafileCompletions[dateKey] || [];
+    const isCompleted = currentList.includes(nafileId);
+    const updatedList = isCompleted
+      ? currentList.filter(id => id !== nafileId)
+      : [...currentList, nafileId];
+
+    const updatedNafile = { ...prayerData.nafileCompletions, [dateKey]: updatedList };
+    setPrayerData((prev: any) => ({ ...prev, nafileCompletions: updatedNafile }));
+
+    try {
+      await setDoc(doc(db, 'prayerProgress', currentTargetMemberId), {
+        memberId: currentTargetMemberId,
+        nafileCompletions: updatedNafile,
+      }, { merge: true });
+    } catch (e) {}
+  };
+
+  const handleKazaChange = async (key: string, delta: number) => {
+    if (!currentTargetMemberId) return;
+    const current = prayerData.kazaCounters[key] || 0;
+    const nextVal = Math.max(0, current + delta);
+    const updatedKaza = { ...prayerData.kazaCounters, [key]: nextVal };
+
+    setPrayerData((prev: any) => ({ ...prev, kazaCounters: updatedKaza }));
+    try {
+      await setDoc(doc(db, 'prayerProgress', currentTargetMemberId), {
+        memberId: currentTargetMemberId,
+        kazaCounters: updatedKaza,
+      }, { merge: true });
+    } catch (e) {}
+  };
+
+  const handleIncrementDhikr = () => {
+    const nextCount = dhikrCount + 1;
+    if (nextCount >= activeDhikr.target) {
+      setDhikrCount(0);
+      setDhikrLaps(prev => prev + 1);
+      toast({ title: "Tebrikler! 🎉", description: `${activeDhikr.tr} zikri (${activeDhikr.target}) tamamlandı.` });
+    } else {
+      setDhikrCount(nextCount);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans pb-24">
+      {/* Header */}
+      <div className="bg-white/80 dark:bg-[#0d131f]/80 backdrop-blur-xl border-b border-slate-200 dark:border-white/5 sticky top-0 z-40 px-6 py-4">
+        <div className="max-w-4xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-md">
+              <Moon className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-black tracking-tight">Namaz & Zikir Vakti</h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 mt-0.5">
+                <Clock className="w-3.5 h-3.5 text-emerald-500" /> {format(selectedDate, "dd MMMM yyyy EEEE", { locale: tr })} • <span className="text-emerald-600 dark:text-emerald-400 font-bold">{hijriDateStr}</span>
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => setIsCityModalOpen(true)}
+            className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40 px-3.5 py-2 rounded-2xl text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
+          >
+            <MapPin className="w-4 h-4 text-emerald-500" />
+            <span>{selectedCityObj.name}</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="max-w-4xl mx-auto px-4 md:px-6 mt-6 space-y-6">
+        {/* Family Member Chips */}
+        {familyMembers.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+            {familyMembers.map((m) => {
+              const isSelected = selectedMember?.id === m.id;
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => setSelectedMember(m)}
+                  className={cn(
+                    "px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer",
+                    isSelected
+                      ? "bg-emerald-600 text-white shadow-md shadow-emerald-500/20 scale-105"
+                      : "bg-white dark:bg-[#131926] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/5 hover:bg-slate-100 dark:hover:bg-white/10"
+                  )}
+                >
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: m.color || '#10b981' }} />
+                  {m.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Tab Selector */}
+        <div className="bg-slate-200/60 dark:bg-white/5 p-1 rounded-2xl flex max-w-lg mx-auto">
+          <button
+            onClick={() => setActiveTab('daily')}
+            className={cn("flex-1 py-2.5 text-xs font-extrabold rounded-xl transition-all cursor-pointer", activeTab === 'daily' ? "bg-white dark:bg-[#131926] shadow-sm text-emerald-600 dark:text-emerald-400" : "text-slate-500")}
+          >
+            🕌 5 Vakit
+          </button>
+          <button
+            onClick={() => setActiveTab('nafile')}
+            className={cn("flex-1 py-2.5 text-xs font-extrabold rounded-xl transition-all cursor-pointer", activeTab === 'nafile' ? "bg-white dark:bg-[#131926] shadow-sm text-emerald-600 dark:text-emerald-400" : "text-slate-500")}
+          >
+            ✨ Nafile
+          </button>
+          <button
+            onClick={() => setActiveTab('dhikr')}
+            className={cn("flex-1 py-2.5 text-xs font-extrabold rounded-xl transition-all cursor-pointer", activeTab === 'dhikr' ? "bg-white dark:bg-[#131926] shadow-sm text-emerald-600 dark:text-emerald-400" : "text-slate-500")}
+          >
+            📿 Zikirmatik
+          </button>
+          <button
+            onClick={() => setActiveTab('kaza')}
+            className={cn("flex-1 py-2.5 text-xs font-extrabold rounded-xl transition-all cursor-pointer", activeTab === 'kaza' ? "bg-white dark:bg-[#131926] shadow-sm text-emerald-600 dark:text-emerald-400" : "text-slate-500")}
+          >
+            ⏳ Kaza
+          </button>
+        </div>
+
+        {/* TAB 1: 5 VAKİT NAMAZ */}
+        {activeTab === 'daily' && (
+          <div className="space-y-4">
+            {/* Prayer Times Grid Header */}
+            <div className="grid grid-cols-6 gap-2 bg-white dark:bg-[#131926] p-4 rounded-3xl border border-slate-200 dark:border-white/5 shadow-sm text-center">
+              {prayerTimes.map((pt) => (
+                <div key={pt.id} className="space-y-1">
+                  <p className="text-[10px] font-bold text-slate-400 uppercase">{pt.name}</p>
+                  <p className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200">{pt.time}</p>
                 </div>
-                <p>Kıldığın namazların kalbini kırmızıya boya.</p>
+              ))}
             </div>
 
-            <div className="flex-grow flex items-center justify-center">
-                 <div className="w-full max-w-4xl p-2 sm:p-4 bg-yellow-400 dark:bg-yellow-600 rounded-xl shadow-2xl border-4 border-yellow-500 dark:border-yellow-700">
-                     <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-4">
+            {/* 5 Vakit Cards */}
+            <div className="space-y-3">
+              {PRAYERS.map((p) => {
+                const IconComponent = p.icon;
+                const completedList: string[] = prayerData.completions[dateKey] || [];
+                const isCompleted = completedList.includes(p.name);
+
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => handleTogglePrayer(p.name)}
+                    className={cn(
+                      "p-5 rounded-3xl border transition-all cursor-pointer flex items-center justify-between group",
+                      isCompleted
+                        ? "bg-emerald-50/80 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 shadow-sm"
+                        : "bg-white dark:bg-[#131926] border-slate-200 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/10"
+                    )}
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className={cn("w-12 h-12 rounded-2xl flex items-center justify-center font-bold", p.accent, p.color)}>
+                        <IconComponent className="w-6 h-6" />
+                      </div>
+                      <div>
                         <div className="flex items-center gap-2">
-                           <Button variant="outline" size="icon" onClick={() => setCurrentDate(d => subWeeks(d, 1))}>
-                               <ChevronLeft className="h-4 w-4" />
-                           </Button>
-                           <Button variant="outline" onClick={() => setCurrentDate(new Date())}>Bu Hafta</Button>
-                           <Button variant="outline" size="icon" onClick={() => setCurrentDate(d => addWeeks(d, 1))}>
-                               <ChevronRight className="h-4 w-4" />
-                           </Button>
+                          <h3 className="text-lg font-bold text-slate-900 dark:text-white">{p.name} Namazı</h3>
+                          <Badge variant="outline" className="text-[10px] rounded-full">{p.rakats}</Badge>
                         </div>
-                        <p className="font-semibold text-center text-lg text-purple-900 dark:text-purple-100">
-                           {format(weekStart, 'd MMMM', { locale: tr })} - {format(weekEnd, 'd MMMM yyyy', { locale: tr })}
-                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">{p.subtitle}</p>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-6 gap-2 text-center text-white font-bold mb-2">
-                        <div></div> {/* Empty corner */}
-                        {prayerTimes.map(time => (
-                            <div key={time} className="p-1 text-xs sm:text-base">{time}</div>
-                        ))}
+                    <div className={cn(
+                      "w-9 h-9 rounded-2xl flex items-center justify-center border-2 transition-all",
+                      isCompleted
+                        ? "bg-emerald-500 border-emerald-500 text-white scale-110 shadow-sm"
+                        : "border-slate-200 dark:border-white/10 group-hover:border-emerald-400"
+                    )}>
+                      {isCompleted && <Check className="w-5 h-5 stroke-[3]" />}
                     </div>
-                    <div className="space-y-2">
-                    {weekDays.map((day, dayIndex) => {
-                        const dayKey = format(day, 'yyyy-MM-dd');
-                        const completions = prayerProgress?.completions?.[dayKey] || [];
-                        return(
-                            <div key={dayKey} className="grid grid-cols-6 gap-2 items-center bg-white/80 dark:bg-gray-800/80 p-1.5 rounded-lg shadow-inner">
-                                <div className="bg-gradient-to-r from-red-500 to-orange-500 text-white font-bold rounded-full py-2 px-2 text-sm flex items-center justify-center shadow-md">
-                                    <span className="hidden sm:inline">{dayLabels[dayIndex].full}</span>
-                                    <span className="sm:hidden">{dayLabels[dayIndex].short}</span>
-                                </div>
-                                {prayerTimes.map(prayer => {
-                                    const isCompleted = completions.includes(prayer);
-                                    return (
-                                        <div 
-                                            key={prayer} 
-                                            className="flex justify-center items-center cursor-pointer"
-                                            onClick={() => handlePrayerToggle(dayKey, prayer)}
-                                        >
-                                            <Heart 
-                                                className={cn("size-8 sm:size-10 transition-all hover:scale-110", isCompleted ? "text-red-500" : "text-gray-400/50")} 
-                                                style={{ fill: isCompleted ? 'currentColor' : 'none' }}
-                                            />
-                                        </div>
-                                    )
-                                })}
-                            </div>
-                        )
-                    })}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: NAFİLE NAMAZLAR */}
+        {activeTab === 'nafile' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {NAFILE_PRAYERS.map((n) => {
+              const IconComp = n.icon;
+              const completedList: string[] = prayerData.nafileCompletions[dateKey] || [];
+              const isCompleted = completedList.includes(n.id);
+
+              return (
+                <div
+                  key={n.id}
+                  onClick={() => handleToggleNafile(n.id)}
+                  className={cn(
+                    "p-5 rounded-3xl border transition-all cursor-pointer flex flex-col justify-between space-y-4",
+                    isCompleted
+                      ? "bg-emerald-50/80 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 shadow-sm"
+                      : "bg-white dark:bg-[#131926] border-slate-200 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/10"
+                  )}
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className={cn("w-10 h-10 rounded-2xl bg-slate-100 dark:bg-white/5 flex items-center justify-center", n.color)}>
+                        <IconComp className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="font-extrabold text-base">{n.name} Namazı</h4>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase">{n.time} • {n.rakats}</span>
+                      </div>
                     </div>
-                 </div>
+                    <div className={cn(
+                      "w-7 h-7 rounded-xl flex items-center justify-center border-2 transition-all",
+                      isCompleted ? "bg-emerald-500 border-emerald-500 text-white" : "border-slate-200 dark:border-white/10"
+                    )}>
+                      {isCompleted && <Check className="w-4 h-4 stroke-[3]" />}
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{n.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* TAB 3: ZİKİRMATİK */}
+        {activeTab === 'dhikr' && (
+          <div className="space-y-6">
+            {/* Active Dhikr Selector Card */}
+            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 rounded-3xl shadow-xl flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-emerald-100 uppercase tracking-widest">Seçili Zikir</p>
+                <h3 className="text-2xl font-black mt-1">{activeDhikr.tr}</h3>
+                <p className="text-xl font-medium opacity-90 mt-1">{activeDhikr.text}</p>
+                <p className="text-xs text-emerald-100/80 mt-2 font-medium">{activeDhikr.desc}</p>
+              </div>
+
+              <Button
+                variant="secondary"
+                onClick={() => setIsDhikrSelectModalOpen(true)}
+                className="rounded-2xl bg-white/20 hover:bg-white/30 text-white border border-white/30 font-bold text-xs"
+              >
+                Zikir Değiştir
+              </Button>
             </div>
 
-            <div className="flex items-center justify-center gap-4 mt-8 pb-4 overflow-x-auto">
-                {familyMembers.filter(m => m.role.includes("Çocuk")).map((member) => (
-                    <Button
-                        key={member.id}
-                        variant={selectedMember?.id === member.id ? "default" : "secondary"}
-                        className={cn(
-                            "h-auto p-2 flex items-center gap-2 rounded-full transition-all duration-200 shrink-0 shadow-lg border-2",
-                             selectedMember?.id === member.id && "scale-110 border-primary"
-                        )}
-                        onClick={() => setSelectedMember(member)}
-                    >
-                        <div 
-                            className="w-8 h-8 rounded-full flex items-center justify-center text-lg font-bold" 
-                            style={{ backgroundColor: member.color, color: '#fff' }}
-                        >
-                            {member.name.charAt(0).toUpperCase()}
-                        </div>
-                        <p className="font-bold text-base">{member.name}</p>
-                    </Button>
-                ))}
+            {/* Interactive Dhikr Counter */}
+            <div className="bg-white dark:bg-[#131926] rounded-3xl p-8 border border-slate-200 dark:border-white/5 shadow-sm text-center flex flex-col items-center justify-center space-y-6">
+              <div className="flex items-center gap-6">
+                <div className="text-center">
+                  <p className="text-[10px] font-bold text-slate-400 uppercase">Tur</p>
+                  <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{dhikrLaps}</p>
+                </div>
+                <div className="w-px h-8 bg-slate-200 dark:bg-white/10" />
+                <div className="text-center">
+                  <p className="text-[10px] font-bold text-slate-400 uppercase">Hedef</p>
+                  <p className="text-2xl font-black text-slate-700 dark:text-slate-300">{activeDhikr.target}</p>
+                </div>
+              </div>
+
+              {/* Big Tap Button */}
+              <button
+                onClick={handleIncrementDhikr}
+                className="w-48 h-48 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 text-white flex flex-col items-center justify-center shadow-2xl hover:scale-105 active:scale-95 transition-all cursor-pointer border-4 border-white/30"
+              >
+                <span className="text-6xl font-black tracking-tight">{dhikrCount}</span>
+                <span className="text-xs font-bold opacity-80 uppercase tracking-widest mt-2">Tıkla</span>
+              </button>
+
+              <Button
+                variant="ghost"
+                onClick={() => { setDhikrCount(0); setDhikrLaps(0); }}
+                className="rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <RotateCcw className="w-4 h-4 mr-2" /> Sayacı Sıfırla
+              </Button>
             </div>
-         </div>
-    );
+          </div>
+        )}
+
+        {/* TAB 4: KAZA NAMAZLARI */}
+        {activeTab === 'kaza' && (
+          <div className="bg-white dark:bg-[#131926] p-6 rounded-3xl border border-slate-200 dark:border-white/5 shadow-sm space-y-6">
+            <div>
+              <h3 className="text-lg font-black text-slate-900 dark:text-white">Kaza Namazı Takibi</h3>
+              <p className="text-xs text-slate-500 font-medium">Eksik namazlarınızı takip edin ve kıldıkça düşürün.</p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[
+                { key: 'fajr', label: 'Sabah Kazası' },
+                { key: 'dhuhr', label: 'Öğle Kazası' },
+                { key: 'asr', label: 'İkindi Kazası' },
+                { key: 'maghrib', label: 'Akşam Kazası' },
+                { key: 'isha', label: 'Yatsı Kazası' },
+                { key: 'witr', label: 'Vitir Kazası' },
+              ].map((item) => {
+                const count = prayerData.kazaCounters[item.key] || 0;
+
+                return (
+                  <div key={item.key} className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/5">
+                    <span className="font-bold text-sm">{item.label}</span>
+                    <div className="flex items-center gap-3">
+                      <Button size="icon" variant="outline" className="h-9 w-9 rounded-xl" onClick={() => handleKazaChange(item.key, -1)} disabled={count <= 0}>
+                        <Minus className="w-4 h-4" />
+                      </Button>
+                      <span className="font-black text-base w-8 text-center">{count}</span>
+                      <Button size="icon" variant="outline" className="h-9 w-9 rounded-xl" onClick={() => handleKazaChange(item.key, 1)}>
+                        <Plus className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* City Select Dialog */}
+      <Dialog open={isCityModalOpen} onOpenChange={setIsCityModalOpen}>
+        <DialogContent className="sm:max-w-md bg-white dark:bg-[#131926] border-0 rounded-3xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold">Şehir Seçin</DialogTitle>
+            <DialogDescription>Namaz vakitlerinin hesaplanacağı şehri seçin.</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-2 mt-4 max-h-80 overflow-y-auto pr-1">
+            {CITIES.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => { setSelectedCity(c.id); setIsCityModalOpen(false); }}
+                className={cn(
+                  "p-3 rounded-2xl text-left text-sm font-bold border transition-colors cursor-pointer",
+                  selectedCity === c.id
+                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-600 dark:text-emerald-400"
+                    : "bg-slate-50 dark:bg-white/5 border-slate-100 dark:border-white/5 text-slate-700 dark:text-slate-300 hover:bg-slate-100"
+                )}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dhikr Select Dialog */}
+      <Dialog open={isDhikrSelectModalOpen} onOpenChange={setIsDhikrSelectModalOpen}>
+        <DialogContent className="sm:max-w-lg bg-white dark:bg-[#131926] border-0 rounded-3xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold">Zikir Seçin</DialogTitle>
+            <DialogDescription>Çekmek istediğiniz zikri veya tesbihatı seçin.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 mt-4 max-h-96 overflow-y-auto pr-1">
+            {DHIKR_PRESETS.map((d, index) => (
+              <div
+                key={d.id}
+                onClick={() => { setCurrentDhikrIndex(index); setDhikrCount(0); setDhikrLaps(0); setIsDhikrSelectModalOpen(false); }}
+                className={cn(
+                  "p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between",
+                  currentDhikrIndex === index
+                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300"
+                    : "bg-slate-50 dark:bg-white/5 border-slate-100 dark:border-white/5 hover:bg-slate-100"
+                )}
+              >
+                <div>
+                  <h4 className="font-extrabold text-sm">{d.tr}</h4>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">{d.desc}</p>
+                </div>
+                <div className="text-right">
+                  <span className="text-lg font-bold font-serif">{d.text}</span>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">Hedef: {d.target}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
 }

@@ -37,6 +37,19 @@ const appColors = {
 const shelfFormSchema = z.object({ name: z.string().min(1, "Kategori adı boş olamaz.") });
 type ShelfFormData = z.infer<typeof shelfFormSchema>;
 
+const STARTER_PRAYERS_AND_SURAHS = [
+  { title: 'Sübhaneke Duası', tags: ['Namaz Duaları'], arabicText: 'سُبْحَانَكَ اللَّهُمَّ وَبِحَمْدِكَ وَتَبَارَكَ اسْمُكَ وَتَعَالَى جَدُّكَ وَلاَ إِلٰهَ غَيْرُكَ', pronunciation: 'Sübhânekellâhümme ve bi hamdik ve tebârekesmük ve teâlâ ceddük ve lâ ilâhe ğayrük.', translation: 'Allahım! Sen eksik sıfatlardan münezzehsin. Sana hamdederim. Senin ismin mübarektir.' },
+  { title: 'Ettehiyyâtü Duası', tags: ['Namaz Duaları'], arabicText: 'التَّحِيَّاتُ لِلَّهِ وَالصَّلَوَاتُ وَالطَّيِّبَاتُ...', pronunciation: 'Ettehiyyâtü lillâhi vessalevâtü vettayyibât...', translation: 'Her türlü hürmet, salavat ve bütün güzel şeyler Allah’a mahsustur...' },
+  { title: 'Allâhümme Salli', tags: ['Namaz Duaları'], arabicText: 'اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ...', pronunciation: 'Allâhümme salli alâ Muhammedin...', translation: 'Allahım! Muhammed’e rahmet eyle...' },
+  { title: 'Allâhümme Bârik', tags: ['Namaz Duaları'], arabicText: 'اللَّهُمَّ بَارِكْ عَلَى مُحَمَّدٍ...', pronunciation: 'Allâhümme bârik alâ Muhammedin...', translation: 'Allahım! Muhammed’e bereket ihsan eyle...' },
+  { title: 'Rabbenâ Âtinâ & Rabbenâğfirlî', tags: ['Namaz Duaları'], arabicText: 'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً...', pronunciation: 'Rabbenâ âtinâ fid-dünyâ...', translation: 'Ey Rabbimiz! Bize dünyada da iyilik ver, ahirette de iyilik ver...' },
+  { title: 'Fatiha Suresi', tags: ['Kuran Sureleri'], arabicText: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ...', pronunciation: 'Elhamdü lillâhi rabbil-âlemîn...', translation: 'Hamd Alemlerin Rabbi Allah’adır...' },
+  { title: 'İhlas Suresi', tags: ['Kuran Sureleri'], arabicText: 'قُلْ هُوَ اللَّهُ أَحَدٌ...', pronunciation: 'Kul hüvellâhü ehad...', translation: 'De ki: O Allah tektir...' },
+  { title: 'Felak Suresi', tags: ['Kuran Sureleri'], arabicText: 'قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ...', pronunciation: 'Kul eûzü birabbil-felak...', translation: 'De ki: Sabahın Rabbine sığınırım...' },
+  { title: 'Nas Suresi', tags: ['Kuran Sureleri'], arabicText: 'قُلْ أَعُوذُ بِرَبِّ النَّاسِ...', pronunciation: 'Kul eûzü birabbin-nâs...', translation: 'De ki: İnsanların Rabbine sığınırım...' },
+  { title: 'Ayetel Kürsi', tags: ['Kuran Sureleri'], arabicText: 'اللَّهُ لاَ إِلٰهَ إِلاَّ هُوَ الْحَيُّ الْقَيُّومُ...', pronunciation: 'Allâhü lâ ilâhe illâ hüvel-hayyül-kayyûm...', translation: 'Allah ki O’ndan başka ilah yoktur...' },
+];
+
 export default function MemorizationPage() {
     const { user, familyId, familyMembers } = useAuth();
     const [items, setItems] = useState<MemorizationItem[]>([]);
@@ -89,6 +102,28 @@ export default function MemorizationPage() {
             }
             toast({ title: "Tamamlandı", description: `${titles.length} öğe eklendi.` });
         } catch (e) { toast({ title: "Hata", variant: 'destructive' }); }
+    };
+
+    const handleLoadStarterPack = async () => {
+        toast({ title: "Hazır Paket Yükleniyor...", description: "Sure ve dualar kütüphaneye ekleniyor." });
+        try {
+            const categories = Array.from(new Set(STARTER_PRAYERS_AND_SURAHS.flatMap(i => i.tags)));
+            const newTags = Array.from(new Set([...allTags, ...categories]));
+            await updateTags("memorizationTags", newTags);
+
+            for (const item of STARTER_PRAYERS_AND_SURAHS) {
+                await addMemorizationItem({
+                    title: item.title,
+                    tags: item.tags,
+                    arabicText: item.arabicText,
+                    pronunciation: item.pronunciation,
+                    translation: item.translation,
+                });
+            }
+            toast({ title: "Başarılı! 🎉", description: "10 Hazır Sure ve Dua kütüphaneye eklendi." });
+        } catch (e) {
+            toast({ title: "Hata", variant: "destructive" });
+        }
     };
   
     const handleShelfFormSubmit = async (data: ShelfFormData) => {
@@ -218,6 +253,9 @@ export default function MemorizationPage() {
                                     </DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => setIsBulkDialogOpen(true)} className="rounded-xl py-3 cursor-pointer">
                                         <FilePlus className="mr-3 h-4 w-4 text-blue-500" /> Toplu Ekle
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={handleLoadStarterPack} className="rounded-xl py-3 cursor-pointer text-emerald-600 dark:text-emerald-400 font-bold">
+                                        <Sparkles className="mr-3 h-4 w-4 text-emerald-500" /> Hazır Sure & Dua Paketi
                                     </DropdownMenuItem>
                                     <div className="h-px bg-slate-100 dark:bg-slate-800 my-1"></div>
                                     <AlertDialog>
