@@ -35,6 +35,30 @@ const MEMBER_GRADIENTS = [
   'from-fuchsia-500 to-purple-600',
 ];
 
+function StickerGrid({ count, max, emoji }: { count: number; max: number; emoji: string }) {
+  const displaySlots = Math.min(Math.max(max, 1), 20);
+  return (
+    <div className="flex flex-wrap gap-1.5 py-2">
+      {Array.from({ length: displaySlots }).map((_, i) => {
+        const isEarned = i < count;
+        return (
+          <div
+            key={i}
+            className={cn(
+              "w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold transition-all border",
+              isEarned
+                ? "bg-amber-100 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/40 text-amber-600 dark:text-amber-300 shadow-sm scale-105"
+                : "bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400"
+            )}
+          >
+            {isEarned ? emoji : i + 1}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function RewardsPage() {
   const { user, familyId, familyMembers } = useAuth();
   const { toast } = useToast();
@@ -377,6 +401,15 @@ export default function RewardsPage() {
                       </div>
                       <Progress value={progressToBigReward} className="h-2 mt-2 bg-purple-200 dark:bg-purple-900" />
                     </div>
+                  </div>
+
+                  {/* Sticker Collection Grid */}
+                  <div className="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-100 dark:border-white/5">
+                    <div className="flex justify-between items-center text-xs font-bold text-slate-500 mb-1">
+                      <span>Etiket Koleksiyonu</span>
+                      <span>{stickerBalance} / {memberStickersNeeded}</span>
+                    </div>
+                    <StickerGrid count={stickerBalance} max={memberStickersNeeded} emoji={settings.stickerEmoji || '🌟'} />
                   </div>
 
                   {/* Primary Action Buttons */}

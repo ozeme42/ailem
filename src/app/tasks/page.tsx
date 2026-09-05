@@ -4,7 +4,7 @@ import * as React from "react";
 import {
   Plus, Search, X, Trophy, Target,
   LayoutGrid, Check, Edit, Trash2, MoreHorizontal, ArrowLeft,
-  BookOpen, ChevronDown, Star, Flame
+  BookOpen, ChevronDown, Star, Flame, Sparkles
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
@@ -144,6 +144,25 @@ export default function TasksPage() {
   const ga = (id: string) => familyMembers.find(m => m.id === id);
   const todayStr = format(new Date(), "yyyy-MM-dd");
 
+  const handleAddStarterHabits = async () => {
+    if (!user) return toast({ title: "Hata", description: "Giriş yapmalısınız.", variant: "destructive" });
+    const starters = [
+      { title: "💧 Su İçmek (8 Bardak)", type: "habit" as const, frequency: "daily" as const },
+      { title: "📖 Kitap Okumak (20 Sayfa)", type: "habit" as const, frequency: "daily" as const },
+      { title: "🏃 Yürüyüş Yapmak (30 Dk)", type: "habit" as const, frequency: "daily" as const },
+      { title: "😴 Düzenli Uyku (8 Saat)", type: "habit" as const, frequency: "daily" as const },
+      { title: "📝 Günlük Not Tutmak", type: "habit" as const, frequency: "daily" as const },
+    ];
+    try {
+      for (const h of starters) {
+        await addTask({ ...h, isCompleted: false, familyId: familyId || '', assigneeId: user.uid });
+      }
+      toast({ title: "Başarılı!", description: "5 Temel Alışkanlık Paketi eklendi." });
+    } catch(e) {
+      toast({ title: "Hata", variant: "destructive" });
+    }
+  };
+
   const modTasks = React.useMemo((): MT[] => {
     const list: MT[] = [];
     const s = search.toLowerCase();
@@ -266,6 +285,22 @@ export default function TasksPage() {
 
         {tab === "habits" && (
           <div className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-300">
+            <button
+              onClick={handleAddStarterHabits}
+              className="w-full p-4 rounded-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-emerald-500/10 border border-orange-200/50 dark:border-orange-500/20 flex items-center justify-between hover:scale-[1.01] transition-all cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-orange-500 text-white font-bold flex items-center justify-center shadow-md">
+                  🔥
+                </div>
+                <div className="text-left">
+                  <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">Temel Alışkanlık Paketi Yükle</h4>
+                  <p className="text-xs text-slate-500 font-medium">5 Hazır Alışkanlık (Su, Kitap, Yürüyüş, Uyku, Not)</p>
+                </div>
+              </div>
+              <Sparkles className="w-5 h-5 text-orange-500" />
+            </button>
+
             {habits.length > 0 ? habits.map((h,i) => (
               <HabitTrackerCard key={h.id} task={h} assignee={ga(h.assigneeId)}
                 onToggleDay={(day,ic)=>updateHabitCompletion(h.id,day,ic).catch(()=>toast({title:"Hata",variant:"destructive"}))}
