@@ -25,6 +25,7 @@ import {
   addOrUpdateBehaviorOption, deleteBehaviorOption, saveMemberRewardTarget, deleteBehaviorRecord 
 } from '@/lib/dataService';
 import { printRewardChartOnWeb } from '@/lib/printRewardChart';
+import { cn } from '@/lib/utils';
 
 const MEMBER_GRADIENTS = [
   'from-pink-500 to-rose-500',
