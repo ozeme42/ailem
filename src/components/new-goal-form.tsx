@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { FamilyMember, Goal, GoalSection } from "@/lib/data";
 import { ScrollArea } from "./ui/scroll-area";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
-import { Trash2, Youtube, BookOpen, Layers, User, Edit3, Type, X, PlusCircle } from "lucide-react";
+import { Trash2, Youtube, BookOpen, Layers, User, Edit3, Type, X, PlusCircle, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import { DialogFooter } from "./ui/dialog";
@@ -152,6 +152,16 @@ export function NewGoalForm({ familyMembers, onCreate, initialData, formId }: Ne
     onCreate(goalData as Omit<Goal, 'id' | 'familyId' | 'createdAt' | 'status'>);
   }
 
+  const handleApplyHatimTemplate = () => {
+    form.setValue('goalType', 'book');
+    form.setValue('title', "Kur'an-ı Kerim Hatmi");
+    form.setValue('totalUnits', 600);
+    form.setValue('unitName', 'sayfa');
+    form.setValue('sectionCount', 30);
+    const hatimSections = Array.from({ length: 30 }, (_, i) => ({ title: `${i + 1}. Cüz` }));
+    replace(hatimSections);
+  };
+
   return (
     <Form {...form}>
       <form id={formId} onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -176,6 +186,21 @@ export function NewGoalForm({ familyMembers, onCreate, initialData, formId }: Ne
                           </FormItem>
                       )}
                   />
+
+                  {/* Hatim Quick Template */}
+                  {goalType === 'book' && (
+                      <button
+                          type="button"
+                          onClick={handleApplyHatimTemplate}
+                          className="w-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/40 p-3.5 rounded-2xl flex items-center justify-between hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
+                      >
+                          <div className="flex items-center gap-2.5">
+                              <BookOpen className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                              <span className="text-xs font-black text-emerald-800 dark:text-emerald-300">📖 30 Cüz (600 Sayfa) Kuran Hatmi Şablonunu Yükle</span>
+                          </div>
+                          <Sparkles className="w-4 h-4 text-emerald-500" />
+                      </button>
+                  )}
 
                   {/* Basic Info */}
                   <div className="space-y-5">

@@ -8,7 +8,7 @@ import type { Goal, GoalSection } from '@/lib/data';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { ArrowLeft, Check, Plus, Lock, PlayCircle, BookOpen, Target, Sparkles, ChevronRight, X } from 'lucide-react';
+import { ArrowLeft, Check, Plus, Minus, Lock, PlayCircle, BookOpen, Target, Sparkles, ChevronRight, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { Progress } from '@/components/ui/progress';
@@ -118,6 +118,31 @@ export default function GoalDetailClient() {
             setEditingSection(null);
             progressForm.reset({ progress: '' as any });
         } catch(e) {
+            toast({ title: "Hata", variant: 'destructive' });
+        }
+    };
+
+    const handleStepSection = async (section: GoalSection, delta: number) => {
+        if (!goal) return;
+        const currentCompleted = section.completedUnits || 0;
+        const newCompleted = Math.max(0, Math.min(section.sectionTotalUnits, currentCompleted + delta));
+        const newStatus = newCompleted >= section.sectionTotalUnits ? 'completed' : 'in_progress';
+        
+        const updatedSections = goal.sections.map(s => {
+            if (s.id === section.id) {
+                return { ...s, completedUnits: newCompleted, status: newStatus as any };
+            }
+            return s;
+        });
+
+        const allCompleted = updatedSections.every(s => s.status === 'completed');
+        const newGoalStatus = allCompleted ? 'completed' : 'in_progress';
+
+        try {
+            await updateGoal(goal.id, { sections: updatedSections, status: newGoalStatus as any });
+            setGoal({ ...goal, sections: updatedSections, status: newGoalStatus as any });
+            toast({ title: "Güncellendi", description: `${section.title}: ${newCompleted}/${section.sectionTotalUnits} ${goal.unitName}` });
+        } catch (error) {
             toast({ title: "Hata", variant: 'destructive' });
         }
     };
@@ -271,12 +296,32 @@ export default function GoalDetailClient() {
                                                 </div>
 
                                                 {!isCompleted && isUnlocked && (
-                                                    <Dialog open={editingSection?.id === section.id} onOpenChange={(open) => {if (!open) { setEditingSection(null); progressForm.reset({ progress: '' as any }); }}}>
-                                                        <DialogTrigger asChild>
-                                                            <Button size="sm" variant="secondary" className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 h-11 rounded-xl font-bold" onClick={() => setEditingSection(section)}>
-                                                                <Plus className="mr-1.5 h-4 w-4" /> İlerleme Ekle
-                                                            </Button>
-                                                        </DialogTrigger>
+                                                    <div className="flex items-center gap-2 pt-1">
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            disabled={(section.completedUnits || 0) <= 0}
+                                                            onClick={() => handleStepSection(section, -1)}
+                                                            className="h-11 w-11 rounded-xl p-0 shrink-0 border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                                        >
+                                                            <Minus className="h-4 w-4" />
+                                                        </Button>
+
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => handleStepSection(section, 1)}
+                                                            className="flex-1 h-11 rounded-xl font-bold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50"
+                                                        >
+                                                            <Plus className="mr-1.5 h-4 w-4" /> +1 {goal.unitName}
+                                                        </Button>
+
+                                                        <Dialog open={editingSection?.id === section.id} onOpenChange={(open) => {if (!open) { setEditingSection(null); progressForm.reset({ progress: '' as any }); }}}>
+                                                            <DialogTrigger asChild>
+                                                                <Button size="sm" variant="secondary" className="h-11 rounded-xl px-4 font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200" onClick={() => setEditingSection(section)}>
+                                                                    Miktar Gir
+                                                                </Button>
+                                                            </DialogTrigger>
                                                         
                                                         {/* BOTTOM SHEET / MODAL */}
                                                         <DialogContent className="bg-white dark:bg-slate-900 border-none sm:border sm:border-slate-200 dark:sm:border-white/10 sm:max-w-md w-full rounded-t-[2rem] sm:rounded-[2rem] p-0 overflow-hidden flex flex-col mt-auto sm:mt-0 h-auto">
@@ -323,6 +368,7 @@ export default function GoalDetailClient() {
                                                             </Form>
                                                         </DialogContent>
                                                     </Dialog>
+                                                    </div>
                                                 )}
                                             </div>
                                         </AccordionContent>

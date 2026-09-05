@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Wallet, TrendingUp, TrendingDown, ChevronLeft, ChevronRight, Trash2, Banknote, Landmark, CreditCard, BarChart2, ArrowUpRight, ArrowDownLeft, Calendar as CalendarIcon, ArrowLeft, ShoppingCart, Utensils, Bus, FileText, Gamepad2, HeartPulse, Shirt, GraduationCap, DollarSign, Briefcase, PlusCircle, CircleEllipsis, Printer, Check, Pencil, Settings, List, ListTree, Wifi, MoreHorizontal, Sparkles, Repeat } from "lucide-react";
+import { Plus, Wallet, TrendingUp, TrendingDown, ChevronLeft, ChevronRight, Trash2, Banknote, Landmark, CreditCard, BarChart2, ArrowUpRight, ArrowDownLeft, Calendar as CalendarIcon, ArrowLeft, ShoppingCart, Utensils, Bus, FileText, Gamepad2, HeartPulse, Shirt, GraduationCap, DollarSign, Briefcase, PlusCircle, CircleEllipsis, Printer, Check, CheckCircle2, Pencil, Settings, List, ListTree, Wifi, MoreHorizontal, Sparkles, Repeat, Zap, Droplets, Flame, Smartphone, Home, Tv } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -27,7 +27,7 @@ import {
   subMonths, addMonths, getYear, isSameMonth
 } from "date-fns";
 import { tr } from "date-fns/locale";
-import { cn , getEffectiveMonth } from "@/lib/utils";
+import { cn , getEffectiveMonth, getTransactionsForMonth } from "@/lib/utils";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useRouter } from "next/navigation";
 
@@ -175,6 +175,63 @@ const accountLabels: Record<string, string> = {
   debt: "Borç Hesabı",
 };
 
+export function getBillCategoryInfo(bill: Bill) {
+  const title = (bill.title || "").toLowerCase();
+  const cat = (bill.category || "").toLowerCase();
+
+  if (title.includes("elektrik") || cat.includes("elektrik")) {
+    return { name: "Elektrik", IconComp: Zap, color: "#D97706", bgColor: "rgba(217,119,6,0.14)" };
+  }
+  if (title.includes("su") || cat.includes("su")) {
+    return { name: "Su", IconComp: Droplets, color: "#0284C7", bgColor: "rgba(2,132,199,0.14)" };
+  }
+  if (title.includes("doğalgaz") || title.includes("dogalgaz") || title.includes("gaz") || cat.includes("gaz")) {
+    return { name: "Doğalgaz", IconComp: Flame, color: "#EA580C", bgColor: "rgba(234,88,12,0.14)" };
+  }
+  if (
+    title.includes("telefon") ||
+    title.includes("gsm") ||
+    title.includes("mobil") ||
+    title.includes("turkcell") ||
+    title.includes("vodafone") ||
+    title.includes("telekom") ||
+    cat.includes("telefon")
+  ) {
+    return { name: "Telefon", IconComp: Smartphone, color: "#7C3AED", bgColor: "rgba(124,58,237,0.14)" };
+  }
+  if (
+    title.includes("internet") ||
+    title.includes("wifi") ||
+    title.includes("net") ||
+    title.includes("fiber") ||
+    cat.includes("internet")
+  ) {
+    return { name: "İnternet", IconComp: Wifi, color: "#0891B2", bgColor: "rgba(8,145,178,0.14)" };
+  }
+  if (title.includes("kira") || cat.includes("kira")) {
+    return { name: "Kira", IconComp: Home, color: "#059669", bgColor: "rgba(5,150,105,0.14)" };
+  }
+  if (title.includes("aidat") || cat.includes("aidat")) {
+    return { name: "Aidat", IconComp: Landmark, color: "#4F46E5", bgColor: "rgba(79,70,229,0.14)" };
+  }
+  if (
+    title.includes("netflix") ||
+    title.includes("spotify") ||
+    title.includes("youtube") ||
+    title.includes("abonelik") ||
+    title.includes("dizi") ||
+    cat.includes("abonelik")
+  ) {
+    return { name: "Abonelik", IconComp: Tv, color: "#DB2777", bgColor: "rgba(219,39,119,0.14)" };
+  }
+  return {
+    name: bill.category && bill.category !== "Fatura" ? bill.category : bill.title || "Diğer",
+    IconComp: FileText,
+    color: "#64748B",
+    bgColor: "rgba(100,116,139,0.14)",
+  };
+}
+
 
 export function BudgetClient() {
     const router = useRouter();
@@ -283,6 +340,7 @@ export function BudgetClient() {
 
   const [paymentAccountId, setPaymentAccountId] = React.useState("");
   const [isPaidBillsArchiveOpen, setIsPaidBillsArchiveOpen] = React.useState(false);
+  const [expandedArchiveMonth, setExpandedArchiveMonth] = React.useState<string | null>(null);
   const [expandedMonth, setExpandedMonth] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -367,17 +425,35 @@ export function BudgetClient() {
     const currentMonthStr = format(currentDate, "yyyy-MM");
     const currentYearStr = format(currentDate, "yyyy");
 
-    const monthTransactions = allTransactions.filter(
-      (t) => getEffectiveMonth(t.date, t.accountId, accounts) === currentMonthStr
+    const monthTransactions = getTransactionsForMonth(
+      allTransactions,
+      currentMonthStr,
+      accounts
     );
-    const yearTransactions = allTransactions.filter(
-      (t) => t.date.substring(0, 4) === currentYearStr
-    );
+
+    const months = eachMonthOfInterval({
+      start: startOfYear(currentDate),
+      end: endOfYear(currentDate),
+    });
+
+    const monthlySummaries = months.map((mStart) => {
+      const monthKey = format(mStart, "yyyy-MM");
+      const txs = getTransactionsForMonth(allTransactions, monthKey, accounts);
+      const inc = txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
+      const exp = txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
+      return {
+        monthKey,
+        monthName: format(mStart, "MMMM", { locale: tr }),
+        income: inc,
+        expense: exp,
+        net: inc - exp,
+      };
+    });
 
     const monthlyIncome = monthTransactions.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
     const monthlyExpense = monthTransactions.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
-    const yearlyIncome = yearTransactions.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
-    const yearlyExpense = yearTransactions.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
+    const yearlyIncome = monthlySummaries.reduce((s, m) => s + m.income, 0);
+    const yearlyExpense = monthlySummaries.reduce((s, m) => s + m.expense, 0);
 
     const daily: Record<
       string,
@@ -410,27 +486,6 @@ export function BudgetClient() {
     const dailyGroups = Object.values(daily).sort((a, b) => b.dateISO.localeCompare(a.dateISO));
     dailyGroups.forEach((g) => g.transactions.sort((a, b) => b.date.localeCompare(a.date)));
 
-    const months = eachMonthOfInterval({
-      start: startOfYear(currentDate),
-      end: endOfYear(currentDate),
-    });
-
-    const monthlySummaries = months.map((mStart) => {
-      const monthKey = format(mStart, "yyyy-MM");
-      const txs = allTransactions.filter(
-        (t) => getEffectiveMonth(t.date, t.accountId, accounts) === monthKey
-      );
-      const inc = txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
-      const exp = txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
-      return {
-        monthKey,
-        monthName: format(mStart, "MMMM", { locale: tr }),
-        income: inc,
-        expense: exp,
-        net: inc - exp,
-      };
-    });
-
     const monthlyCategorySpent = categories
       .filter((c) => c.limit && c.limit > 0 && c.type === "expense")
       .map((cat) => {
@@ -441,11 +496,8 @@ export function BudgetClient() {
         return { ...cat, spent, percent };
       });
 
-    const recurringExpenses = allTransactions.filter(
-      (tx) =>
-        tx.isRecurring &&
-        tx.type === "expense" &&
-        getEffectiveMonth(tx.date, tx.accountId, accounts) === currentMonthStr
+    const recurringExpenses = monthTransactions.filter(
+      (tx) => tx.isRecurring && tx.type === "expense"
     );
     const recurringExpensesTotal = recurringExpenses.reduce((s, t) => s + t.amount, 0);
 
@@ -733,6 +785,108 @@ export function BudgetClient() {
         const titles = new Set<string>();
         bills.filter(b => b.isPaid).forEach(b => titles.add(b.title));
         return Array.from(titles);
+    }, [bills]);
+
+    const paidBillsMonthlySummary = React.useMemo(() => {
+        const paidList = bills.filter(b => b.isPaid);
+        if (paidList.length === 0) return [];
+
+        const monthMap: Record<string, { monthKey: string; monthDate: Date; bills: Bill[] }> = {};
+
+        paidList.forEach((bill) => {
+            const dateStr = bill.paidDate || bill.dueDate;
+            const monthKey = dateStr.substring(0, 7);
+            if (!monthMap[monthKey]) {
+                let parsedDate = new Date();
+                try {
+                    parsedDate = parseISO(dateStr.length === 7 ? `${dateStr}-01` : dateStr);
+                } catch {
+                    parsedDate = new Date();
+                }
+                monthMap[monthKey] = {
+                    monthKey,
+                    monthDate: parsedDate,
+                    bills: [],
+                };
+            }
+            monthMap[monthKey].bills.push(bill);
+        });
+
+        const sortedMonths = Object.values(monthMap).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+
+        return sortedMonths.map((m, idx) => {
+            const totalAmount = m.bills.reduce((sum, b) => sum + b.amount, 0);
+
+            const catMap: Record<string, { name: string; total: number; count: number; bills: Bill[]; info: ReturnType<typeof getBillCategoryInfo> }> = {};
+
+            m.bills.forEach((b) => {
+                const info = getBillCategoryInfo(b);
+                if (!catMap[info.name]) {
+                    catMap[info.name] = {
+                        name: info.name,
+                        total: 0,
+                        count: 0,
+                        bills: [],
+                        info,
+                    };
+                }
+                catMap[info.name].total += b.amount;
+                catMap[info.name].count += 1;
+                catMap[info.name].bills.push(b);
+            });
+
+            const categories = Object.values(catMap).sort((a, b) => b.total - a.total);
+            const prevMonth = sortedMonths[idx + 1];
+            let diffAmount = 0;
+            let diffPercent = 0;
+            let hasPrevMonth = false;
+
+            if (prevMonth) {
+                hasPrevMonth = true;
+                const prevTotal = prevMonth.bills.reduce((s, b) => s + b.amount, 0);
+                diffAmount = totalAmount - prevTotal;
+                diffPercent = prevTotal > 0 ? Math.round(((totalAmount - prevTotal) / prevTotal) * 100) : 0;
+            }
+
+            const categoriesWithDiff = categories.map((cat) => {
+                let catDiffAmount = 0;
+                let catDiffPercent = 0;
+                let hasPrevCat = false;
+
+                if (prevMonth) {
+                    const prevCatBills = prevMonth.bills.filter(b => getBillCategoryInfo(b).name === cat.name);
+                    if (prevCatBills.length > 0) {
+                        hasPrevCat = true;
+                        const prevCatTotal = prevCatBills.reduce((s, b) => s + b.amount, 0);
+                        catDiffAmount = cat.total - prevCatTotal;
+                        catDiffPercent = prevCatTotal > 0 ? Math.round(((cat.total - prevCatTotal) / prevCatTotal) * 100) : 0;
+                    }
+                }
+
+                const percentOfTotal = totalAmount > 0 ? Math.round((cat.total / totalAmount) * 100) : 0;
+
+                return {
+                    ...cat,
+                    percentOfTotal,
+                    hasPrevCat,
+                    catDiffAmount,
+                    catDiffPercent,
+                };
+            });
+
+            return {
+                monthKey: m.monthKey,
+                monthName: format(m.monthDate, "MMMM yyyy", { locale: tr }),
+                shortMonth: format(m.monthDate, "MMM yy", { locale: tr }),
+                totalAmount,
+                billCount: m.bills.length,
+                hasPrevMonth,
+                diffAmount,
+                diffPercent,
+                categories: categoriesWithDiff,
+                bills: m.bills.sort((a, b) => (b.paidDate || b.dueDate).localeCompare(a.paidDate || a.dueDate)),
+            };
+        });
     }, [bills]);
 
     // --- KATEGORİ BÜTÇE LİMİTLERİ (Aylık) ---
@@ -1127,24 +1281,138 @@ export function BudgetClient() {
                             </div>
                         )}
                         <div className="flex justify-between items-center mt-6 mb-3 px-1">
-                            <h3 className="text-sm font-black text-[#75695C] uppercase tracking-wider">Ödenmiş Arşiv ({bills.filter((b) => b.isPaid).length})</h3>
+                            <div className="flex items-center gap-2">
+                                <CheckCircle2 className="w-4 h-4 text-[#3F7D53]" />
+                                <h3 className="text-sm font-black text-[#75695C] uppercase tracking-wider">
+                                    Ödenmiş Arşiv ({bills.filter((b) => b.isPaid).length})
+                                </h3>
+                            </div>
+                            <span className="text-xs font-black text-[#3F7D53]">
+                                ₺{bills.filter((b) => b.isPaid).reduce((s, b) => s + b.amount, 0).toLocaleString("tr-TR")}
+                            </span>
                         </div>
-                        {bills.filter(b => b.isPaid).length > 0 && (
-                            <div className="bg-[#F8F5EF] rounded-[24px] p-1.5 border border-[rgba(43,36,28,0.08)] divide-y divide-[rgba(43,36,28,0.06)] shadow-sm">
-                                {bills.filter((b) => b.isPaid).sort((a, b) => b.dueDate.localeCompare(a.dueDate)).map((bill) => (
-                                    <div key={bill.id} className="flex justify-between items-center p-3">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-[34px] h-[34px] rounded-full bg-[#3F7D53]/20 flex items-center justify-center">
-                                                <Check className="w-4 h-4 text-[#3F7D53]" />
+
+                        {paidBillsMonthlySummary.length === 0 ? (
+                            <div className="bg-[#F8F5EF] rounded-[20px] p-6 flex flex-col items-center justify-center border border-[rgba(43,36,28,0.08)]">
+                                <CheckCircle2 className="w-8 h-8 text-[#3F7D53] mb-2 opacity-50" />
+                                <p className="text-xs font-bold text-[#75695C]">Henüz ödenmiş fatura kaydı bulunmuyor.</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {paidBillsMonthlySummary.map((m) => {
+                                    const isExpanded = expandedArchiveMonth === m.monthKey || (expandedArchiveMonth === null && m === paidBillsMonthlySummary[0]);
+                                    return (
+                                        <div key={m.monthKey} className="bg-[#F8F5EF] rounded-[20px] border border-[rgba(43,36,28,0.08)] overflow-hidden shadow-sm">
+                                            <div 
+                                                onClick={() => setExpandedArchiveMonth(isExpanded ? "" : m.monthKey)}
+                                                className="flex items-center justify-between p-3.5 cursor-pointer hover:bg-black/[0.02] transition-colors"
+                                            >
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-9 h-9 rounded-xl bg-[#3E7C74]/10 flex items-center justify-center text-[#3E7C74]">
+                                                        <CalendarIcon className="w-4 h-4" />
+                                                    </div>
+                                                    <div>
+                                                        <h4 className="text-sm font-black text-[#2B2420]">{m.monthName}</h4>
+                                                        <p className="text-[10px] font-bold text-[#75695C]">{m.billCount} Fatura · {m.categories.length} Kategori</p>
+                                                    </div>
+                                                </div>
+
+                                                <div className="text-right">
+                                                    <p className="text-sm font-black text-[#2B2420]">₺{m.totalAmount.toLocaleString("tr-TR")}</p>
+                                                    {m.hasPrevMonth ? (
+                                                        <span className={cn(
+                                                            "inline-flex items-center gap-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md",
+                                                            m.diffAmount > 0 ? "bg-rose-100 text-rose-700" : m.diffAmount < 0 ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-stone-600"
+                                                        )}>
+                                                            {m.diffAmount > 0 ? <TrendingUp className="w-2.5 h-2.5" /> : m.diffAmount < 0 ? <TrendingDown className="w-2.5 h-2.5" /> : null}
+                                                            {m.diffAmount > 0
+                                                                ? `+₺${m.diffAmount.toLocaleString("tr-TR")} (+%${m.diffPercent})`
+                                                                : m.diffAmount < 0
+                                                                ? `-₺${Math.abs(m.diffAmount).toLocaleString("tr-TR")} (-%${Math.abs(m.diffPercent)})`
+                                                                : "Önceki ayla aynı"}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-[9px] font-bold text-[#A79C8D]">İlk Kayıt</span>
+                                                    )}
+                                                </div>
                                             </div>
-                                            <div>
-                                                <p className="text-sm font-bold text-[#2B2420] line-through text-opacity-70">{bill.title}</p>
-                                                <p className="text-[10px] font-semibold text-[#A79C8D]">{bill.paidDate ? format(parseISO(bill.paidDate), 'd MMM yyyy', {locale: tr}) : '-'}</p>
-                                            </div>
+
+                                            {isExpanded && (
+                                                <div className="p-3.5 pt-1 border-t border-[rgba(43,36,28,0.06)] space-y-3">
+                                                    <div>
+                                                        <div className="flex justify-between items-center mb-2">
+                                                            <span className="text-[10px] font-black uppercase text-[#75695C] tracking-wider">Kategori Dağılımı & Karşılaştırma</span>
+                                                            <span className="text-[10px] font-bold text-[#A79C8D]">Toplamın Payı</span>
+                                                        </div>
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                            {m.categories.map((cat) => {
+                                                                const CatIconComp = cat.info.IconComp;
+                                                                return (
+                                                                    <div key={cat.name} className="bg-white/80 rounded-xl p-2.5 border border-[rgba(43,36,28,0.06)]">
+                                                                        <div className="flex items-center justify-between mb-1.5">
+                                                                            <div className="flex items-center gap-2">
+                                                                                <div className="w-6 h-6 rounded-lg flex items-center justify-center" style={{ backgroundColor: cat.info.bgColor }}>
+                                                                                    <CatIconComp className="w-3.5 h-3.5" style={{ color: cat.info.color }} />
+                                                                                </div>
+                                                                                <div>
+                                                                                    <span className="text-xs font-black text-[#2B2420]">{cat.name}</span>
+                                                                                    <span className="text-[9px] font-semibold text-[#75695C] ml-1.5">({cat.count})</span>
+                                                                                </div>
+                                                                            </div>
+                                                                            <div className="text-right">
+                                                                                <span className="text-xs font-black text-[#2B2420]">₺{cat.total.toLocaleString("tr-TR")}</span>
+                                                                                {cat.hasPrevCat && (
+                                                                                    <p className={cn("text-[9px] font-bold", cat.catDiffAmount > 0 ? "text-rose-600" : cat.catDiffAmount < 0 ? "text-emerald-600" : "text-stone-500")}>
+                                                                                        {cat.catDiffAmount > 0
+                                                                                            ? `+₺${cat.catDiffAmount.toLocaleString("tr-TR")} (+%${cat.catDiffPercent})`
+                                                                                            : cat.catDiffAmount < 0
+                                                                                            ? `-₺${Math.abs(cat.catDiffAmount).toLocaleString("tr-TR")} (-%${Math.abs(cat.catDiffPercent)})`
+                                                                                            : "Önceki ayla aynı"}
+                                                                                    </p>
+                                                                                )}
+                                                                            </div>
+                                                                        </div>
+                                                                        <div className="w-full h-1 bg-black/5 rounded-full overflow-hidden">
+                                                                            <div className="h-full rounded-full" style={{ width: `${cat.percentOfTotal}%`, backgroundColor: cat.info.color }} />
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <span className="text-[10px] font-black uppercase text-[#75695C] tracking-wider block mb-2">Ödenen Faturalar ({m.bills.length})</span>
+                                                        <div className="bg-white/80 rounded-xl divide-y divide-[rgba(43,36,28,0.06)] border border-[rgba(43,36,28,0.06)]">
+                                                            {m.bills.map((bill) => {
+                                                                const acc = accounts.find(a => a.id === bill.paidAccountId);
+                                                                const catInfo = getBillCategoryInfo(bill);
+                                                                const BillIcon = catInfo.IconComp;
+                                                                return (
+                                                                    <div key={bill.id} className="flex justify-between items-center p-2.5 cursor-pointer hover:bg-black/[0.02]" onClick={() => openBillForm(bill)}>
+                                                                        <div className="flex items-center gap-2.5">
+                                                                            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ backgroundColor: catInfo.bgColor }}>
+                                                                                <BillIcon className="w-3.5 h-3.5" style={{ color: catInfo.color }} />
+                                                                            </div>
+                                                                            <div>
+                                                                                <p className="text-xs font-bold text-[#2B2420]">{bill.title}</p>
+                                                                                <p className="text-[9px] font-semibold text-[#A79C8D]">
+                                                                                    {acc?.name ? `${acc.name} · ` : ''}
+                                                                                    {bill.paidDate ? format(parseISO(bill.paidDate), 'd MMMM yyyy', { locale: tr }) : bill.dueDate ? format(parseISO(bill.dueDate), 'd MMMM yyyy', { locale: tr }) : '-'}
+                                                                                </p>
+                                                                            </div>
+                                                                        </div>
+                                                                        <span className="font-black text-xs text-[#2B2420]">₺{bill.amount.toLocaleString("tr-TR")}</span>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
-                                        <span className="font-bold text-sm text-[#A79C8D]">₺{bill.amount.toLocaleString()}</span>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </>
