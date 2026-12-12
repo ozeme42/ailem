@@ -1,73 +1,72 @@
-import { 
-  View, 
-  Text, 
-  ScrollView, 
-  TouchableOpacity, 
-  ActivityIndicator, 
-  TextInput, 
-  Modal, 
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
   Alert,
-  StyleSheet,
+  Animated,
   Dimensions,
+  KeyboardAvoidingView,
+  Modal,
   Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
   Switch,
-  RefreshControl
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useEffect, useState, useMemo } from 'react';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useColorScheme } from 'nativewind';
-import { 
-  onTasksUpdate, 
-  onStudyAssignmentsUpdate, 
-  onStudyPlansUpdate,
-  onTestsUpdate,
-  updateTest,
-  updateStudyAssignment,
-  onMemorizationItemsUpdate, 
-  onMemorizationProgressUpdate, 
-  updateMemorizationProgress,
-  onPrayerProgressUpdate, 
-  updatePrayerProgress,
-  updateHabitCompletion,
-  deleteTask,
-  addTask,
-  updateTask,
-  addBehaviorRecord
-} from '../lib/dataService';
-import { Task, StudyAssignment, StudyPlan, Test, MemorizationItem, MemorizationProgress, PrayerProgress } from '../lib/data';
-import { useAuth } from '../context/auth-context';
-import { 
-  Check, 
-  Circle, 
-  CheckCircle2, 
-  Plus, 
-  Search, 
-  X, 
-  ChevronDown, 
-  ChevronUp, 
-  Trophy, 
-  Flame, 
-  BookOpen, 
-  Target, 
-  TrendingUp,
-  Edit2,
-  Trash2,
-  Trash,
-  CheckSquare,
-  Star,
-  Zap,
-  Heart,
-} from 'lucide-react-native';
-import { 
-  format, 
-  subDays, 
-  isSameDay, 
-  startOfDay, 
-  addDays, 
-} from 'date-fns';
+import { Stack, useRouter } from 'expo-router';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { addDays, format, isSameDay, parseISO, startOfDay, subDays } from 'date-fns';
 import { tr } from 'date-fns/locale';
-import { useRouter, Stack } from 'expo-router';
+import {
+  Award,
+  BookOpen,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  Circle,
+  Edit2,
+  Flame,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
+  Star,
+  Target,
+  Trash,
+  Trash2,
+  TrendingUp,
+  Trophy,
+  X,
+} from 'lucide-react-native';
+
+import { useAuth } from '../context/auth-context';
+import {
+  MemorizationItem,
+  MemorizationProgress,
+  PrayerProgress,
+  Task,
+} from '../lib/data';
+import {
+  addBehaviorRecord,
+  addTask,
+  deleteBehaviorRecord,
+  deleteTask,
+  onMemorizationItemsUpdate,
+  onMemorizationProgressUpdate,
+  onPrayerProgressUpdate,
+  onTasksUpdate,
+  updateHabitCompletion,
+  updateMemorizationProgress,
+  updatePrayerProgress,
+  updateTask,
+} from '../lib/dataService';
 
 const { width } = Dimensions.get('window');
 
@@ -78,1049 +77,2143 @@ const WEEK_DAYS = [
   { id: 'Thu', label: 'Per' },
   { id: 'Fri', label: 'Cum' },
   { id: 'Sat', label: 'Cmt' },
-  { id: 'Sun', label: 'Paz' }
+  { id: 'Sun', label: 'Paz' },
 ];
 
-// Vibrant color palette for task cards
-const CARD_PALETTES = [
-  { grad: ['#a855f7', '#7c3aed'] as [string,string], light: 'rgba(168,85,247,0.08)', border: 'rgba(168,85,247,0.2)', text: '#a855f7' },
-  { grad: ['#ec4899', '#f43f5e'] as [string,string], light: 'rgba(236,72,153,0.08)', border: 'rgba(236,72,153,0.2)', text: '#ec4899' },
-  { grad: ['#06b6d4', '#3b82f6'] as [string,string], light: 'rgba(6,182,212,0.08)', border: 'rgba(6,182,212,0.2)', text: '#06b6d4' },
-  { grad: ['#10b981', '#059669'] as [string,string], light: 'rgba(16,185,129,0.08)', border: 'rgba(16,185,129,0.2)', text: '#10b981' },
-  { grad: ['#f59e0b', '#ef4444'] as [string,string], light: 'rgba(245,158,11,0.08)', border: 'rgba(245,158,11,0.2)', text: '#f59e0b' },
-  { grad: ['#f97316', '#ec4899'] as [string,string], light: 'rgba(249,115,22,0.08)', border: 'rgba(249,115,22,0.2)', text: '#f97316' },
-];
+const STAR_OPTIONS = [0, 1, 2, 3, 5, 10];
+const PENALTY_OPTIONS = [0, 1, 2, 3, 5];
+const STREAK_INTERVAL_OPTIONS = [0, 3, 5, 7, 10];
+const STREAK_BONUS_OPTIONS = [2, 3, 5, 10];
 
-const MOD_PALETTES: Record<string, typeof CARD_PALETTES[0]> = {
-  'Egitim': CARD_PALETTES[2],
-  'Ezber': CARD_PALETTES[3],
-  'Namaz': CARD_PALETTES[4],
+const JS_DAY_TO_ID = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_LABEL_MAP: Record<string, string> = {
+  Mon: 'Pzt',
+  Tue: 'Sal',
+  Wed: 'Çar',
+  Thu: 'Per',
+  Fri: 'Cum',
+  Sat: 'Cmt',
+  Sun: 'Paz',
 };
-const MEMBER_CARD_GRADIENTS: [string, string][] = [
-  ['#8b5cf6', '#6d28d9'],
-  ['#ec4899', '#be185d'],
-  ['#06b6d4', '#0284c7'],
-  ['#10b981', '#047857'],
-  ['#f59e0b', '#b45309'],
-  ['#f97316', '#c2410c'],
+
+function formatSelectedDaysSummary(days?: string[]): string | null {
+  if (!days || days.length === 0 || days.length === 7) return null;
+  if (
+    days.length === 5 &&
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].every((d) => days.includes(d))
+  ) {
+    return 'Hafta içi';
+  }
+  if (days.length === 2 && days.includes('Sat') && days.includes('Sun')) {
+    return 'Hafta sonu';
+  }
+  return days.map((d) => DAY_LABEL_MAP[d] || d).join(', ');
+}
+
+function getTaskStars(task: Task): number {
+  if (typeof task.rewardStars === 'number') return task.rewardStars;
+  return 1;
+}
+
+function getTaskPenaltyStars(task: Task): number {
+  if (typeof task.penaltyStars === 'number') return task.penaltyStars;
+  const reward = getTaskStars(task);
+  return reward > 0 ? reward : 1;
+}
+
+function computeStreakFromDates(habit: Task, completedDates: string[]): number {
+  const dateSet = new Set(completedDates.map((d) => d.slice(0, 10)));
+  const scheduledDays =
+    habit.recurrenceType === 'weekly' && habit.recurrenceDays && habit.recurrenceDays.length > 0
+      ? new Set(habit.recurrenceDays)
+      : null;
+
+  const isScheduledDay = (d: Date) => !scheduledDays || scheduledDays.has(JS_DAY_TO_ID[d.getDay()]);
+
+  let streak = 0;
+  let cursor = startOfDay(new Date());
+  const todayKey = format(cursor, 'yyyy-MM-dd');
+
+  // If today hasn't been completed yet, start checking from yesterday so streak stays alive
+  if (!dateSet.has(todayKey)) {
+    cursor = subDays(cursor, 1);
+  }
+
+  for (let i = 0; i < 365; i++) {
+    const key = format(cursor, 'yyyy-MM-dd');
+    if (isScheduledDay(cursor)) {
+      if (dateSet.has(key)) {
+        streak++;
+      } else {
+        break;
+      }
+    } else if (dateSet.has(key)) {
+      streak++;
+    }
+    cursor = subDays(cursor, 1);
+  }
+  return streak;
+}
+
+function safeParseDate(dateStr?: string): Date {
+  if (!dateStr) return new Date();
+  try {
+    const d = parseISO(dateStr);
+    return isNaN(d.getTime()) ? new Date() : d;
+  } catch {
+    return new Date();
+  }
+}
+
+const TASK_TEMPLATES: { title: string; stars: number; recurring: boolean; emoji: string }[] = [
+  { title: 'Odanı topla', stars: 2, recurring: false, emoji: '🛏️' },
+  { title: 'Oyuncakları topla', stars: 2, recurring: false, emoji: '🧸' },
+  { title: 'Dişlerini fırçala', stars: 1, recurring: true, emoji: '🦷' },
+  { title: '20 dk kitap oku', stars: 2, recurring: true, emoji: '📖' },
+  { title: 'Sofraya yardım et', stars: 2, recurring: false, emoji: '🍽️' },
+  { title: 'Bitkileri sula', stars: 1, recurring: false, emoji: '🌱' },
 ];
+
+const MEMBER_ACCENTS = ['#6366F1', '#EC4899', '#0EA5E9', '#10B981', '#F59E0B', '#8B5CF6'];
+
 
 export default function TasksScreen() {
-  const [refreshing, setRefreshing] = useState(false);
-  const onRefresh = () => { setRefreshing(true); setTimeout(() => setRefreshing(false), 1200); };
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, familyMembers, familyId, loading: authLoading } = useAuth();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
 
-  // Data States
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = () => {
+    setRefreshing(true);
+    setTimeout(() => setRefreshing(false), 900);
+  };
+
+  // Data
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [studyAssignments, setStudyAssignments] = useState<StudyAssignment[]>([]);
-  const [assignedTests, setAssignedTests] = useState<Test[]>([]);
-  const [studyPlans, setStudyPlans] = useState<StudyPlan[]>([]);
   const [memorizationItems, setMemorizationItems] = useState<MemorizationItem[]>([]);
   const [memorizationProgress, setMemorizationProgress] = useState<MemorizationProgress[]>([]);
   const [prayerProgress, setPrayerProgress] = useState<PrayerProgress[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [tab, setTab] = useState<'tasks' | 'habits'>('tasks');
-  const [filter, setFilter] = useState<'pending' | 'completed'>('pending');
+  // Filters & UI
+  const [tab, setTab] = useState<'tasks' | 'habits' | 'completed'>('tasks');
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [openGroups, setOpenGroups] = useState({ personal: true, education: true, memorization: true, namaz: true });
+  const [showSearch, setShowSearch] = useState(false);
 
-  const [expandedMemberIds, setExpandedMemberIds] = useState<Record<string, boolean>>({});
-  const toggleMemberExpand = (memberId: string) => {
-    setExpandedMemberIds((prev) => ({
-      ...prev,
-      [memberId]: !prev[memberId],
-    }));
+  // Quick Inline Add Bar
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickStars, setQuickStars] = useState(2);
+  const [savingQuick, setSavingQuick] = useState(false);
+
+  // Floating Celebration & Undo Toast
+  const [toast, setToast] = useState<{
+    text: string;
+    tone: 'gold' | 'green' | 'neutral';
+    onUndo?: () => Promise<void> | void;
+  } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const toastAnim = useRef(new Animated.Value(0)).current;
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sessionRecordIdsRef = useRef<Record<string, string[]>>({});
+
+  const dismissToast = () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    Animated.timing(toastAnim, { toValue: 0, duration: 180, useNativeDriver: true }).start(() =>
+      setToast(null)
+    );
   };
 
+  const showToast = (
+    text: string,
+    tone: 'gold' | 'green' | 'neutral' = 'gold',
+    onUndo?: () => Promise<void> | void
+  ) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setUndoBusy(false);
+    setToast({ text, tone, onUndo });
+    toastAnim.setValue(0);
+    Animated.spring(toastAnim, {
+      toValue: 1,
+      friction: 7,
+      tension: 90,
+      useNativeDriver: true,
+    }).start();
+    toastTimer.current = setTimeout(() => {
+      dismissToast();
+    }, onUndo ? 5200 : 2500);
+  };
+
+  const rollbackRecords = async (key: string) => {
+    const ids = sessionRecordIdsRef.current[key] || [];
+    delete sessionRecordIdsRef.current[key];
+    if (!familyId || ids.length === 0) return;
+    for (const rid of ids) {
+      await deleteBehaviorRecord(familyId, rid).catch(() => {});
+    }
+  };
+
+  // Add / Edit Modal
   const [formOpen, setFormOpen] = useState(false);
   const [editTask, setEditTask] = useState<Task | null>(null);
-  const [selectedHabit, setSelectedHabit] = useState<Task | null>(null);
-  const [isHabitDetailOpen, setIsHabitDetailOpen] = useState(false);
-
   const [formTitle, setFormTitle] = useState('');
   const [formAssigneeId, setFormAssigneeId] = useState('');
+  const [formRewardStars, setFormRewardStars] = useState<number>(2);
+  const [formPenaltyStars, setFormPenaltyStars] = useState<number>(1);
+  const [formStartDate, setFormStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [formDueDate, setFormDueDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
+  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
   const [formSubtasks, setFormSubtasks] = useState<{ title: string }[]>([]);
   const [formIsRecurring, setFormIsRecurring] = useState(false);
   const [formRecurrenceType, setFormRecurrenceType] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [formRecurrenceDays, setFormRecurrenceDays] = useState<string[]>([]);
+  const [formStreakBonusEvery, setFormStreakBonusEvery] = useState<number>(3);
+  const [formStreakBonusStars, setFormStreakBonusStars] = useState<number>(3);
   const [formRecurrenceEndDate, setFormRecurrenceEndDate] = useState('');
   const [formTotalOccurrences, setFormTotalOccurrences] = useState('');
 
+  // Habit Detail Modal
+  const [selectedHabit, setSelectedHabit] = useState<Task | null>(null);
+  const [isHabitDetailOpen, setIsHabitDetailOpen] = useState(false);
+
+  // Flexible Long-Press Touch Action Sheet
+  const [actionTask, setActionTask] = useState<Task | null>(null);
+  const [actionCustomReward, setActionCustomReward] = useState<number>(2);
+  const [actionCustomPenalty, setActionCustomPenalty] = useState<number>(1);
+  const [actionBusy, setActionBusy] = useState(false);
+
   useEffect(() => {
-    let unsubTasks: any, unsubSA: any, unsubTests: any, unsubSP: any, unsubMI: any, unsubMP: any, unsubPP: any;
+    let unsubTasks: any, unsubMI: any, unsubMP: any, unsubPP: any;
     try {
-      unsubTasks = onTasksUpdate((data) => { setTasks(data); setLoading(false); });
-      unsubSA = onStudyAssignmentsUpdate(setStudyAssignments);
-      unsubTests = onTestsUpdate(setAssignedTests);
-      unsubSP = onStudyPlansUpdate(setStudyPlans);
-      unsubMI = onMemorizationItemsUpdate(setMemorizationItems);
-      unsubMP = onMemorizationProgressUpdate(setMemorizationProgress);
-      unsubPP = onPrayerProgressUpdate(setPrayerProgress);
-    } catch (e) { setLoading(false); }
+      unsubTasks = onTasksUpdate((data) => {
+        setTasks(data);
+        setLoading(false);
+      }, familyId);
+      unsubMI = onMemorizationItemsUpdate(setMemorizationItems, familyId);
+      unsubMP = onMemorizationProgressUpdate(setMemorizationProgress, familyId);
+      unsubPP = onPrayerProgressUpdate(setPrayerProgress, familyId);
+    } catch {
+      setLoading(false);
+    }
     return () => {
       if (typeof unsubTasks === 'function') unsubTasks();
-      if (typeof unsubSA === 'function') unsubSA();
-      if (typeof unsubTests === 'function') unsubTests();
-      if (typeof unsubSP === 'function') unsubSP();
       if (typeof unsubMI === 'function') unsubMI();
       if (typeof unsubMP === 'function') unsubMP();
       if (typeof unsubPP === 'function') unsubPP();
     };
-  }, []);
+  }, [familyId]);
 
-  const getMember = (id: string) => familyMembers.find(m => m.id === id);
+  const getMember = (id: string) => familyMembers.find((m) => m.id === id);
   const todayStr = format(new Date(), 'yyyy-MM-dd');
 
-  const modTasks = useMemo(() => {
-    const list: any[] = [];
+  const defaultAssignee = useMemo(() => {
+    if (selectedMemberId) return getMember(selectedMemberId);
+    const firstChild = familyMembers.find((m) => m.role === 'Kız Çocuk' || m.role === 'Erkek Çocuk');
+    return firstChild || familyMembers.find((m) => m.id === user?.uid) || familyMembers[0];
+  }, [selectedMemberId, familyMembers, user]);
+
+  // Helper that credits stars cleanly to Davranış & Ödüller and returns the created recordId
+  const awardStarsForCompletion = async (
+    memberId: string,
+    label: string,
+    stars: number,
+    recordKey?: string,
+    silent: boolean = false
+  ): Promise<string | null> => {
+    if (!familyId || !memberId || stars <= 0) return null;
+    const m = getMember(memberId);
+    if (!m) return null;
+    try {
+      const recId = await addBehaviorRecord(familyId, memberId, {
+        type: 'positive',
+        title: label,
+        stars,
+        createdBy: user?.displayName || user?.email || 'Görevler',
+        memberName: m.name,
+      });
+      if (recId && recordKey) {
+        sessionRecordIdsRef.current[recordKey] = [...(sessionRecordIdsRef.current[recordKey] || []), recId];
+      }
+      if (!silent) {
+        showToast(`🎉 ${m.name.split(' ')[0]} +${stars} ⭐ Ödül Panosuna eklendi!`, 'gold');
+      }
+      return recId || null;
+    } catch {
+      return null;
+    }
+  };
+
+  // Undo penalty on a missed task/habit
+  const handleUndoMissedTask = async (task: Task, keyOverride?: string) => {
+    const key = keyOverride || `miss:${task.id}:${todayStr}`;
+    await rollbackRecords(key);
+    const nextMissed = (task.missedDates || []).filter((d) => d !== todayStr);
+    await updateTask(task.id, { missedDates: nextMissed }).catch(() => {});
+    showToast(`↩ "${task.title}" cezası geri alındı`, 'green');
+  };
+
+  // Easy 1-tap negative star deduction when a task/habit is missed (with Undo!)
+  const handleDeductMissedTask = async (task: Task, isHabit: boolean = false) => {
+    if (!familyId || !task.assigneeId) return;
+    const m = getMember(task.assigneeId);
+    if (!m) return;
+    const penalty = getTaskPenaltyStars(task);
+    if (penalty <= 0) {
+      Alert.alert('Ceza Yıldızı Yok', 'Bu görev için ceza yıldızı 0 olarak ayarlı.');
+      return;
+    }
+    try {
+      const recId = await addBehaviorRecord(familyId, task.assigneeId, {
+        type: 'negative',
+        title: `${isHabit ? 'Alışkanlık Yapılmadı' : 'Görev Yapılmadı'}: ${task.title}`,
+        stars: penalty,
+        createdBy: user?.displayName || user?.email || 'Görevler',
+        memberName: m.name,
+      });
+      const missKey = `miss:${task.id}:${todayStr}`;
+      if (recId) {
+        sessionRecordIdsRef.current[missKey] = [...(sessionRecordIdsRef.current[missKey] || []), recId];
+      }
+      const existingMissed = task.missedDates || [];
+      const nextMissed = existingMissed.includes(todayStr) ? existingMissed : [...existingMissed, todayStr];
+      await updateTask(task.id, { missedDates: nextMissed });
+      showToast(`⚠️ ${m.name.split(' ')[0]} -${penalty} ⭐ düşüldü (${task.title})`, 'neutral', () =>
+        handleUndoMissedTask(task, missKey)
+      );
+    } catch {
+      Alert.alert('Hata', 'Yıldız düşülemedi.');
+    }
+  };
+
+  // External Module Tasks (Ezber, Namaz) — both pending & completed for instant feedback + Undo!
+  const { modTasks, completedModTasks } = useMemo(() => {
+    const pending: any[] = [];
+    const done: any[] = [];
     const q = searchQuery.toLowerCase();
 
-    // 1. Atanmış Test Ödevleri (onTestsUpdate)
-    assignedTests.forEach(t => {
-      if (!t.studentId || t.status === 'Sonuçlandı' || t.isArchived) return;
-      if (selectedMemberId && t.studentId !== selectedMemberId) return;
-
-      const assignee = getMember(t.studentId);
-      if (!assignee) return;
-
-      const displayTitle = `${t.subject || 'Ders'} - ${t.title || 'Test Ödevi'}`;
-      if (q && !displayTitle.toLowerCase().includes(q) && !assignee.name.toLowerCase().includes(q)) return;
-
-      list.push({
-        id: `test-${t.id}`,
-        title: displayTitle,
-        module: 'Egitim',
-        assigneeId: t.studentId,
-        isCompleted: false,
-        icon: BookOpen,
-        onToggle: async (c: boolean) => {
-          await updateTest(t.id, { status: c ? 'Sonuçlandı' : 'Atandı', completedDate: c ? new Date().toISOString() : undefined });
-          if (c && familyId && t.studentId) {
-            addBehaviorRecord(familyId, t.studentId, {
-              type: 'positive',
-              title: `Test Ödevi: ${t.subject || 'Ders'} - ${t.title}`,
-              stars: 1,
-              createdBy: user?.displayName || user?.email || 'Sistem',
-              memberName: assignee.name,
-            }).catch(() => {});
-          }
-        }
-      });
-    });
-
-    // 2. Çözülmesi Gereken Atanmış Ödevler (studyAssignments)
-    studyAssignments.forEach(x => {
-      const studentId = x.studentId || (x as any).memberId || (x as any).userId || (x as any).assigneeId;
-      if (!studentId || x.status === 'completed') return;
-      if (selectedMemberId && studentId !== selectedMemberId) return;
-
-      const assignee = getMember(studentId);
-      if (!assignee) return;
-
-      const sourceText = x.sources && x.sources.length > 0 ? ` (${x.sources.join(', ')})` : '';
-      const displayTitle = `${x.subject || 'Ders'} - ${x.topic || 'Konu'}${sourceText}`;
-
-      if (q && !displayTitle.toLowerCase().includes(q) && !assignee.name.toLowerCase().includes(q)) return;
-
-      list.push({
-        id: `edu-${x.id}`,
-        title: displayTitle,
-        module: 'Egitim',
-        assigneeId: studentId,
-        isCompleted: false,
-        icon: BookOpen,
-        onToggle: async (c: boolean) => {
-          await updateStudyAssignment(x.id, { status: c ? 'completed' : 'assigned' });
-          if (c && familyId && studentId) {
-            addBehaviorRecord(familyId, studentId, {
-              type: 'positive',
-              title: `Ders Ödevi: ${x.subject} - ${x.topic}`,
-              stars: 1,
-              createdBy: user?.displayName || user?.email || 'Sistem',
-              memberName: assignee.name,
-            }).catch(() => {});
-          }
-        }
-      });
-    });
-
-    // 2. Ezberler (Bekleyenler)
-    memorizationItems.forEach(item => {
-      familyMembers.forEach(m => {
+    memorizationItems.forEach((item) => {
+      familyMembers.forEach((m) => {
         if (selectedMemberId && m.id !== selectedMemberId) return;
-        const prog = memorizationProgress.find(p => p.itemId === item.id && p.memberId === m.id);
-        if (!prog || prog.completed) return;
+        const matches = memorizationProgress.filter((p) => p.itemId === item.id && p.memberId === m.id);
+        if (matches.length === 0) return;
+        const isDone = matches.some((p) => p.completed);
         if (q && !item.title.toLowerCase().includes(q) && !m.name.toLowerCase().includes(q)) return;
-        list.push({
-          id: `mem-${item.id}-${m.id}`,
+
+        const key = `mem-${item.id}-${m.id}`;
+        const revertMem = async () => {
+          setMemorizationProgress((prev) =>
+            prev.map((p) => (p.itemId === item.id && p.memberId === m.id ? { ...p, completed: false } : p))
+          );
+          await updateMemorizationProgress(item.id, m.id, false);
+          await rollbackRecords(key);
+          showToast(`↩ Ezber geri alındı: ${item.title}`, 'neutral');
+        };
+
+        const row = {
+          id: key,
           title: item.title,
           module: 'Ezber',
+          accent: '#10B981',
+          stars: 2,
           assigneeId: m.id,
-          isCompleted: false,
+          isCompleted: isDone,
           icon: BookOpen,
-          onToggle: async (c: boolean) => {
-            await updateMemorizationProgress(item.id, m.id, c);
-            if (c && familyId && m.id) {
-              addBehaviorRecord(familyId, m.id, {
-                type: 'positive',
-                title: `Ezber: ${item.title}`,
-                stars: 1,
-                createdBy: user?.displayName || user?.email || 'Sistem',
-                memberName: m.name,
-              }).catch(() => {});
+          onToggle: async () => {
+            if (isDone) {
+              await revertMem();
+              return;
             }
-          }
-        });
+            // Optimistic update so item disappears from pending list immediately
+            setMemorizationProgress((prev) =>
+              prev.map((p) => (p.itemId === item.id && p.memberId === m.id ? { ...p, completed: true } : p))
+            );
+            await updateMemorizationProgress(item.id, m.id, true);
+            await awardStarsForCompletion(m.id, `Ezber: ${item.title}`, 2, key, true);
+            showToast(`🎉 ${m.name.split(' ')[0]} +2 ⭐ kazandı! (Ezber: ${item.title})`, 'gold', revertMem);
+          },
+        };
+        if (isDone) done.push(row);
+        else pending.push(row);
       });
     });
 
-    // 3. Namazlar (Sadece bugün henüz kılınmamış olanlar)
-    const PRAYERS = ['Sabah', 'Ogle', 'Ikindi', 'Aksam', 'Yatsi'];
-    familyMembers.forEach(m => {
+    const PRAYERS = [
+      { label: 'Sabah', legacy: 'Sabah' },
+      { label: 'Öğle', legacy: 'Ogle' },
+      { label: 'İkindi', legacy: 'Ikindi' },
+      { label: 'Akşam', legacy: 'Aksam' },
+      { label: 'Yatsı', legacy: 'Yatsi' },
+    ];
+
+    familyMembers.forEach((m) => {
       if (!m.role.includes('Çocuk') && !m.role.includes('Cocuk')) return;
       if (selectedMemberId && m.id !== selectedMemberId) return;
-      const pdata = prayerProgress.find(p => p.memberId === m.id);
-      const completedList: string[] = pdata?.completions?.[todayStr] || [];
-      PRAYERS.forEach(pr => {
-        if (completedList.includes(pr)) return;
-        list.push({
-          id: `pr-${m.id}-${pr}`,
-          title: `${pr} Namazı`,
-          module: 'Namaz',
-          assigneeId: m.id,
-          isCompleted: false,
-          icon: Target,
-          onToggle: async (c: boolean) => {
-            const nextList = c ? [...completedList, pr] : completedList.filter(x => x !== pr);
-            await updatePrayerProgress(m.id, { ...(pdata?.completions || {}), [todayStr]: nextList });
-            if (c && familyId && m.id) {
-              addBehaviorRecord(familyId, m.id, {
-                type: 'positive',
-                title: `${pr} Namazı Kılındı`,
-                stars: 1,
-                createdBy: user?.displayName || user?.email || 'Sistem',
-                memberName: m.name,
-              }).catch(() => {});
-            }
-          }
+      const memberDocs = prayerProgress.filter((p) => p.memberId === m.id);
+      const mergedCompletions: Record<string, string[]> = {};
+      memberDocs.forEach((d) => {
+        Object.entries(d.completions || {}).forEach(([k, arr]) => {
+          mergedCompletions[k] = Array.from(new Set([...(mergedCompletions[k] || []), ...(arr || [])]));
         });
+      });
+      const completedToday = mergedCompletions[todayStr] || [];
+
+      PRAYERS.forEach((pr) => {
+        const displayTitle = `${pr.label} Namazı`;
+        if (q && !displayTitle.toLowerCase().includes(q) && !m.name.toLowerCase().includes(q)) return;
+
+        const isDone = completedToday.includes(pr.label) || completedToday.includes(pr.legacy);
+        const key = `pr-${m.id}-${pr.label}-${todayStr}`;
+
+        const revertPrayer = async () => {
+          const nextArr = completedToday.filter((x) => x !== pr.label && x !== pr.legacy);
+          const nextMap = { ...mergedCompletions, [todayStr]: nextArr };
+          setPrayerProgress((prev) => {
+            const exists = prev.some((p) => p.memberId === m.id);
+            if (!exists) return prev;
+            return prev.map((p) => (p.memberId === m.id ? { ...p, completions: nextMap } : p));
+          });
+          await updatePrayerProgress(m.id, nextMap);
+          await rollbackRecords(key);
+          showToast(`↩ ${displayTitle} geri alındı`, 'neutral');
+        };
+
+        const row = {
+          id: key,
+          title: displayTitle,
+          module: 'Namaz',
+          accent: '#F59E0B',
+          stars: 1,
+          assigneeId: m.id,
+          isCompleted: isDone,
+          icon: Target,
+          onToggle: async () => {
+            if (isDone) {
+              await revertPrayer();
+              return;
+            }
+            const nextArr = Array.from(new Set([...completedToday, pr.label]));
+            const nextMap = { ...mergedCompletions, [todayStr]: nextArr };
+            // Optimistic update so prayer disappears from pending list immediately
+            setPrayerProgress((prev) => {
+              const exists = prev.some((p) => p.memberId === m.id);
+              if (!exists) {
+                return [...prev, { id: m.id, familyId: familyId || '', memberId: m.id, completions: nextMap }];
+              }
+              return prev.map((p) => (p.memberId === m.id ? { ...p, completions: nextMap } : p));
+            });
+            await updatePrayerProgress(m.id, nextMap);
+            await awardStarsForCompletion(m.id, displayTitle, 1, key, true);
+            showToast(`🎉 ${m.name.split(' ')[0]} +1 ⭐ kazandı! (${displayTitle})`, 'gold', revertPrayer);
+          },
+        };
+        if (isDone) done.push(row);
+        else pending.push(row);
       });
     });
 
-    return list;
-  }, [assignedTests, studyAssignments, memorizationItems, memorizationProgress, prayerProgress, familyMembers, searchQuery, selectedMemberId]);
+    return { modTasks: pending, completedModTasks: done };
+  }, [memorizationItems, memorizationProgress, prayerProgress, familyMembers, searchQuery, selectedMemberId, todayStr, familyId]);
 
-  const { pt, ct, habitsList, stats } = useMemo(() => {
+  const { pendingTasks, completedTasks, habitsList } = useMemo(() => {
     const q = searchQuery.toLowerCase();
-    const filtered = tasks.filter(t => {
+    const filtered = tasks.filter((t) => {
       if (selectedMemberId && t.assigneeId !== selectedMemberId) return false;
-      return t.title.toLowerCase().includes(q) || getMember(t.assigneeId)?.name.toLowerCase().includes(q);
+      if (!q) return true;
+      return t.title.toLowerCase().includes(q) || (getMember(t.assigneeId)?.name || '').toLowerCase().includes(q);
     });
-    const pt = filtered.filter(t => !t.isRecurring && !t.completed);
-    const ct = filtered.filter(t => !t.isRecurring && t.completed);
-    const habitsList = filtered.filter(t => t.isRecurring);
-    const activeMemberXp = selectedMemberId ? getMember(selectedMemberId)?.xp || 0 : (user ? getMember(user.uid)?.xp || 0 : 0);
-    const pendingCount = pt.length + modTasks.filter(t => !t.isCompleted).length;
-    return { pt, ct, habitsList, stats: { pending: pendingCount, habits: habitsList.length, xp: activeMemberXp } };
-  }, [tasks, modTasks, selectedMemberId, searchQuery, user, familyMembers]);
+    return {
+      pendingTasks: filtered.filter((t) => !t.isRecurring && !t.completed),
+      completedTasks: filtered.filter((t) => !t.isRecurring && t.completed),
+      habitsList: filtered.filter((t) => t.isRecurring),
+    };
+  }, [tasks, selectedMemberId, searchQuery, familyMembers]);
 
-  const toggleGroup = (key: 'personal' | 'education' | 'memorization' | 'namaz') => {
-    setOpenGroups(prev => ({ ...prev, [key]: !prev[key] }));
+  const totalPendingCount = pendingTasks.length + modTasks.length;
+
+  // Quick Inline Add Task
+  const handleQuickAdd = async () => {
+    if (!quickTitle.trim() || savingQuick) return;
+    const assigneeId = defaultAssignee?.id || '';
+    if (!assigneeId) {
+      Alert.alert('Hata', 'Sorumlu aile üyesi bulunamadı.');
+      return;
+    }
+    setSavingQuick(true);
+    try {
+      await addTask({
+        title: quickTitle.trim(),
+        assigneeId,
+        startDate: todayStr,
+        dueDate: todayStr,
+        category: 'Görev',
+        points: Math.max(10, quickStars * 15),
+        rewardStars: quickStars,
+        penaltyStars: quickStars > 0 ? quickStars : 1,
+        completed: false,
+        subtasks: [],
+        isRecurring: tab === 'habits',
+        ...(tab === 'habits'
+          ? { recurrenceType: 'daily' as const, streakBonusEvery: 3, streakBonusStars: 3 }
+          : {}),
+        completedOccurrences: 0,
+        streak: 0,
+        completedDates: [],
+        missedDates: [],
+      });
+      const targetName = defaultAssignee?.name.split(' ')[0] || '';
+      setQuickTitle('');
+      showToast(
+        `${targetName} için "${quickTitle.trim()}" eklendi (${quickStars > 0 ? `+${quickStars}⭐` : 'Yıldızsız'})`,
+        'green'
+      );
+    } catch {
+      Alert.alert('Hata', 'Görev eklenemedi.');
+    } finally {
+      setSavingQuick(false);
+    }
   };
 
   const handleOpenAddModal = () => {
-    setEditTask(null); setFormTitle(''); setFormAssigneeId(user?.uid || (familyMembers[0]?.id || ''));
-    setFormDueDate(format(new Date(), 'yyyy-MM-dd')); setFormSubtasks([]); setFormIsRecurring(false);
-    setFormRecurrenceType('daily'); setFormRecurrenceDays([]); setFormRecurrenceEndDate(''); setFormTotalOccurrences(''); setFormOpen(true);
+    setEditTask(null);
+    setFormTitle('');
+    setFormAssigneeId(defaultAssignee?.id || '');
+    setFormRewardStars(2);
+    setFormPenaltyStars(1);
+    setFormStartDate(todayStr);
+    setFormDueDate(todayStr);
+    setShowStartDatePicker(false);
+    setShowEndDatePicker(false);
+    setFormSubtasks([]);
+    setFormIsRecurring(tab === 'habits');
+    setFormRecurrenceType('daily');
+    setFormRecurrenceDays([]);
+    setFormStreakBonusEvery(3);
+    setFormStreakBonusStars(3);
+    setFormRecurrenceEndDate('');
+    setFormTotalOccurrences('');
+    setFormOpen(true);
   };
 
   const handleOpenEditModal = (task: Task) => {
-    setEditTask(task); setFormTitle(task.title); setFormAssigneeId(task.assigneeId); setFormDueDate(task.dueDate);
-    setFormSubtasks((task.subtasks || []).map(st => ({ title: st.title }))); setFormIsRecurring(task.isRecurring || false);
-    setFormRecurrenceType(task.recurrenceType || 'daily'); setFormRecurrenceDays(task.recurrenceDays || []);
-    setFormRecurrenceEndDate(task.recurrenceEndDate || ''); setFormTotalOccurrences(task.totalOccurrences ? String(task.totalOccurrences) : ''); setFormOpen(true);
+    setEditTask(task);
+    setFormTitle(task.title);
+    setFormAssigneeId(task.assigneeId);
+    setFormRewardStars(getTaskStars(task));
+    setFormPenaltyStars(getTaskPenaltyStars(task));
+    setFormStartDate(task.startDate || todayStr);
+    setFormDueDate(task.dueDate || todayStr);
+    setShowStartDatePicker(false);
+    setShowEndDatePicker(false);
+    setFormSubtasks((task.subtasks || []).map((st) => ({ title: st.title })));
+    setFormIsRecurring(task.isRecurring || false);
+    setFormRecurrenceType(task.recurrenceType || 'daily');
+    setFormRecurrenceDays(task.recurrenceDays || []);
+    setFormStreakBonusEvery(typeof task.streakBonusEvery === 'number' ? task.streakBonusEvery : 3);
+    setFormStreakBonusStars(typeof task.streakBonusStars === 'number' ? task.streakBonusStars : 3);
+    setFormRecurrenceEndDate(task.recurrenceEndDate || '');
+    setFormTotalOccurrences(task.totalOccurrences ? String(task.totalOccurrences) : '');
+    setFormOpen(true);
   };
 
   const handleSaveTask = async () => {
-    if (!formTitle.trim()) { Alert.alert('Hata', 'Lütfen görev başlığı girin.'); return; }
+    if (!formTitle.trim()) {
+      Alert.alert('Hata', 'Lütfen görev başlığı girin.');
+      return;
+    }
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-    if (!dateRegex.test(formDueDate)) { Alert.alert('Hata', 'Lütfen geçerli bir tarih girin (YYYY-AA-GG).'); return; }
-    const taskData: any = { title: formTitle, assigneeId: formAssigneeId, dueDate: formDueDate, category: 'Görev' as const, points: 25, completed: editTask ? editTask.completed : false, subtasks: formSubtasks.map(st => ({ id: Math.random().toString(36).substr(2, 9), title: st.title, completed: false })), isRecurring: formIsRecurring, completedOccurrences: editTask ? editTask.completedOccurrences || 0 : 0, streak: editTask ? editTask.streak || 0 : 0, completedDates: editTask ? editTask.completedDates || [] : [] };
-    if (formIsRecurring) { taskData.recurrenceType = formRecurrenceType; if (formRecurrenceType === 'weekly') taskData.recurrenceDays = formRecurrenceDays; if (formRecurrenceEndDate) taskData.recurrenceEndDate = formRecurrenceEndDate; if (formTotalOccurrences) taskData.totalOccurrences = Number(formTotalOccurrences); }
+    if (!dateRegex.test(formStartDate) || !dateRegex.test(formDueDate)) {
+      Alert.alert('Hata', 'Lütfen geçerli başlangıç ve bitiş tarihleri seçin.');
+      return;
+    }
+    const normalizedDue = formDueDate < formStartDate ? formStartDate : formDueDate;
+    const taskData: any = {
+      title: formTitle.trim(),
+      assigneeId: formAssigneeId || defaultAssignee?.id || '',
+      startDate: formStartDate,
+      dueDate: normalizedDue,
+      category: 'Görev' as const,
+      points: Math.max(10, formRewardStars * 15),
+      rewardStars: formRewardStars,
+      penaltyStars: formPenaltyStars,
+      completed: editTask ? editTask.completed : false,
+      subtasks: formSubtasks
+        .filter((s) => s.title.trim())
+        .map((st) => ({ id: Math.random().toString(36).slice(2, 10), title: st.title.trim(), completed: false })),
+      isRecurring: formIsRecurring,
+      completedOccurrences: editTask ? editTask.completedOccurrences || 0 : 0,
+      streak: editTask ? editTask.streak || 0 : 0,
+      completedDates: editTask ? editTask.completedDates || [] : [],
+      missedDates: editTask ? editTask.missedDates || [] : [],
+      recurrenceDays: formRecurrenceDays,
+    };
+    if (formIsRecurring) {
+      taskData.recurrenceType = formRecurrenceDays.length > 0 && formRecurrenceDays.length < 7 ? 'weekly' : formRecurrenceType;
+      taskData.streakBonusEvery = formStreakBonusEvery;
+      taskData.streakBonusStars = formStreakBonusStars;
+      if (formRecurrenceEndDate || normalizedDue) taskData.recurrenceEndDate = formRecurrenceEndDate || normalizedDue;
+      if (formTotalOccurrences) taskData.totalOccurrences = Number(formTotalOccurrences);
+    }
     try {
-      if (editTask) { await updateTask(editTask.id, taskData); Alert.alert('Başarılı ✨', 'Görev güncellendi.'); }
-      else { await addTask(taskData); Alert.alert('Başarılı ✨', 'Yeni görev eklendi.'); }
+      if (editTask) {
+        await updateTask(editTask.id, taskData);
+        showToast('Görev güncellendi ✓', 'green');
+      } else {
+        await addTask(taskData);
+        showToast(
+          `Görev eklendi ${formRewardStars > 0 ? `(+${formRewardStars}⭐ ödüllü)` : ''}`,
+          'green'
+        );
+      }
       setFormOpen(false);
-    } catch (e) { Alert.alert('Hata', 'Görev kaydedilemedi.'); }
+    } catch {
+      Alert.alert('Hata', 'Görev kaydedilemedi.');
+    }
   };
 
   const handleDeleteTask = (id: string) => {
-    Alert.alert('Görevi Sil', 'Bu görevi tamamen silmek istediğinize emin misiniz?', [
+    Alert.alert('Görevi Sil', 'Bu görevi silmek istediğinize emin misiniz?', [
       { text: 'İptal', style: 'cancel' },
-      { text: 'Sil', style: 'destructive', onPress: async () => { try { await deleteTask(id); } catch (e) {} } }
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteTask(id);
+          } catch {}
+        },
+      },
     ]);
   };
 
   const handleToggleTaskCompletion = async (task: Task) => {
     const willBeCompleted = !task.completed;
+    const recKey = `task:${task.id}`;
     try {
       await updateTask(task.id, { completed: willBeCompleted });
-      if (willBeCompleted && familyId && task.assigneeId) {
-        const m = getMember(task.assigneeId);
-        if (m) {
-          await addBehaviorRecord(familyId, task.assigneeId, {
-            type: 'positive',
-            title: `Görev: ${task.title}`,
-            stars: 1,
-            createdBy: user?.displayName || user?.email || 'Sistem',
-            memberName: m.name,
-          });
+      if (willBeCompleted) {
+        const stars = getTaskStars(task);
+        const undoComplete = async () => {
+          await updateTask(task.id, { completed: false });
+          await rollbackRecords(recKey);
+          showToast(`↩ "${task.title}" geri alındı`, 'neutral');
+        };
+        if (stars > 0 && task.assigneeId) {
+          const m = getMember(task.assigneeId);
+          await awardStarsForCompletion(task.assigneeId, `Görev: ${task.title}`, stars, recKey, true);
+          showToast(
+            `🎉 ${m?.name.split(' ')[0] || ''} +${stars} ⭐ kazandı!`,
+            'gold',
+            undoComplete
+          );
+        } else {
+          showToast('Görev tamamlandı ✓', 'green', undoComplete);
         }
+      } else {
+        // Reversing completed -> pending also rolls back session stars if awarded recently
+        await rollbackRecords(recKey);
+        showToast(`↩ "${task.title}" bekleyene alındı`, 'neutral');
       }
-    } catch (e) {}
+    } catch {}
   };
 
   const handleToggleSubtask = async (task: Task, subtaskId: string) => {
     if (!task.subtasks) return;
-    const nextSubtasks = task.subtasks.map(st => st.id === subtaskId ? { ...st, completed: !st.completed } : st);
-    const allCompleted = nextSubtasks.every(st => st.completed);
-    try { await updateTask(task.id, { subtasks: nextSubtasks, completed: allCompleted }); } catch (e) {}
+    const nextSubtasks = task.subtasks.map((st) => (st.id === subtaskId ? { ...st, completed: !st.completed } : st));
+    const allCompleted = nextSubtasks.length > 0 && nextSubtasks.every((st) => st.completed);
+    const wasCompleted = task.completed;
+    const recKey = `task:${task.id}`;
+    try {
+      await updateTask(task.id, { subtasks: nextSubtasks, completed: allCompleted });
+      if (!wasCompleted && allCompleted) {
+        const stars = getTaskStars(task);
+        const undoSub = async () => {
+          await updateTask(task.id, { completed: false, subtasks: task.subtasks });
+          await rollbackRecords(recKey);
+          showToast(`↩ "${task.title}" geri alındı`, 'neutral');
+        };
+        if (stars > 0 && task.assigneeId) {
+          const m = getMember(task.assigneeId);
+          await awardStarsForCompletion(task.assigneeId, `Görev: ${task.title}`, stars, recKey, true);
+          showToast(`🎉 ${m?.name.split(' ')[0] || ''} +${stars} ⭐ kazandı!`, 'gold', undoSub);
+        }
+      }
+    } catch {}
   };
 
-  const recentDays = useMemo(() => Array.from({ length: 4 }).map((_, i) => startOfDay(subDays(new Date(), 3 - i))), []);
-
-  const isHabitCompletedOnDay = (habit: Task, day: Date) => habit.completedDates?.some(d => isSameDay(new Date(d), day)) || false;
+  const recentDays = useMemo(() => Array.from({ length: 5 }).map((_, i) => startOfDay(subDays(new Date(), 4 - i))), []);
+  const isHabitCompletedOnDay = (habit: Task, day: Date) =>
+    habit.completedDates?.some((d) => isSameDay(new Date(d), day)) || false;
 
   const calculateHabitStats = (habit: Task) => {
-    const today = startOfDay(new Date());
-    let streak = 0;
-    let checkDate = isHabitCompletedOnDay(habit, today) ? today : subDays(today, 1);
-    while (habit.completedDates?.some(d => isSameDay(new Date(d), checkDate))) { streak++; checkDate = subDays(checkDate, 1); }
+    const streak = computeStreakFromDates(habit, habit.completedDates || []);
     const best = habit.bestStreak || 0;
     const bestStreak = streak > best ? streak : best;
     const totalCompletions = habit.completedDates?.length || 0;
     const thirtyDaysAgo = subDays(new Date(), 30);
-    const completionsLast30 = habit.completedDates?.filter(d => new Date(d) >= thirtyDaysAgo).length || 0;
+    const completionsLast30 = habit.completedDates?.filter((d) => new Date(d) >= thirtyDaysAgo).length || 0;
     const score = Math.round((completionsLast30 / 30) * 100);
     return { streak, bestStreak, totalCompletions, score };
   };
 
-  const handleToggleHabitDay = async (habit: Task, day: Date) => {
-    const isCompleted = isHabitCompletedOnDay(habit, day);
-    const willBeCompleted = !isCompleted;
+  const handleToggleHabitDay = async (habit: Task, day: Date, overrideDailyStars?: number) => {
+    const isAlreadyDone = isHabitCompletedOnDay(habit, day);
+    const willBeCompleted = overrideDailyStars !== undefined ? true : !isAlreadyDone;
+    const dayKey = format(day, 'yyyy-MM-dd');
+    const recKey = `habit:${habit.id}:${dayKey}`;
+    const prevStreak = habit.streak || 0;
+    const prevBestStreak = habit.bestStreak || 0;
+
+    const nextDateSet = new Set(habit.completedDates || []);
+    if (willBeCompleted) nextDateSet.add(dayKey);
+    else nextDateSet.delete(dayKey);
+    const nextDates = Array.from(nextDateSet).sort();
+    const newStreak = computeStreakFromDates(habit, nextDates);
+
+    const undoHabit = async () => {
+      await updateHabitCompletion(habit.id, day, false);
+      await updateTask(habit.id, { streak: prevStreak, bestStreak: prevBestStreak });
+      await rollbackRecords(recKey);
+      showToast(`↩ "${habit.title}" geri alındı`, 'neutral');
+    };
+
     try {
       await updateHabitCompletion(habit.id, day, willBeCompleted);
-      if (willBeCompleted && familyId && habit.assigneeId) {
+      await updateTask(habit.id, {
+        streak: newStreak,
+        bestStreak: Math.max(prevBestStreak, newStreak),
+      });
+
+      if (willBeCompleted && habit.assigneeId && familyId && !isAlreadyDone) {
         const m = getMember(habit.assigneeId);
-        if (m) {
-          await addBehaviorRecord(familyId, habit.assigneeId, {
-            type: 'positive',
-            title: `Alışkanlık: ${habit.title}`,
-            stars: 1,
-            createdBy: user?.displayName || user?.email || 'Sistem',
-            memberName: m.name,
-          });
+        const dailyStars = overrideDailyStars !== undefined ? overrideDailyStars : getTaskStars(habit);
+        const bonusEvery = typeof habit.streakBonusEvery === 'number' ? habit.streakBonusEvery : 3;
+        const bonusStars = typeof habit.streakBonusStars === 'number' ? habit.streakBonusStars : 3;
+        const hitStreakMilestone = bonusEvery > 0 && bonusStars > 0 && newStreak > 0 && newStreak % bonusEvery === 0;
+
+        if (dailyStars > 0 && m) {
+          await awardStarsForCompletion(habit.assigneeId, `Alışkanlık: ${habit.title}`, dailyStars, recKey, true);
         }
+
+        if (hitStreakMilestone && m) {
+          await awardStarsForCompletion(
+            habit.assigneeId,
+            `🔥 ${newStreak} Günlük Seri Bonusu: ${habit.title}`,
+            bonusStars,
+            recKey,
+            true
+          );
+          showToast(
+            `🔥 TEBRİKLER ${m.name.split(' ')[0]}! ${newStreak} günlük seri bonusu (+${dailyStars + bonusStars}⭐)!`,
+            'gold',
+            undoHabit
+          );
+        } else if (dailyStars > 0 && m) {
+          showToast(
+            `🎉 ${m.name.split(' ')[0]} +${dailyStars} ⭐ kazandı! (Seri: ${newStreak}🔥)`,
+            'gold',
+            undoHabit
+          );
+        }
+      } else if (!willBeCompleted) {
+        await rollbackRecords(recKey);
+        showToast(`↩ "${habit.title}" işareti kaldırıldı`, 'neutral');
+      } else if (willBeCompleted && isAlreadyDone && overrideDailyStars !== undefined && overrideDailyStars > 0) {
+        await awardStarsForCompletion(habit.assigneeId, `Ekstra Yıldız (${habit.title})`, overrideDailyStars, recKey, true);
+        const m = getMember(habit.assigneeId);
+        showToast(`⭐ ${m?.name.split(' ')[0] || ''} +${overrideDailyStars} ⭐ ekstra eklendi!`, 'gold', async () => {
+          await rollbackRecords(recKey);
+          showToast('↩ Ekstra yıldız geri alındı', 'neutral');
+        });
       }
-    } catch (e) {}
+    } catch {}
   };
 
-  // Colors
-  const bg = isDark ? '#0a0a18' : '#f4f5fb';
-  const cardBg = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.9)';
-  const cardBorder = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.6)';
-  const textPrimary = isDark ? '#f8faff' : '#1a1040';
-  const textSecondary = isDark ? '#a0a8d0' : '#5a5585';
-  const textMuted = isDark ? '#5a6080' : '#9090b0';
+  const openTaskActionSheet = (task: Task) => {
+    setActionTask(task);
+    setActionCustomReward(Math.max(1, getTaskStars(task)));
+    setActionCustomPenalty(Math.max(1, getTaskPenaltyStars(task)));
+  };
+
+  const handleActionCompleteWithStars = async () => {
+    if (!actionTask || actionBusy) return;
+    setActionBusy(true);
+    const target = actionTask;
+    const stars = Math.max(0, actionCustomReward);
+    const recKey = `task:${target.id}`;
+    try {
+      if (target.isRecurring) {
+        await handleToggleHabitDay(target, new Date(), stars);
+      } else {
+        await updateTask(target.id, { completed: true });
+        const undoComplete = async () => {
+          await updateTask(target.id, { completed: false });
+          await rollbackRecords(recKey);
+          showToast(`↩ "${target.title}" geri alındı`, 'neutral');
+        };
+        if (stars > 0 && target.assigneeId) {
+          const m = getMember(target.assigneeId);
+          await awardStarsForCompletion(target.assigneeId, `Görev: ${target.title}`, stars, recKey, true);
+          showToast(`🎉 ${m?.name.split(' ')[0] || ''} +${stars} ⭐ kazandı!`, 'gold', undoComplete);
+        } else {
+          showToast('Görev tamamlandı ✓', 'green', undoComplete);
+        }
+      }
+      setActionTask(null);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleActionPenalizeWithStars = async () => {
+    if (!actionTask || actionBusy || !familyId || !actionTask.assigneeId) return;
+    setActionBusy(true);
+    const target = actionTask;
+    const penalty = Math.max(1, actionCustomPenalty);
+    const m = getMember(target.assigneeId);
+    const missKey = `miss:${target.id}:${todayStr}`;
+    try {
+      if (m) {
+        const recId = await addBehaviorRecord(familyId, target.assigneeId, {
+          type: 'negative',
+          title: `${target.isRecurring ? 'Alışkanlık Yapılmadı' : 'Görev Yapılmadı'}: ${target.title}`,
+          stars: penalty,
+          createdBy: user?.displayName || user?.email || 'Görevler',
+          memberName: m.name,
+        });
+        if (recId) {
+          sessionRecordIdsRef.current[missKey] = [...(sessionRecordIdsRef.current[missKey] || []), recId];
+        }
+        const existingMissed = target.missedDates || [];
+        const nextMissed = existingMissed.includes(todayStr) ? existingMissed : [...existingMissed, todayStr];
+        await updateTask(target.id, { missedDates: nextMissed });
+        showToast(`⚠️ ${m.name.split(' ')[0]} -${penalty} ⭐ düşüldü (${target.title})`, 'neutral', () =>
+          handleUndoMissedTask(target, missKey)
+        );
+      }
+      setActionTask(null);
+    } catch {
+      Alert.alert('Hata', 'Ceza yıldızı kaydedilemedi.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  // Editorial Theme Tokens
+  const canvasBg = isDark ? '#090B12' : '#F4F5F9';
+  const cardBg = isDark ? '#131624' : '#FFFFFF';
+  const subtleBg = isDark ? '#1B1F33' : '#F1F5F9';
+  const borderCol = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)';
+  const textMain = isDark ? '#F8FAFC' : '#0F172A';
+  const textMuted = isDark ? '#94A3B8' : '#64748B';
+  const accent = '#6D28D9';
 
   if (loading || authLoading) {
     return (
-      <LinearGradient colors={isDark ? ['#0d0d1a', '#1a0a2e'] : ['#667eea', '#764ba2']} style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <View style={{ width: 72, height: 72, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color="white" size="large" />
-        </View>
-        <Text style={{ color: 'rgba(255,255,255,0.8)', fontWeight: '700', fontSize: 14, marginTop: 20 }}>Yükleniyor...</Text>
-      </LinearGradient>
+      <View style={{ flex: 1, backgroundColor: canvasBg, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator color={accent} size="large" />
+        <Text style={{ color: textMuted, fontWeight: '700', fontSize: 13.5, marginTop: 14 }}>Yükleniyor...</Text>
+      </View>
     );
   }
 
-  const sortedLeaderboard = familyMembers.slice().sort((a, b) => b.xp - a.xp);
-
   return (
-    <View style={{ flex: 1, backgroundColor: bg }}>
+    <View style={{ flex: 1, backgroundColor: canvasBg }}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      {/* Background blobs */}
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' }}>
-        <View style={{ position: 'absolute', top: -80, right: -80, width: 250, height: 250, borderRadius: 125, backgroundColor: isDark ? 'rgba(245,158,11,0.1)' : 'rgba(245,158,11,0.15)' }} />
-        <View style={{ position: 'absolute', top: 180, left: -80, width: 220, height: 220, borderRadius: 110, backgroundColor: isDark ? 'rgba(168,85,247,0.08)' : 'rgba(168,85,247,0.12)' }} />
-        <View style={{ position: 'absolute', bottom: 200, right: -60, width: 200, height: 200, borderRadius: 100, backgroundColor: isDark ? 'rgba(16,185,129,0.07)' : 'rgba(16,185,129,0.1)' }} />
-      </View>
-
-      {/* ── HEADER ── */}
-      <LinearGradient
-        colors={isDark ? ['#1a0a2e', '#2d1058', '#1e0a3c'] as [string,string,string] : ['#f59e0b', '#ef4444', '#ec4899'] as [string,string,string]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={{ paddingBottom: 16, paddingTop: 12, paddingHorizontal: 16, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, overflow: 'hidden' }}
+      {/* ─── CALM EDITORIAL HEADER ─── */}
+      <View
+        style={{
+          paddingTop: insets.top + 8,
+          paddingBottom: 10,
+          paddingHorizontal: 16,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          backgroundColor: canvasBg,
+        }}
       >
-        <SafeAreaView edges={['top']} className="m-0 p-0" />
-        
-        {/* Decorative */}
-        <View style={{ position: 'absolute', top: -40, right: -40, width: 140, height: 140, borderRadius: 70, backgroundColor: 'rgba(255,255,255,0.07)' }} />
-        <View style={{ position: 'absolute', bottom: -30, left: -30, width: 100, height: 100, borderRadius: 50, backgroundColor: 'rgba(255,255,255,0.05)' }} />
-
-        {/* Top Navbar Row */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <TouchableOpacity
             onPress={() => router.back()}
-            style={{ width: 32, height: 32, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: cardBg,
+              borderWidth: 1,
+              borderColor: borderCol,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
           >
-            <Text style={{ color: 'white', fontWeight: '800', fontSize: 18 }}>←</Text>
+            <ChevronLeft size={20} color={textMain} />
           </TouchableOpacity>
-          
-          <View style={{ alignItems: 'center' }}>
-            <Text style={{ color: 'white', fontSize: 18, fontWeight: '900' }}>Görevler</Text>
-            <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '600', marginTop: 2 }}>
-              {format(new Date(), 'd MMMM yyyy', { locale: tr })}
+          <View>
+            <Text style={{ fontSize: 19, fontWeight: '900', color: textMain, letterSpacing: -0.4 }}>
+              Görevler
+            </Text>
+            <Text style={{ fontSize: 11.5, color: textMuted, fontWeight: '600' }}>
+              {totalPendingCount} bekleyen • {habitsList.length} alışkanlık
             </Text>
           </View>
+        </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <TouchableOpacity
+            onPress={() => router.push('/rewards')}
+            activeOpacity={0.82}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              paddingHorizontal: 11,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: isDark ? 'rgba(245,158,11,0.18)' : '#FEF3C7',
+              borderWidth: 1,
+              borderColor: isDark ? 'rgba(245,158,11,0.35)' : '#FDE68A',
+            }}
+          >
+            <Star size={14} color="#D97706" fill="#F59E0B" />
+            <Text style={{ fontSize: 12, fontWeight: '800', color: isDark ? '#FDE68A' : '#B45309' }}>Ödüller</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setShowSearch((s) => !s)}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: showSearch ? accent : cardBg,
+              borderWidth: 1,
+              borderColor: showSearch ? accent : borderCol,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Search size={17} color={showSearch ? '#fff' : textMain} />
+          </TouchableOpacity>
 
           <TouchableOpacity
             onPress={handleOpenAddModal}
-            style={{ width: 32, height: 32, backgroundColor: 'rgba(0,0,0,0.15)', borderRadius: 8, alignItems: 'center', justifyContent: 'center' }}
+            activeOpacity={0.85}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: accent,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
           >
-            <Plus size={18} color="white" />
+            <Plus size={19} color="#fff" strokeWidth={2.5} />
           </TouchableOpacity>
         </View>
+      </View>
 
-        {/* Stats Row */}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
-              <CheckSquare size={13} color="white" />
-              <Text style={{ color: 'white', fontWeight: '800', fontSize: 12 }}>{stats.pending} bekleyen</Text>
-            </View>
-            <View style={{ backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
-              <Flame size={13} color="white" />
-              <Text style={{ color: 'white', fontWeight: '800', fontSize: 12 }}>{stats.habits} alışkanlık</Text>
-            </View>
-          </View>
-
-          <LinearGradient
-            colors={['rgba(255,255,255,0.25)', 'rgba(255,255,255,0.15)']}
-            style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', flexDirection: 'row', gap: 6 }}
+      {/* ─── FLOATING STAR & UNDO TOAST BANNER ─── */}
+      {toast && (
+        <Animated.View
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            top: insets.top + 14,
+            left: 16,
+            right: 16,
+            zIndex: 99,
+            opacity: toastAnim,
+            transform: [
+              { translateY: toastAnim.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) },
+            ],
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: toast.tone === 'gold' ? '#D97706' : toast.tone === 'green' ? '#059669' : '#334155',
+              borderRadius: 16,
+              paddingVertical: 11,
+              paddingHorizontal: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 8 },
+              shadowOpacity: 0.24,
+              shadowRadius: 12,
+              elevation: 8,
+            }}
           >
-            <Star size={14} color="white" fill="white" />
-            <Text style={{ color: 'white', fontWeight: '900', fontSize: 14 }}>{stats.xp} <Text style={{ fontSize: 10, fontWeight: '700', color: 'rgba(255,255,255,0.8)' }}>XP</Text></Text>
-          </LinearGradient>
-        </View>
-      </LinearGradient>
-
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 120 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isDark ? '#fff' : '#000'} />}>
-
-        {/* ── SEARCH ── */}
-        <View style={{
-          flexDirection: 'row', alignItems: 'center', gap: 10,
-          backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.03)',
-          borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12,
-          borderWidth: 1.5, borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
-          marginBottom: 14,
-          shadowColor: '#a855f7', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2,
-        }}>
-          <Search size={16} color="#a855f7" />
-          <TextInput
-            placeholder="Görev veya üye ara..."
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            style={{ flex: 1, fontSize: 13, fontWeight: '600', color: textPrimary }}
-            placeholderTextColor={textMuted}
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')} style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)', alignItems: 'center', justifyContent: 'center' }}>
-              <X size={12} color={textMuted} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* ── KİŞİ KARTLARI (HER AİLE ÜYESİ İÇİN GÖREV & ALIŞKANLIK KARTI) ── */}
-        <View style={{ gap: 16 }}>
-          {familyMembers.map((member, index) => {
-            const isExpanded = !!expandedMemberIds[member.id]; // default collapsed
-            const gradient = MEMBER_CARD_GRADIENTS[index % MEMBER_CARD_GRADIENTS.length];
-            const memberXp = member.xp || 0;
-
-            // Member-specific tasks
-            const memberPendingTasks = pt.filter(t => t.assigneeId === member.id);
-            const memberCompletedTasks = ct.filter(t => t.assigneeId === member.id);
-            const memberModTasksPending = modTasks.filter(t => t.assigneeId === member.id && !t.isCompleted);
-            const memberModTasksCompleted = modTasks.filter(t => t.assigneeId === member.id && t.isCompleted);
-            const totalPendingForMember = memberPendingTasks.length + memberModTasksPending.length;
-
-            // Member-specific habits
-            const memberHabits = habitsList.filter(t => t.assigneeId === member.id);
-
-            return (
-              <View
-                key={member.id}
+            <Text style={{ flex: 1, color: '#fff', fontWeight: '800', fontSize: 13 }} numberOfLines={2}>
+              {toast.text}
+            </Text>
+            {toast.onUndo && (
+              <TouchableOpacity
+                disabled={undoBusy}
+                onPress={async () => {
+                  const fn = toast.onUndo;
+                  if (!fn || undoBusy) return;
+                  setUndoBusy(true);
+                  dismissToast();
+                  await fn();
+                }}
+                activeOpacity={0.8}
                 style={{
-                  borderRadius: 26,
-                  overflow: 'hidden',
-                  borderWidth: 1.5,
-                  borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)',
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#ffffff',
-                  shadowColor: gradient[0],
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.15,
-                  shadowRadius: 10,
-                  elevation: 5,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: 'rgba(255,255,255,0.22)',
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 10,
                 }}
               >
-                {/* ── KART BAŞLIĞI (Üstte Görev, Alışkanlık ve Puan) ── */}
-                <TouchableOpacity
-                  activeOpacity={0.88}
-                  onPress={() => toggleMemberExpand(member.id)}
+                <RotateCcw size={13} color="#fff" strokeWidth={2.5} />
+                <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>Geri Al</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </Animated.View>
+      )}
+
+      {/* Optional Search Strip */}
+      {showSearch && (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              backgroundColor: cardBg,
+              borderRadius: 14,
+              paddingHorizontal: 12,
+              height: 40,
+              borderWidth: 1,
+              borderColor: borderCol,
+            }}
+          >
+            <Search size={15} color={textMuted} />
+            <TextInput
+              placeholder="Görev veya kişi ara..."
+              placeholderTextColor={textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoFocus
+              style={{ flex: 1, fontSize: 13.5, fontWeight: '600', color: textMain, paddingVertical: 0 }}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <X size={15} color={textMuted} />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* ─── MEMBER FILTER STRIP (Showing Star Balance + Pending Count) ─── */}
+      <View style={{ paddingBottom: 10 }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+        >
+          <TouchableOpacity
+            onPress={() => setSelectedMemberId(null)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 13,
+              paddingVertical: 8,
+              borderRadius: 18,
+              backgroundColor: !selectedMemberId ? accent : cardBg,
+              borderWidth: 1,
+              borderColor: !selectedMemberId ? accent : borderCol,
+            }}
+          >
+            <Text style={{ fontSize: 12.5, fontWeight: '800', color: !selectedMemberId ? '#fff' : textMain }}>
+              Tümü
+            </Text>
+          </TouchableOpacity>
+
+          {familyMembers.map((m, idx) => {
+            const active = selectedMemberId === m.id;
+            const col = MEMBER_ACCENTS[idx % MEMBER_ACCENTS.length];
+            const memberPending =
+              tasks.filter((t) => !t.isRecurring && !t.completed && t.assigneeId === m.id).length +
+              modTasks.filter((mt) => mt.assigneeId === m.id).length;
+            return (
+              <TouchableOpacity
+                key={m.id}
+                onPress={() => setSelectedMemberId(active ? null : m.id)}
+                activeOpacity={0.82}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingHorizontal: 11,
+                  paddingVertical: 7,
+                  borderRadius: 18,
+                  backgroundColor: cardBg,
+                  borderWidth: active ? 2 : 1,
+                  borderColor: active ? col : borderCol,
+                }}
+              >
+                <View
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 13,
+                    backgroundColor: active ? `${col}22` : subtleBg,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
                 >
-                  <LinearGradient
-                    colors={gradient}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={{ padding: 16 }}
-                  >
-                    {/* Üst Satır: Avatar + İsim + Puan (XP) */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                        <View
-                          style={{
-                            width: 46,
-                            height: 46,
-                            borderRadius: 16,
-                            backgroundColor: 'rgba(255,255,255,0.25)',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            borderWidth: 1.5,
-                            borderColor: 'rgba(255,255,255,0.4)',
-                          }}
-                        >
-                          <Text style={{ fontSize: 20, fontWeight: '900', color: 'white' }}>{member.name[0]}</Text>
-                        </View>
-                        <View>
-                          <Text style={{ color: 'white', fontWeight: '900', fontSize: 17 }}>{member.name}</Text>
-                          <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '700', marginTop: 1 }}>
-                            {member.role || 'Aile Üyesi'}
-                          </Text>
-                        </View>
-                      </View>
+                  <Text style={{ fontSize: 14 }}>{m.avatar || m.name[0]}</Text>
+                </View>
+                <View>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: textMain }}>{m.name.split(' ')[0]}</Text>
+                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: active ? col : textMuted }}>
+                    {memberPending} görev • {m.starBalance ?? 0}⭐
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
 
-                      {/* Yıldız & XP / Puan Rozetleri */}
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        {/* Yıldız Bakiye Rozeti */}
-                        <LinearGradient
-                          colors={['rgba(255,215,0,0.35)', 'rgba(255,215,0,0.18)']}
-                          style={{
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 14,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                            borderWidth: 1,
-                            borderColor: 'rgba(255,215,0,0.6)',
-                          }}
-                        >
-                          <Star size={13} color="#FFD700" fill="#FFD700" />
-                          <Text style={{ color: 'white', fontWeight: '900', fontSize: 13 }}>
-                            {member.starBalance ?? 0}
-                          </Text>
-                        </LinearGradient>
-
-                        {/* XP Rozeti */}
-                        <LinearGradient
-                          colors={['rgba(255,255,255,0.3)', 'rgba(255,255,255,0.15)']}
-                          style={{
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 14,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                            borderWidth: 1,
-                            borderColor: 'rgba(255,255,255,0.4)',
-                          }}
-                        >
-                          <Zap size={13} color="white" />
-                          <Text style={{ color: 'white', fontWeight: '900', fontSize: 13 }}>
-                            {memberXp.toLocaleString()} <Text style={{ fontSize: 9, fontWeight: '700' }}>XP</Text>
-                          </Text>
-                        </LinearGradient>
-                      </View>
-                    </View>
-
-                    {/* İkinci Satır: Görev Sayısı, Alışkanlık Sayısı ve Açma/Kapama İkonu */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 }}>
-                      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                        {/* Görev Sayısı Rozeti */}
-                        <View
-                          style={{
-                            backgroundColor: 'rgba(0,0,0,0.2)',
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 12,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 5,
-                            borderWidth: 1,
-                            borderColor: 'rgba(255,255,255,0.2)',
-                          }}
-                        >
-                          <CheckSquare size={13} color="white" />
-                          <Text style={{ color: 'white', fontWeight: '800', fontSize: 11 }}>
-                            {totalPendingForMember} Bekleyen Görev
-                          </Text>
-                        </View>
-
-                        {/* Alışkanlık Sayısı Rozeti */}
-                        <View
-                          style={{
-                            backgroundColor: 'rgba(0,0,0,0.2)',
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 12,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 5,
-                            borderWidth: 1,
-                            borderColor: 'rgba(255,255,255,0.2)',
-                          }}
-                        >
-                          <Flame size={13} color="white" />
-                          <Text style={{ color: 'white', fontWeight: '800', fontSize: 11 }}>
-                            {memberHabits.length} Alışkanlık
-                          </Text>
-                        </View>
-                      </View>
-
-                      {/* Açılır / Kapanır İkonu */}
-                      <View
-                        style={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: 10,
-                          backgroundColor: 'rgba(255,255,255,0.2)',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        {isExpanded ? (
-                          <ChevronUp size={18} color="white" />
-                        ) : (
-                          <ChevronDown size={18} color="white" />
-                        )}
-                      </View>
-                    </View>
-                  </LinearGradient>
-                </TouchableOpacity>
-
-                {/* ── KART İÇERİĞİ (AÇILINCA GÖRÜNEN GÖREVLER VE ALIŞKANLIKLAR) ── */}
-                {isExpanded && (
-                  <View style={{ padding: 14, gap: 14 }}>
-
-                    {/* 1. KİŞİSEL GÖREVLER */}
-                    {memberPendingTasks.length > 0 && (
-                      <View style={{ gap: 8 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
-                          📌 Kişisel Görevler ({memberPendingTasks.length})
-                        </Text>
-                        <View style={{ gap: 8 }}>
-                          {memberPendingTasks.map((t, idx) => renderTaskRow(t, idx, false))}
-                        </View>
-                      </View>
-                    )}
-
-                    {/* 2. EĞİTİM ÖDEVLERİ & DERSLER */}
-                    {memberModTasksPending.filter(mt => mt.module === 'Egitim').length > 0 && (
-                      <View style={{ gap: 8 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#06b6d4', textTransform: 'uppercase', letterSpacing: 0.6 }}>
-                          📚 Eğitim Ödevleri ({memberModTasksPending.filter(mt => mt.module === 'Egitim').length})
-                        </Text>
-                        <View style={{ gap: 8 }}>
-                          {memberModTasksPending.filter(mt => mt.module === 'Egitim').map((mt) => renderModRow(mt))}
-                        </View>
-                      </View>
-                    )}
-
-                    {/* 3. EZBER VE NAMAZ DİĞER GÖREVLER */}
-                    {memberModTasksPending.filter(mt => mt.module !== 'Egitim').length > 0 && (
-                      <View style={{ gap: 8 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
-                          🧠 Ezber & 🕌 Namaz ({memberModTasksPending.filter(mt => mt.module !== 'Egitim').length})
-                        </Text>
-                        <View style={{ gap: 8 }}>
-                          {memberModTasksPending.filter(mt => mt.module !== 'Egitim').map((mt) => renderModRow(mt))}
-                        </View>
-                      </View>
-                    )}
-
-                    {/* HİÇ GÖREV YOKSA */}
-                    {totalPendingForMember === 0 && (
-                      <View
-                        style={{
-                          padding: 14,
-                          borderRadius: 16,
-                          backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <Text style={{ color: textMuted, fontWeight: '600', fontSize: 12 }}>
-                          {member.name} için bekleyen görev veya eğitim ödevi yok 🎉
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* 2. ALIŞKANLIKLAR */}
-                    <View style={{ gap: 8, marginTop: 6 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
-                        🔥 Alışkanlık Takibi ({memberHabits.length})
-                      </Text>
-
-                      {memberHabits.length === 0 ? (
-                        <View
-                          style={{
-                            padding: 14,
-                            borderRadius: 16,
-                            backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)',
-                            alignItems: 'center',
-                          }}
-                        >
-                          <Text style={{ color: textMuted, fontWeight: '600', fontSize: 12 }}>
-                            {member.name} için henüz kayıtlı alışkanlık yok
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={{ gap: 8 }}>
-                          {memberHabits.map((h, idx) => {
-                            const hStats = calculateHabitStats(h);
-                            const palette = CARD_PALETTES[idx % CARD_PALETTES.length];
-                            const isTodayDone = isHabitCompletedOnDay(h, new Date());
-
-                            return (
-                              <TouchableOpacity
-                                key={h.id}
-                                onPress={() => { setSelectedHabit(h); setIsHabitDetailOpen(true); }}
-                                activeOpacity={0.85}
-                                style={{
-                                  borderRadius: 18,
-                                  overflow: 'hidden',
-                                  borderWidth: 1.5,
-                                  borderColor: isTodayDone ? 'rgba(74,222,128,0.35)' : palette.border,
-                                  backgroundColor: isTodayDone
-                                    ? (isDark ? 'rgba(74,222,128,0.08)' : 'rgba(74,222,128,0.07)')
-                                    : palette.light,
-                                  padding: 12,
-                                }}
-                              >
-                                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                                  <View style={{ flex: 1 }}>
-                                    <Text style={{ color: textPrimary, fontWeight: '800', fontSize: 13 }} numberOfLines={1}>
-                                      {h.title}
-                                    </Text>
-                                    {hStats.streak > 0 && (
-                                      <Text style={{ color: '#fb923c', fontSize: 10, fontWeight: '900', marginTop: 2 }}>
-                                        🔥 {hStats.streak} gün seri
-                                      </Text>
-                                    )}
-                                  </View>
-
-                                  {/* Son Günler Onay Kabarcıkları */}
-                                  <View style={{ flexDirection: 'row', gap: 5 }}>
-                                    {recentDays.map((day) => {
-                                      const completed = isHabitCompletedOnDay(h, day);
-                                      const isToday = isSameDay(day, new Date());
-                                      return (
-                                        <View key={day.toISOString()} style={{ alignItems: 'center', gap: 2 }}>
-                                          <Text style={{ fontSize: 8, fontWeight: '800', color: isToday ? palette.text : textMuted }}>
-                                            {format(day, 'E', { locale: tr }).slice(0, 1)}
-                                          </Text>
-                                          <TouchableOpacity
-                                            onPress={() => handleToggleHabitDay(h, day)}
-                                            style={{
-                                              width: 26,
-                                              height: 26,
-                                              borderRadius: 8,
-                                              borderWidth: 2,
-                                              borderColor: completed ? palette.grad[0] : (isToday ? palette.grad[0] : (isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)')),
-                                              backgroundColor: completed ? palette.grad[0] : 'transparent',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                            }}
-                                          >
-                                            {completed && <Check size={12} color="white" strokeWidth={3.5} />}
-                                          </TouchableOpacity>
-                                        </View>
-                                      );
-                                    })}
-                                  </View>
-                                </View>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
-                      )}
-                    </View>
-
-                  </View>
-                )}
-              </View>
+      {/* ─── SEGMENTED TABS ─── */}
+      <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            backgroundColor: cardBg,
+            borderRadius: 15,
+            padding: 4,
+            borderWidth: 1,
+            borderColor: borderCol,
+          }}
+        >
+          {(
+            [
+              { key: 'tasks', label: `Görevler (${totalPendingCount})` },
+              { key: 'habits', label: `Alışkanlık (${habitsList.length})` },
+              { key: 'completed', label: `Biten (${completedTasks.length + completedModTasks.length})` },
+            ] as const
+          ).map((t) => {
+            const active = tab === t.key;
+            return (
+              <TouchableOpacity
+                key={t.key}
+                onPress={() => setTab(t.key)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 8,
+                  borderRadius: 11,
+                  alignItems: 'center',
+                  backgroundColor: active ? accent : 'transparent',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : textMuted }}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
             );
           })}
         </View>
+      </View>
 
-        {/* ── LEADERBOARD ── */}
-        <View style={{ marginTop: 24 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-            <LinearGradient
-              colors={['#fbbf24', '#f59e0b']}
-              style={{ width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', shadowColor: '#f59e0b', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.5, shadowRadius: 6, elevation: 4 }}
-            >
-              <Trophy size={16} color="white" />
-            </LinearGradient>
-            <View>
-              <Text style={{ color: textPrimary, fontWeight: '900', fontSize: 18, letterSpacing: -0.4 }}>Liderlik Tablosu</Text>
-              <Text style={{ color: textMuted, fontSize: 12, fontWeight: '600', marginTop: 1 }}>XP sıralaması</Text>
-            </View>
-          </View>
-
-          <View style={{ borderRadius: 24, overflow: 'hidden', borderWidth: 1.5, borderColor: isDark ? 'rgba(251,191,36,0.2)' : 'rgba(251,191,36,0.25)', backgroundColor: isDark ? 'rgba(251,191,36,0.05)' : 'rgba(255,253,235,0.9)' }}>
-            {sortedLeaderboard.map((m, idx) => {
-              const medalColors = ['#fbbf24', '#94a3b8', '#fb923c'];
-              const medalColor = medalColors[idx] || (isDark ? '#334155' : '#e2e8f0');
-              const isFirst = idx === 0;
-              return (
-                <View
-                  key={m.id}
-                  style={{
-                    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14,
-                    borderBottomWidth: idx < sortedLeaderboard.length - 1 ? 1 : 0,
-                    borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
-                    backgroundColor: isFirst ? (isDark ? 'rgba(251,191,36,0.12)' : 'rgba(251,191,36,0.15)') : 'transparent',
-                  }}
-                >
-                  {/* Rank badge */}
-                  <View style={{ width: 28, height: 28, borderRadius: 10, backgroundColor: medalColor, alignItems: 'center', justifyContent: 'center', shadowColor: medalColor, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.4, shadowRadius: 4, elevation: 3 }}>
-                    {isFirst
-                      ? <Star size={13} color="white" fill="white" />
-                      : <Text style={{ color: 'white', fontSize: 11, fontWeight: '900' }}>{idx + 1}</Text>}
-                  </View>
-
-                  {/* Avatar */}
-                  <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: m.color, alignItems: 'center', justifyContent: 'center', shadowColor: m.color, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.4, shadowRadius: 6, elevation: 4 }}>
-                    <Text style={{ color: 'white', fontWeight: '900', fontSize: 16 }}>{m.name[0]}</Text>
-                  </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: textPrimary, fontWeight: '800', fontSize: 14 }}>{m.name}</Text>
-                    <Text style={{ color: textMuted, fontSize: 11, fontWeight: '600', marginTop: 1 }}>Seviye {m.level}</Text>
-                  </View>
-
-                  <LinearGradient
-                    colors={['#fbbf24', '#f59e0b']}
-                    style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 4 }}
-                  >
-                    <Zap size={11} color="white" />
-                    <Text style={{ color: 'white', fontWeight: '900', fontSize: 12 }}>{m.xp.toLocaleString()}</Text>
-                  </LinearGradient>
-                </View>
-              );
-            })}
-          </View>
-        </View>
-
-      </ScrollView>
-
-      {/* ── FAB ── */}
-      <TouchableOpacity onPress={handleOpenAddModal} activeOpacity={0.85} style={{ position: 'absolute', bottom: 32, right: 20, zIndex: 99, borderRadius: 22, overflow: 'hidden', shadowColor: '#f59e0b', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.5, shadowRadius: 12, elevation: 8 }}>
-        <LinearGradient colors={['#f59e0b', '#ef4444', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 60, height: 60, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.25)' }}>
-          <Plus size={28} color="white" />
-        </LinearGradient>
-      </TouchableOpacity>
-
-      {/* ── FORM MODAL ── */}
-      <Modal visible={formOpen} animationType="slide" transparent={true} onRequestClose={() => setFormOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
-          <SafeAreaView style={{ backgroundColor: isDark ? '#0f0f1e' : '#ffffff', borderTopLeftRadius: 36, borderTopRightRadius: 36, maxHeight: '92%', paddingTop: 8 }}>
-            {/* Handle */}
-            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)', alignSelf: 'center', marginBottom: 16 }} />
-
-            {/* Header */}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', marginBottom: 4 }}>
-              <View>
-                <Text style={{ color: textPrimary, fontWeight: '900', fontSize: 20 }}>{editTask ? 'Görevi Düzenle' : 'Yeni Görev'}</Text>
-                <Text style={{ color: textMuted, fontSize: 12, fontWeight: '600', marginTop: 2 }}>{editTask ? 'Mevcut görevi güncelle' : 'Aile için yeni görev ekle'}</Text>
-              </View>
-              <TouchableOpacity onPress={() => setFormOpen(false)} style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)', alignItems: 'center', justifyContent: 'center' }}>
-                <X size={18} color={textMuted} />
+      {/* ─── QUICK ADD TASK BAR WITH REWARD STAR PICKER ─── */}
+      {tab !== 'completed' && (
+        <View style={{ paddingHorizontal: 16, marginBottom: 12 }}>
+          <View
+            style={{
+              backgroundColor: cardBg,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: borderCol,
+              padding: 8,
+              gap: 7,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TextInput
+                value={quickTitle}
+                onChangeText={setQuickTitle}
+                onSubmitEditing={handleQuickAdd}
+                placeholder={
+                  defaultAssignee
+                    ? `${defaultAssignee.name.split(' ')[0]} için hızlı ${tab === 'habits' ? 'alışkanlık' : 'görev'} ekle...`
+                    : 'Hızlı görev ekle...'
+                }
+                placeholderTextColor={textMuted}
+                returnKeyType="done"
+                style={{
+                  flex: 1,
+                  fontSize: 13.5,
+                  fontWeight: '600',
+                  color: textMain,
+                  paddingHorizontal: 6,
+                  height: 36,
+                }}
+              />
+              <TouchableOpacity
+                onPress={handleQuickAdd}
+                disabled={!quickTitle.trim() || savingQuick}
+                style={{
+                  height: 34,
+                  paddingHorizontal: 12,
+                  borderRadius: 11,
+                  backgroundColor: quickTitle.trim() ? accent : subtleBg,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <Plus size={15} color={quickTitle.trim() ? '#fff' : textMuted} strokeWidth={2.5} />
+                <Text style={{ fontSize: 12, fontWeight: '800', color: quickTitle.trim() ? '#fff' : textMuted }}>
+                  Ekle
+                </Text>
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ paddingHorizontal: 20 }} showsVerticalScrollIndicator={false}>
-              <View style={{ height: 12 }} />
-
-              {/* Title */}
-              <Text style={[modalStyles.label, { color: textMuted }]}>Görev Başlığı</Text>
-              <TextInput placeholder="Örn: Odanı topla" value={formTitle} onChangeText={setFormTitle} style={[modalStyles.input, { color: textPrimary, backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#f8fafc', borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#e2e8f0' }]} placeholderTextColor={textMuted} />
-
-              {/* Assignee */}
-              <Text style={[modalStyles.label, { color: textMuted, marginTop: 12 }]}>Sorumlu Kişi</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {familyMembers.map((member) => {
-                  const isSel = formAssigneeId === member.id;
+            {/* Quick Reward Star Selector Row */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 }}>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: textMuted }}>Ödül yıldızı:</Text>
+              <View style={{ flexDirection: 'row', gap: 5 }}>
+                {[0, 1, 2, 3, 5].map((s) => {
+                  const active = quickStars === s;
                   return (
                     <TouchableOpacity
-                      key={member.id}
-                      onPress={() => setFormAssigneeId(member.id)}
-                      style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, borderWidth: 1.5, borderColor: isSel ? member.color : (isDark ? 'rgba(255,255,255,0.12)' : '#e2e8f0'), backgroundColor: isSel ? `${member.color}20` : 'transparent' }}
+                      key={s}
+                      onPress={() => setQuickStars(s)}
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 3.5,
+                        borderRadius: 8,
+                        backgroundColor: active ? (s === 0 ? '#64748B' : '#F59E0B') : subtleBg,
+                      }}
                     >
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: isSel ? member.color : textSecondary }}>{member.name}</Text>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#fff' : textMuted }}>
+                        {s === 0 ? 'Yok' : `+${s}⭐`}
+                      </Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
+            </View>
+          </View>
+        </View>
+      )}
 
-              {/* Due Date */}
-              <Text style={[modalStyles.label, { color: textMuted, marginTop: 12 }]}>Bitiş Tarihi (YYYY-AA-GG)</Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TextInput placeholder="YYYY-MM-DD" value={formDueDate} onChangeText={setFormDueDate} style={[modalStyles.input, { flex: 1, color: textPrimary, backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#f8fafc', borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#e2e8f0' }]} placeholderTextColor={textMuted} />
-                <TouchableOpacity onPress={() => setFormDueDate(format(new Date(), 'yyyy-MM-dd'))} style={{ backgroundColor: isDark ? 'rgba(168,85,247,0.15)' : 'rgba(168,85,247,0.1)', paddingHorizontal: 12, borderRadius: 14, justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(168,85,247,0.25)' }}>
-                  <Text style={{ color: '#a855f7', fontSize: 11, fontWeight: '800' }}>Bugün</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setFormDueDate(format(addDays(new Date(), 1), 'yyyy-MM-dd'))} style={{ backgroundColor: isDark ? 'rgba(6,182,212,0.15)' : 'rgba(6,182,212,0.1)', paddingHorizontal: 12, borderRadius: 14, justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(6,182,212,0.25)' }}>
-                  <Text style={{ color: '#06b6d4', fontSize: 11, fontWeight: '800' }}>Yarın</Text>
-                </TouchableOpacity>
+      {/* ─── MAIN CONTENT LIST ─── */}
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 20) + 40 }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accent} />}
+      >
+        {tab === 'tasks' && (
+          <>
+            {totalPendingCount === 0 ? (
+              <View
+                style={{
+                  backgroundColor: cardBg,
+                  borderRadius: 24,
+                  padding: 36,
+                  alignItems: 'center',
+                  borderWidth: 1,
+                  borderColor: borderCol,
+                }}
+              >
+                <Text style={{ fontSize: 44, marginBottom: 10 }}>🎉</Text>
+                <Text style={{ fontSize: 17, fontWeight: '900', color: textMain, marginBottom: 4 }}>
+                  Bekleyen görev yok!
+                </Text>
+                <Text style={{ fontSize: 13, color: textMuted, textAlign: 'center', lineHeight: 19 }}>
+                  Yukarıdan yıldız ödüllü yeni görev ekleyebilir veya alışkanlıklara göz atabilirsiniz.
+                </Text>
               </View>
+            ) : (
+              <View style={{ gap: 10 }}>
+                {pendingTasks.map((t, idx) => renderTaskRow(t, idx, false))}
 
-              {/* Recurring toggle */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)', borderWidth: 1, borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)' }}>
-                <View>
-                  <Text style={{ color: textPrimary, fontWeight: '800', fontSize: 13 }}>Tekrarlı Alışkanlık</Text>
-                  <Text style={{ color: textMuted, fontSize: 11, fontWeight: '600', marginTop: 2 }}>Düzenli periyotlarla tekrarlanan görev</Text>
-                </View>
-                <Switch value={formIsRecurring} onValueChange={setFormIsRecurring} trackColor={{ false: isDark ? '#334155' : '#cbd5e1', true: '#10b981' }} thumbColor={formIsRecurring ? 'white' : '#f4f3f4'} />
+                {modTasks.length > 0 && (
+                  <View style={{ marginTop: pendingTasks.length > 0 ? 10 : 0, gap: 9 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: textMuted, letterSpacing: 0.7, paddingHorizontal: 2 }}>
+                      EZBER & NAMAZ GÖREVLERİ ({modTasks.length})
+                    </Text>
+                    {modTasks.map((mt) => renderModRow(mt))}
+                  </View>
+                )}
               </View>
+            )}
+          </>
+        )}
 
-              {/* Recurrence settings */}
-              {formIsRecurring && (
-                <View style={{ marginTop: 12, padding: 16, borderRadius: 18, backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.02)', borderWidth: 1, borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)' }}>
-                  <Text style={[modalStyles.label, { color: textMuted }]}>Tekrarlanma Sıklığı</Text>
-                  <View style={{ flexDirection: 'row', backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)', padding: 3, borderRadius: 14, marginBottom: 12 }}>
-                    {(['daily', 'weekly', 'monthly'] as const).map((type) => (
-                      <TouchableOpacity
-                        key={type}
-                        onPress={() => setFormRecurrenceType(type)}
-                        style={{ flex: 1, paddingVertical: 8, borderRadius: 11, backgroundColor: formRecurrenceType === type ? (isDark ? '#1e1e3f' : 'white') : 'transparent', alignItems: 'center' }}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: formRecurrenceType === type ? '#a855f7' : textMuted }}>
-                          {type === 'daily' ? 'Günlük' : type === 'weekly' ? 'Haftalık' : 'Aylık'}
+        {tab === 'habits' && (
+          <View style={{ gap: 10 }}>
+            {habitsList.length === 0 ? (
+              <View
+                style={{
+                  backgroundColor: cardBg,
+                  borderRadius: 24,
+                  padding: 36,
+                  alignItems: 'center',
+                  borderWidth: 1,
+                  borderColor: borderCol,
+                }}
+              >
+                <Text style={{ fontSize: 44, marginBottom: 10 }}>🔥</Text>
+                <Text style={{ fontSize: 17, fontWeight: '900', color: textMain, marginBottom: 4 }}>
+                  Henüz alışkanlık eklenmemiş
+                </Text>
+                <Text style={{ fontSize: 13, color: textMuted, textAlign: 'center', lineHeight: 19 }}>
+                  Düzenli yapılan işleri alışkanlık olarak ekleyin; her gün işaretlendikçe otomatik yıldız kazanılsın.
+                </Text>
+              </View>
+            ) : (
+              habitsList.map((h) => {
+                const hStats = calculateHabitStats(h);
+                const assignee = getMember(h.assigneeId);
+                const stars = getTaskStars(h);
+                const penalty = getTaskPenaltyStars(h);
+                const isTodayDone = isHabitCompletedOnDay(h, new Date());
+                const missedToday = (h.missedDates || []).includes(todayStr);
+                const bonusEvery = typeof h.streakBonusEvery === 'number' ? h.streakBonusEvery : 3;
+                const bonusStars = typeof h.streakBonusStars === 'number' ? h.streakBonusStars : 3;
+                const modStreak = bonusEvery > 0 ? hStats.streak % bonusEvery : 0;
+                const progressRatio = bonusEvery > 0 ? (modStreak === 0 && hStats.streak > 0 ? 1 : modStreak / bonusEvery) : 0;
+                const daysLeftForBonus = bonusEvery > 0 ? (modStreak === 0 && hStats.streak > 0 ? bonusEvery : bonusEvery - modStreak) : 0;
+                const daysSummary = formatSelectedDaysSummary(h.recurrenceDays);
+
+                return (
+                  <TouchableOpacity
+                    key={h.id}
+                    onPress={() => {
+                      setSelectedHabit(h);
+                      setIsHabitDetailOpen(true);
+                    }}
+                    onLongPress={() => openTaskActionSheet(h)}
+                    delayLongPress={260}
+                    activeOpacity={0.82}
+                    style={{
+                      backgroundColor: cardBg,
+                      borderRadius: 20,
+                      padding: 15,
+                      borderWidth: 1,
+                      borderColor: isTodayDone ? 'rgba(16,185,129,0.35)' : borderCol,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 10 }}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '800', color: textMain }} numberOfLines={1}>
+                          {h.title}
                         </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4, flexWrap: 'wrap' }}>
+                          {assignee && (
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: textMuted }}>
+                              {assignee.avatar || '👤'} {assignee.name.split(' ')[0]}
+                            </Text>
+                          )}
+                          {daysSummary && (
+                            <View style={{ backgroundColor: subtleBg, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 7 }}>
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: textMuted }}>{daysSummary}</Text>
+                            </View>
+                          )}
+                          {stars > 0 && (
+                            <View style={{ backgroundColor: isDark ? 'rgba(245,158,11,0.18)' : '#FEF3C7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 7 }}>
+                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#D97706' }}>+{stars}⭐/gün</Text>
+                            </View>
+                          )}
+                        </View>
+                      </View>
+
+                      {!isTodayDone && penalty > 0 && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                          {missedToday && (
+                            <TouchableOpacity
+                              onPress={() => handleUndoMissedTask(h)}
+                              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 3,
+                                paddingHorizontal: 8,
+                                paddingVertical: 5,
+                                borderRadius: 10,
+                                backgroundColor: subtleBg,
+                              }}
+                            >
+                              <RotateCcw size={11} color={textMain} />
+                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: textMain }}>Geri Al</Text>
+                            </TouchableOpacity>
+                          )}
+                          <TouchableOpacity
+                            onPress={() => handleDeductMissedTask(h, true)}
+                            activeOpacity={0.78}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 3,
+                              paddingHorizontal: 9,
+                              paddingVertical: 5,
+                              borderRadius: 10,
+                              backgroundColor: missedToday ? 'rgba(244,63,94,0.22)' : 'rgba(244,63,94,0.1)',
+                              borderWidth: 1,
+                              borderColor: 'rgba(244,63,94,0.28)',
+                            }}
+                          >
+                            <Minus size={11} color="#F43F5E" strokeWidth={3} />
+                            <Text style={{ fontSize: 11, fontWeight: '900', color: '#F43F5E' }}>
+                              {penalty}⭐ Yapılmadı
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+
+                    {/* Streak Milestone Progress Bar */}
+                    {bonusEvery > 0 && bonusStars > 0 && (
+                      <View
+                        style={{
+                          backgroundColor: isDark ? 'rgba(249,115,22,0.1)' : '#FFF7ED',
+                          borderRadius: 12,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          marginBottom: 10,
+                          borderWidth: 1,
+                          borderColor: isDark ? 'rgba(249,115,22,0.24)' : '#FED7AA',
+                        }}
+                      >
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: isDark ? '#FDBA74' : '#C2410C' }}>
+                            🔥 {hStats.streak} gün seri
+                          </Text>
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#EA580C' }}>
+                            {hStats.streak > 0 && hStats.streak % bonusEvery === 0
+                              ? `🎉 +${bonusStars}⭐ bonus kazanıldı!`
+                              : `${daysLeftForBonus} gün sonra +${bonusStars}⭐ bonus`}
+                          </Text>
+                        </View>
+                        <View style={{ height: 6, borderRadius: 99, backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : '#FFEDD5', overflow: 'hidden' }}>
+                          <View
+                            style={{
+                              height: '100%',
+                              width: `${Math.round(progressRatio * 100)}%`,
+                              backgroundColor: '#F97316',
+                              borderRadius: 99,
+                            }}
+                          />
+                        </View>
+                      </View>
+                    )}
+
+                    {/* 5-day touch-ergonomic check-in bar */}
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', backgroundColor: subtleBg, borderRadius: 14, padding: 8 }}>
+                      {recentDays.map((day) => {
+                        const completed = isHabitCompletedOnDay(h, day);
+                        const isToday = isSameDay(day, new Date());
+                        return (
+                          <TouchableOpacity
+                            key={day.toISOString()}
+                            onPress={() => handleToggleHabitDay(h, day)}
+                            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                            style={{ alignItems: 'center', gap: 5, flex: 1, paddingVertical: 3 }}
+                          >
+                            <Text style={{ fontSize: 10.5, fontWeight: '800', color: isToday ? accent : textMuted }}>
+                              {format(day, 'EEE', { locale: tr }).slice(0, 3)}
+                            </Text>
+                            <View
+                              style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 12,
+                                borderWidth: 1.5,
+                                borderColor: completed ? '#10B981' : isToday ? accent : borderCol,
+                                backgroundColor: completed ? '#10B981' : cardBg,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {completed && <Check size={17} color="#fff" strokeWidth={3} />}
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </View>
+        )}
+
+        {tab === 'completed' && (
+          <View style={{ gap: 9 }}>
+            {completedTasks.length === 0 && completedModTasks.length === 0 ? (
+              <View
+                style={{
+                  backgroundColor: cardBg,
+                  borderRadius: 24,
+                  padding: 36,
+                  alignItems: 'center',
+                  borderWidth: 1,
+                  borderColor: borderCol,
+                }}
+              >
+                <Text style={{ fontSize: 40, marginBottom: 10 }}>✅</Text>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: textMain }}>Henüz tamamlanan görev yok</Text>
+              </View>
+            ) : (
+              <>
+                {completedTasks.map((t, idx) => renderTaskRow(t, idx, true))}
+                {completedModTasks.length > 0 && (
+                  <View style={{ marginTop: completedTasks.length > 0 ? 8 : 0, gap: 8 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: textMuted, letterSpacing: 0.7, paddingHorizontal: 2 }}>
+                      TAMAMLANAN EZBER & NAMAZLAR ({completedModTasks.length})
+                    </Text>
+                    {completedModTasks.map((mt) => renderModRow(mt))}
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+        )}
+
+        {/* Subtle Long-Press Hint Pill */}
+        {(pendingTasks.length > 0 || habitsList.length > 0 || completedTasks.length > 0) && (
+          <View style={{ marginTop: 14, alignItems: 'center' }}>
+            <Text style={{ fontSize: 11.5, fontWeight: '600', color: textMuted, textAlign: 'center' }}>
+              💡 İpucu: Görev veya alışkanlığa basılı tutarak farklı yıldız verebilir, ceza kesebilir veya düzenleyebilirsiniz.
+            </Text>
+          </View>
+        )}
+
+        {/* ── COMPACT FAMILY SCOREBOARD ── */}
+        {familyMembers.length > 0 && (
+          <View style={{ marginTop: 22 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, paddingHorizontal: 2 }}>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: textMain }}>Aile Yıldız Durumu</Text>
+              <TouchableOpacity onPress={() => router.push('/rewards')}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: isDark ? '#A78BFA' : accent }}>Ödül Panosuna Git →</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={{ backgroundColor: cardBg, borderRadius: 20, borderWidth: 1, borderColor: borderCol, overflow: 'hidden' }}>
+              {familyMembers
+                .slice()
+                .sort((a, b) => (b.starBalance ?? 0) - (a.starBalance ?? 0))
+                .map((m, idx, arr) => (
+                  <View
+                    key={m.id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingHorizontal: 14,
+                      paddingVertical: 11,
+                      borderBottomWidth: idx < arr.length - 1 ? StyleSheet.hairlineWidth : 0,
+                      borderBottomColor: borderCol,
+                      gap: 10,
+                    }}
+                  >
+                    <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: subtleBg, alignItems: 'center', justifyContent: 'center' }}>
+                      <Text style={{ fontSize: 17 }}>{m.avatar || m.name[0]}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13.5, fontWeight: '800', color: textMain }}>{m.name}</Text>
+                      <Text style={{ fontSize: 11, color: textMuted, fontWeight: '600' }}>
+                        {m.role || 'Üye'}
+                      </Text>
+                    </View>
+                    <View style={{ backgroundColor: isDark ? 'rgba(245,158,11,0.16)' : '#FEF3C7', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#D97706' }}>{m.starBalance ?? 0} ⭐</Text>
+                    </View>
+                  </View>
+                ))}
+            </View>
+          </View>
+        )}
+      </ScrollView>
+
+      {/* ─── ADD / EDIT TASK MODAL (CONNECTED TO REWARD STARS) ─── */}
+      <Modal visible={formOpen} animationType="slide" transparent onRequestClose={() => setFormOpen(false)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1, backgroundColor: 'rgba(2,6,23,0.58)', justifyContent: 'flex-end' }}
+        >
+          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setFormOpen(false)} />
+          <View
+            style={{
+              backgroundColor: cardBg,
+              borderTopLeftRadius: 30,
+              borderTopRightRadius: 30,
+              maxHeight: '90%',
+              paddingTop: 10,
+              paddingBottom: Math.max(insets.bottom, 16) + 8,
+            }}
+          >
+            <View style={{ width: 38, height: 4, borderRadius: 2, backgroundColor: isDark ? 'rgba(255,255,255,0.18)' : '#CBD5E1', alignSelf: 'center', marginBottom: 14 }} />
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 14 }}>
+              <View>
+                <Text style={{ color: textMain, fontWeight: '900', fontSize: 19 }}>
+                  {editTask ? 'Görevi Düzenle' : 'Yeni Görev / Alışkanlık'}
+                </Text>
+                <Text style={{ color: textMuted, fontSize: 12, fontWeight: '600', marginTop: 1 }}>
+                  Tamamlanınca yıldızlar otomatik ödül panosuna eklenir
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setFormOpen(false)}
+                style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: subtleBg, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <X size={17} color={textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ paddingHorizontal: 20 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {/* Quick Starter Templates (only on new task) */}
+              {!editTask && (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={[styles.label, { color: textMuted }]}>Hazır Şablonlar (Tek Dokunuş)</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
+                    {TASK_TEMPLATES.map((tpl) => (
+                      <TouchableOpacity
+                        key={tpl.title}
+                        onPress={() => {
+                          setFormTitle(tpl.title);
+                          setFormRewardStars(tpl.stars);
+                          setFormIsRecurring(tpl.recurring);
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                          paddingHorizontal: 10,
+                          paddingVertical: 7,
+                          borderRadius: 11,
+                          backgroundColor: subtleBg,
+                        }}
+                      >
+                        <Text style={{ fontSize: 14 }}>{tpl.emoji}</Text>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: textMain }}>{tpl.title}</Text>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#D97706' }}>+{tpl.stars}⭐</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+
+              <Text style={[styles.label, { color: textMuted }]}>Görev Başlığı</Text>
+              <TextInput
+                placeholder="Örn: Odanı topla"
+                value={formTitle}
+                onChangeText={setFormTitle}
+                style={[styles.input, { color: textMain, backgroundColor: subtleBg, marginBottom: 14 }]}
+                placeholderTextColor={textMuted}
+              />
+
+              {/* Assignee Picker */}
+              <Text style={[styles.label, { color: textMuted }]}>Sorumlu Kişi</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 14 }}>
+                {familyMembers.map((member, idx) => {
+                  const isSel = formAssigneeId === member.id;
+                  const col = MEMBER_ACCENTS[idx % MEMBER_ACCENTS.length];
+                  return (
+                    <TouchableOpacity
+                      key={member.id}
+                      onPress={() => setFormAssigneeId(member.id)}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 13,
+                        borderWidth: 1.5,
+                        borderColor: isSel ? col : borderCol,
+                        backgroundColor: isSel ? `${col}1F` : subtleBg,
+                      }}
+                    >
+                      <Text style={{ fontSize: 15 }}>{member.avatar || '👤'}</Text>
+                      <Text style={{ fontSize: 12.5, fontWeight: '800', color: isSel ? col : textMain }}>
+                        {member.name.split(' ')[0]}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              {/* REWARD & PENALTY STARS PICKERS */}
+              <View
+                style={{
+                  backgroundColor: isDark ? 'rgba(245,158,11,0.1)' : '#FFFBEB',
+                  borderRadius: 16,
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: isDark ? 'rgba(245,158,11,0.28)' : '#FDE68A',
+                  marginBottom: 10,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Award size={15} color="#D97706" />
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: isDark ? '#FDE68A' : '#92400E' }}>
+                      Yapılınca Ödül Yıldızı
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 12, fontWeight: '900', color: '#D97706' }}>
+                    {formRewardStars > 0 ? `+${formRewardStars} ⭐` : 'Yıldızsız'}
+                  </Text>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {STAR_OPTIONS.map((amt) => {
+                    const active = formRewardStars === amt;
+                    return (
+                      <TouchableOpacity
+                        key={amt}
+                        onPress={() => setFormRewardStars(amt)}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          backgroundColor: active ? (amt === 0 ? '#64748B' : '#F59E0B') : cardBg,
+                          borderWidth: 1,
+                          borderColor: active ? (amt === 0 ? '#64748B' : '#F59E0B') : borderCol,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : textMain }}>
+                          {amt === 0 ? 'Yok' : `+${amt}⭐`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View
+                style={{
+                  backgroundColor: isDark ? 'rgba(244,63,94,0.1)' : '#FFF1F2',
+                  borderRadius: 16,
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: isDark ? 'rgba(244,63,94,0.28)' : '#FECDD3',
+                  marginBottom: 14,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: isDark ? '#FDA4AF' : '#BE123C' }}>
+                    ⚠️ Yapılmazsa Düşülecek Yıldız
+                  </Text>
+                  <Text style={{ fontSize: 12, fontWeight: '900', color: '#E11D48' }}>
+                    {formPenaltyStars > 0 ? `-${formPenaltyStars} ⭐` : 'Ceza Yok'}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {PENALTY_OPTIONS.map((amt) => {
+                    const active = formPenaltyStars === amt;
+                    return (
+                      <TouchableOpacity
+                        key={amt}
+                        onPress={() => setFormPenaltyStars(amt)}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          backgroundColor: active ? (amt === 0 ? '#64748B' : '#F43F5E') : cardBg,
+                          borderWidth: 1,
+                          borderColor: active ? (amt === 0 ? '#64748B' : '#F43F5E') : borderCol,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : textMain }}>
+                          {amt === 0 ? 'Yok' : `-${amt}⭐`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* START & END DATES + QUICK RANGE PRESETS */}
+              <Text style={[styles.label, { color: textMuted }]}>Başlangıç ve Bitiş Tarihi</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                <TouchableOpacity
+                  onPress={() => setShowStartDatePicker(true)}
+                  style={{
+                    flex: 1,
+                    backgroundColor: subtleBg,
+                    borderRadius: 14,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Calendar size={15} color={accent} />
+                  <View>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: textMuted }}>Başlangıç</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: textMain }}>
+                      {format(safeParseDate(formStartDate), 'd MMM yyyy', { locale: tr })}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setShowEndDatePicker(true)}
+                  style={{
+                    flex: 1,
+                    backgroundColor: subtleBg,
+                    borderRadius: 14,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Calendar size={15} color="#F59E0B" />
+                  <View>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: textMuted }}>Bitiş</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: textMain }}>
+                      {format(safeParseDate(formDueDate), 'd MMM yyyy', { locale: tr })}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 14 }}>
+                {[
+                  { label: 'Bugün', start: todayStr, end: todayStr },
+                  { label: 'Yarın', start: format(addDays(new Date(), 1), 'yyyy-MM-dd'), end: format(addDays(new Date(), 1), 'yyyy-MM-dd') },
+                  { label: '3 Gün', start: todayStr, end: format(addDays(new Date(), 2), 'yyyy-MM-dd') },
+                  { label: '1 Hafta', start: todayStr, end: format(addDays(new Date(), 6), 'yyyy-MM-dd') },
+                  { label: '1 Ay', start: todayStr, end: format(addDays(new Date(), 29), 'yyyy-MM-dd') },
+                ].map((preset) => (
+                  <TouchableOpacity
+                    key={preset.label}
+                    onPress={() => {
+                      setFormStartDate(preset.start);
+                      setFormDueDate(preset.end);
+                    }}
+                    style={{ backgroundColor: subtleBg, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 10 }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: accent }}>{preset.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {showStartDatePicker && (
+                <DateTimePicker
+                  value={safeParseDate(formStartDate)}
+                  mode="date"
+                  display="default"
+                  onChange={(_, selectedDate) => {
+                    setShowStartDatePicker(false);
+                    if (selectedDate) {
+                      const iso = format(selectedDate, 'yyyy-MM-dd');
+                      setFormStartDate(iso);
+                      if (formDueDate < iso) setFormDueDate(iso);
+                    }
+                  }}
+                />
+              )}
+
+              {showEndDatePicker && (
+                <DateTimePicker
+                  value={safeParseDate(formDueDate)}
+                  mode="date"
+                  display="default"
+                  minimumDate={safeParseDate(formStartDate)}
+                  onChange={(_, selectedDate) => {
+                    setShowEndDatePicker(false);
+                    if (selectedDate) {
+                      setFormDueDate(format(selectedDate, 'yyyy-MM-dd'));
+                    }
+                  }}
+                />
+              )}
+
+              {/* DAY SELECTION (Available for Tasks & Habits!) */}
+              <View style={{ marginBottom: 14 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <Text style={[styles.label, { color: textMuted, marginBottom: 0 }]}>Gün Seçimi</Text>
+                  <View style={{ flexDirection: 'row', gap: 5 }}>
+                    {[
+                      { label: 'Her Gün', days: WEEK_DAYS.map((d) => d.id) },
+                      { label: 'Hafta İçi', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] },
+                      { label: 'Hafta Sonu', days: ['Sat', 'Sun'] },
+                    ].map((p) => (
+                      <TouchableOpacity
+                        key={p.label}
+                        onPress={() => setFormRecurrenceDays(p.days)}
+                        style={{ backgroundColor: subtleBg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}
+                      >
+                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: accent }}>{p.label}</Text>
                       </TouchableOpacity>
                     ))}
                   </View>
-                  {formRecurrenceType === 'weekly' && (
-                    <View style={{ marginBottom: 12 }}>
-                      <Text style={[modalStyles.label, { color: textMuted }]}>Haftanın Günleri</Text>
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                        {WEEK_DAYS.map((day) => {
-                          const isSel = formRecurrenceDays.includes(day.id);
-                          return (
-                            <TouchableOpacity
-                              key={day.id}
-                              onPress={() => setFormRecurrenceDays(prev => isSel ? prev.filter(x => x !== day.id) : [...prev, day.id])}
-                              style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 11, borderWidth: 1.5, borderColor: isSel ? '#a855f7' : (isDark ? 'rgba(255,255,255,0.12)' : '#e2e8f0'), backgroundColor: isSel ? 'rgba(168,85,247,0.15)' : 'transparent' }}
-                            >
-                              <Text style={{ fontSize: 11, fontWeight: '800', color: isSel ? '#a855f7' : textMuted }}>{day.label}</Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 5 }}>
+                  {WEEK_DAYS.map((day) => {
+                    const isSel = formRecurrenceDays.includes(day.id);
+                    return (
+                      <TouchableOpacity
+                        key={day.id}
+                        onPress={() =>
+                          setFormRecurrenceDays((prev) =>
+                            isSel ? prev.filter((x) => x !== day.id) : [...prev, day.id]
+                          )
+                        }
+                        style={{
+                          flex: 1,
+                          paddingVertical: 9,
+                          borderRadius: 11,
+                          alignItems: 'center',
+                          backgroundColor: isSel ? accent : subtleBg,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: isSel ? '#fff' : textMuted }}>
+                          {day.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Recurring Habit Switch */}
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: 14,
+                  borderRadius: 16,
+                  backgroundColor: subtleBg,
+                  marginBottom: 12,
+                }}
+              >
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={{ color: textMain, fontWeight: '800', fontSize: 13.5 }}>Tekrarlı Alışkanlık</Text>
+                  <Text style={{ color: textMuted, fontSize: 11.5, fontWeight: '600', marginTop: 1 }}>
+                    Günlük yıldız + seri kilometre taşı bonusu
+                  </Text>
+                </View>
+                <Switch
+                  value={formIsRecurring}
+                  onValueChange={setFormIsRecurring}
+                  trackColor={{ false: isDark ? '#334155' : '#CBD5E1', true: '#10B981' }}
+                  thumbColor="#fff"
+                />
+              </View>
+
+              {formIsRecurring && (
+                <View style={{ backgroundColor: subtleBg, borderRadius: 16, padding: 14, marginBottom: 14, gap: 12 }}>
+                  <View>
+                    <Text style={[styles.label, { color: textMuted }]}>Sıklık</Text>
+                    <View style={{ flexDirection: 'row', backgroundColor: cardBg, padding: 3, borderRadius: 12 }}>
+                      {(['daily', 'weekly', 'monthly'] as const).map((type) => (
+                        <TouchableOpacity
+                          key={type}
+                          onPress={() => setFormRecurrenceType(type)}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 7,
+                            borderRadius: 9,
+                            backgroundColor: formRecurrenceType === type ? accent : 'transparent',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: formRecurrenceType === type ? '#fff' : textMuted }}>
+                            {type === 'daily' ? 'Günlük' : type === 'weekly' ? 'Haftalık' : 'Aylık'}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
                     </View>
-                  )}
-                  <View style={{ flexDirection: 'row', gap: 10 }}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[modalStyles.label, { color: textMuted }]}>Bitiş Tarihi (Opsiyonel)</Text>
-                      <TextInput placeholder="YYYY-MM-DD" value={formRecurrenceEndDate} onChangeText={setFormRecurrenceEndDate} style={[modalStyles.input, { color: textPrimary, backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#f8fafc', borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#e2e8f0' }]} placeholderTextColor={textMuted} />
+                  </View>
+
+                  {/* Streak Milestone Bonus Config */}
+                  <View
+                    style={{
+                      backgroundColor: isDark ? 'rgba(249,115,22,0.12)' : '#FFF7ED',
+                      borderRadius: 13,
+                      padding: 11,
+                      borderWidth: 1,
+                      borderColor: isDark ? 'rgba(249,115,22,0.28)' : '#FED7AA',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: isDark ? '#FDBA74' : '#C2410C', marginBottom: 8 }}>
+                      🔥 Seri Bonusu Sistemi
+                    </Text>
+
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: textMuted, marginBottom: 5 }}>
+                      Seri Aralığı (Kaç günde bir ekstra?)
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 5, marginBottom: 10 }}>
+                      {STREAK_INTERVAL_OPTIONS.map((iv) => {
+                        const active = formStreakBonusEvery === iv;
+                        return (
+                          <TouchableOpacity
+                            key={iv}
+                            onPress={() => setFormStreakBonusEvery(iv)}
+                            style={{
+                              flex: 1,
+                              paddingVertical: 7,
+                              borderRadius: 9,
+                              alignItems: 'center',
+                              backgroundColor: active ? (iv === 0 ? '#64748B' : '#F97316') : cardBg,
+                            }}
+                          >
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#fff' : textMain }}>
+                              {iv === 0 ? 'Kapalı' : `${iv} gün`}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[modalStyles.label, { color: textMuted }]}>Tekrar Sayısı</Text>
-                      <TextInput placeholder="Örn: 10" value={formTotalOccurrences} onChangeText={setFormTotalOccurrences} keyboardType="numeric" style={[modalStyles.input, { color: textPrimary, backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#f8fafc', borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#e2e8f0' }]} placeholderTextColor={textMuted} />
-                    </View>
+
+                    {formStreakBonusEvery > 0 && (
+                      <>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: textMuted, marginBottom: 5 }}>
+                          Ekstra Bonus Yıldız
+                        </Text>
+                        <View style={{ flexDirection: 'row', gap: 5 }}>
+                          {STREAK_BONUS_OPTIONS.map((b) => {
+                            const active = formStreakBonusStars === b;
+                            return (
+                              <TouchableOpacity
+                                key={b}
+                                onPress={() => setFormStreakBonusStars(b)}
+                                style={{
+                                  flex: 1,
+                                  paddingVertical: 7,
+                                  borderRadius: 9,
+                                  alignItems: 'center',
+                                  backgroundColor: active ? '#EA580C' : cardBg,
+                                }}
+                              >
+                                <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? '#fff' : textMain }}>
+                                  +{b}⭐
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </>
+                    )}
                   </View>
                 </View>
               )}
 
               {/* Subtasks */}
-              <Text style={[modalStyles.label, { color: textMuted, marginTop: 16 }]}>Alt Görevler</Text>
-              <View style={{ gap: 8 }}>
+              <Text style={[styles.label, { color: textMuted }]}>Alt Görevler</Text>
+              <View style={{ gap: 8, marginBottom: 18 }}>
                 {formSubtasks.map((st, idx) => (
                   <View key={idx} style={{ flexDirection: 'row', gap: 8 }}>
                     <TextInput
                       placeholder={`Alt görev ${idx + 1}`}
                       value={st.title}
-                      onChangeText={(text) => { const next = [...formSubtasks]; next[idx].title = text; setFormSubtasks(next); }}
-                      style={[modalStyles.input, { flex: 1, color: textPrimary, backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#f8fafc', borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#e2e8f0' }]}
+                      onChangeText={(text) => {
+                        const next = [...formSubtasks];
+                        next[idx].title = text;
+                        setFormSubtasks(next);
+                      }}
+                      style={[styles.input, { flex: 1, color: textMain, backgroundColor: subtleBg }]}
                       placeholderTextColor={textMuted}
                     />
-                    <TouchableOpacity onPress={() => setFormSubtasks(prev => prev.filter((_, i) => i !== idx))} style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: 'rgba(244,63,94,0.1)', borderWidth: 1, borderColor: 'rgba(244,63,94,0.2)', alignItems: 'center', justifyContent: 'center' }}>
-                      <Trash size={16} color="#f43f5e" />
+                    <TouchableOpacity
+                      onPress={() => setFormSubtasks((prev) => prev.filter((_, i) => i !== idx))}
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: 14,
+                        backgroundColor: 'rgba(244,63,94,0.12)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Trash size={16} color="#F43F5E" />
                     </TouchableOpacity>
                   </View>
                 ))}
-                <TouchableOpacity onPress={() => setFormSubtasks(prev => [...prev, { title: '' }])} style={{ borderWidth: 1.5, borderStyle: 'dashed', borderColor: isDark ? 'rgba(168,85,247,0.3)' : 'rgba(168,85,247,0.3)', borderRadius: 14, padding: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
-                  <Plus size={14} color="#a855f7" />
-                  <Text style={{ color: '#a855f7', fontSize: 12, fontWeight: '800' }}>Alt Görev Ekle</Text>
+                <TouchableOpacity
+                  onPress={() => setFormSubtasks((prev) => [...prev, { title: '' }])}
+                  style={{
+                    borderWidth: 1.5,
+                    borderStyle: 'dashed',
+                    borderColor: `${accent}55`,
+                    borderRadius: 14,
+                    padding: 11,
+                    alignItems: 'center',
+                    flexDirection: 'row',
+                    justifyContent: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <Plus size={14} color={accent} />
+                  <Text style={{ color: accent, fontSize: 12.5, fontWeight: '800' }}>Alt Görev Ekle</Text>
                 </TouchableOpacity>
               </View>
-              <View style={{ height: 20 }} />
             </ScrollView>
 
-            {/* Footer */}
-            <View style={{ flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)' }}>
-              <TouchableOpacity onPress={() => setFormOpen(false)} style={{ flex: 1, paddingVertical: 14, borderRadius: 18, backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', alignItems: 'center' }}>
-                <Text style={{ color: textSecondary, fontWeight: '800', fontSize: 13 }}>İptal</Text>
+            <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: borderCol }}>
+              <TouchableOpacity
+                onPress={() => setFormOpen(false)}
+                style={{ flex: 1, height: 48, borderRadius: 15, backgroundColor: subtleBg, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Text style={{ color: textMuted, fontWeight: '800', fontSize: 14 }}>İptal</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={handleSaveTask} activeOpacity={0.85} style={{ flex: 2, borderRadius: 18, overflow: 'hidden' }}>
-                <LinearGradient colors={['#a855f7', '#ec4899']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ paddingVertical: 14, alignItems: 'center' }}>
-                  <Text style={{ color: 'white', fontWeight: '900', fontSize: 14 }}>Kaydet</Text>
-                </LinearGradient>
+              <TouchableOpacity
+                onPress={handleSaveTask}
+                activeOpacity={0.85}
+                style={{ flex: 2, height: 48, borderRadius: 15, backgroundColor: accent, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Text style={{ color: '#fff', fontWeight: '900', fontSize: 14.5 }}>Kaydet</Text>
               </TouchableOpacity>
             </View>
-          </SafeAreaView>
-        </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
-      {/* ── HABIT DETAIL MODAL ── */}
+      {/* ─── HABIT DETAIL MODAL ─── */}
       {selectedHabit && (
-        <Modal visible={isHabitDetailOpen} animationType="slide" transparent={true} onRequestClose={() => setIsHabitDetailOpen(false)}>
-          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
-            <SafeAreaView style={{ backgroundColor: isDark ? '#0f0f1e' : '#ffffff', borderTopLeftRadius: 36, borderTopRightRadius: 36, maxHeight: '90%', paddingTop: 8 }}>
-              <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)', alignSelf: 'center', marginBottom: 16 }} />
+        <Modal visible={isHabitDetailOpen} animationType="slide" transparent onRequestClose={() => setIsHabitDetailOpen(false)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(2,6,23,0.58)', justifyContent: 'flex-end' }}>
+            <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setIsHabitDetailOpen(false)} />
+            <View
+              style={{
+                backgroundColor: cardBg,
+                borderTopLeftRadius: 30,
+                borderTopRightRadius: 30,
+                maxHeight: '88%',
+                paddingTop: 10,
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
+              }}
+            >
+              <View style={{ width: 38, height: 4, borderRadius: 2, backgroundColor: isDark ? 'rgba(255,255,255,0.18)' : '#CBD5E1', alignSelf: 'center', marginBottom: 14 }} />
 
-              {/* Header */}
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', marginBottom: 4 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 14 }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: textPrimary, fontWeight: '900', fontSize: 18 }} numberOfLines={1}>{selectedHabit.title}</Text>
-                  {getMember(selectedHabit.assigneeId) && (
-                    <Text style={{ color: textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 2 }}>
-                      Sorumlu: {getMember(selectedHabit.assigneeId)?.name}
-                    </Text>
-                  )}
+                  <Text style={{ color: textMain, fontWeight: '900', fontSize: 18 }} numberOfLines={1}>
+                    {selectedHabit.title}
+                  </Text>
+                  <Text style={{ color: textMuted, fontSize: 12, fontWeight: '600', marginTop: 1 }}>
+                    {getMember(selectedHabit.assigneeId)?.name} • +{getTaskStars(selectedHabit)}⭐/gün
+                  </Text>
                 </View>
-                <TouchableOpacity onPress={() => setIsHabitDetailOpen(false)} style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)', alignItems: 'center', justifyContent: 'center' }}>
-                  <X size={18} color={textMuted} />
+                <TouchableOpacity
+                  onPress={() => setIsHabitDetailOpen(false)}
+                  style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: subtleBg, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <X size={17} color={textMuted} />
                 </TouchableOpacity>
               </View>
 
@@ -1128,187 +2221,566 @@ export default function TasksScreen() {
                 {(() => {
                   const s = calculateHabitStats(selectedHabit);
                   return (
-                    <View style={{ gap: 12, paddingTop: 8 }}>
-                      {/* Stats top row */}
+                    <View style={{ gap: 12 }}>
                       <View style={{ flexDirection: 'row', gap: 10 }}>
-                        <LinearGradient colors={['#a855f7', '#7c3aed']} style={{ flex: 1, padding: 16, borderRadius: 20, alignItems: 'center' }}>
-                          <TrendingUp size={20} color="white" />
-                          <Text style={{ color: 'white', fontWeight: '900', fontSize: 24, marginTop: 8 }}>{s.score}%</Text>
-                          <Text style={{ color: 'rgba(255,255,255,0.7)', fontWeight: '700', fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 3 }}>Alışkanlık Skoru</Text>
+                        <LinearGradient colors={['#6366F1', '#7C3AED']} style={{ flex: 1, padding: 15, borderRadius: 18, alignItems: 'center' }}>
+                          <TrendingUp size={18} color="#fff" />
+                          <Text style={{ color: '#fff', fontWeight: '900', fontSize: 22, marginTop: 6 }}>{s.score}%</Text>
+                          <Text style={{ color: 'rgba(255,255,255,0.8)', fontWeight: '700', fontSize: 11 }}>Alışkanlık Skoru</Text>
                         </LinearGradient>
-                        <LinearGradient colors={['#f97316', '#ef4444']} style={{ flex: 1, padding: 16, borderRadius: 20, alignItems: 'center' }}>
-                          <Flame size={20} color="white" />
-                          <Text style={{ color: 'white', fontWeight: '900', fontSize: 24, marginTop: 8 }}>{s.streak}</Text>
-                          <Text style={{ color: 'rgba(255,255,255,0.7)', fontWeight: '700', fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.8, marginTop: 3 }}>Mevcut Seri</Text>
+                        <LinearGradient colors={['#F97316', '#EF4444']} style={{ flex: 1, padding: 15, borderRadius: 18, alignItems: 'center' }}>
+                          <Flame size={18} color="#fff" />
+                          <Text style={{ color: '#fff', fontWeight: '900', fontSize: 22, marginTop: 6 }}>{s.streak}</Text>
+                          <Text style={{ color: 'rgba(255,255,255,0.8)', fontWeight: '700', fontSize: 11 }}>Güncel Seri</Text>
                         </LinearGradient>
                       </View>
 
-                      {/* Stats bottom row */}
                       <View style={{ flexDirection: 'row', gap: 10 }}>
-                        <View style={{ flex: 1, padding: 14, borderRadius: 18, backgroundColor: isDark ? 'rgba(251,191,36,0.12)' : 'rgba(251,191,36,0.1)', borderWidth: 1.5, borderColor: 'rgba(251,191,36,0.25)', flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                          <Trophy size={18} color="#fbbf24" />
+                        <View style={{ flex: 1, padding: 12, borderRadius: 16, backgroundColor: subtleBg, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Trophy size={16} color="#F59E0B" />
                           <View>
-                            <Text style={{ color: textMuted, fontSize: 10, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 }}>En İyi Seri</Text>
-                            <Text style={{ color: textPrimary, fontWeight: '900', fontSize: 16, marginTop: 2 }}>{s.bestStreak} Gün</Text>
+                            <Text style={{ color: textMuted, fontSize: 10.5, fontWeight: '700' }}>En İyi Seri</Text>
+                            <Text style={{ color: textMain, fontWeight: '900', fontSize: 14.5 }}>{s.bestStreak} Gün</Text>
                           </View>
                         </View>
-                        <View style={{ flex: 1, padding: 14, borderRadius: 18, backgroundColor: isDark ? 'rgba(16,185,129,0.12)' : 'rgba(16,185,129,0.1)', borderWidth: 1.5, borderColor: 'rgba(16,185,129,0.25)', flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                          <Check size={18} color="#10b981" />
+                        <View style={{ flex: 1, padding: 12, borderRadius: 16, backgroundColor: subtleBg, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Check size={16} color="#10B981" />
                           <View>
-                            <Text style={{ color: textMuted, fontSize: 10, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 }}>Toplam</Text>
-                            <Text style={{ color: textPrimary, fontWeight: '900', fontSize: 16, marginTop: 2 }}>{s.totalCompletions} Defa</Text>
+                            <Text style={{ color: textMuted, fontSize: 10.5, fontWeight: '700' }}>Toplam</Text>
+                            <Text style={{ color: textMain, fontWeight: '900', fontSize: 14.5 }}>{s.totalCompletions} Defa</Text>
                           </View>
                         </View>
                       </View>
 
-                      {/* History (Last 28 days) */}
-                      <View style={{ borderTopWidth: 1, borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', paddingTop: 16, marginTop: 4 }}>
-                        <Text style={{ color: textPrimary, fontWeight: '800', fontSize: 15, marginBottom: 14 }}>Tarihçe (Son 28 Gün)</Text>
-                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, justifyContent: 'space-between' }}>
+                      {(selectedHabit.streakBonusEvery ?? 3) > 0 && (
+                        <View style={{ padding: 12, borderRadius: 16, backgroundColor: isDark ? 'rgba(249,115,22,0.12)' : '#FFF7ED', borderWidth: 1, borderColor: isDark ? 'rgba(249,115,22,0.28)' : '#FED7AA' }}>
+                          <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#EA580C' }}>
+                            🔥 Seri Hedefi: Her {selectedHabit.streakBonusEvery ?? 3} günde +{selectedHabit.streakBonusStars ?? 3}⭐ ekstra bonus!
+                          </Text>
+                        </View>
+                      )}
+
+                      <View style={{ paddingTop: 6, marginBottom: 14 }}>
+                        <Text style={{ color: textMain, fontWeight: '800', fontSize: 14, marginBottom: 10 }}>Son 28 Gün</Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between' }}>
                           {Array.from({ length: 28 }).map((_, i) => {
                             const d = subDays(new Date(), 27 - i);
                             const completed = isHabitCompletedOnDay(selectedHabit, d);
                             const isToday = isSameDay(d, new Date());
                             return (
-                              <View key={d.toISOString()} style={{ width: (width - 72) / 7, alignItems: 'center' }}>
-                                {i < 7 && (
-                                  <Text style={{ fontSize: 9, fontWeight: '800', color: isToday ? '#a855f7' : textMuted, marginBottom: 3 }}>
-                                    {format(d, 'EE', { locale: tr }).slice(0, 1)}
-                                  </Text>
+                              <TouchableOpacity
+                                key={d.toISOString()}
+                                onPress={() => handleToggleHabitDay(selectedHabit, d)}
+                                style={{
+                                  width: (width - 84) / 7,
+                                  height: 32,
+                                  borderRadius: 9,
+                                  backgroundColor: completed ? '#10B981' : subtleBg,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  borderWidth: isToday && !completed ? 1.5 : 0,
+                                  borderColor: accent,
+                                }}
+                              >
+                                {completed ? (
+                                  <Check size={13} color="#fff" strokeWidth={3} />
+                                ) : (
+                                  <Text style={{ fontSize: 10, fontWeight: '700', color: textMuted }}>{d.getDate()}</Text>
                                 )}
-                                <TouchableOpacity
-                                  onPress={() => handleToggleHabitDay(selectedHabit, d)}
-                                  style={{
-                                    width: 26, height: 26, borderRadius: 8,
-                                    backgroundColor: completed ? '#a855f7' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'),
-                                    alignItems: 'center', justifyContent: 'center',
-                                    borderWidth: isToday && !completed ? 2 : 0,
-                                    borderColor: '#a855f7',
-                                  }}
-                                >
-                                  {completed && <Check size={11} color="white" strokeWidth={3.5} />}
-                                </TouchableOpacity>
-                              </View>
+                              </TouchableOpacity>
                             );
                           })}
                         </View>
                       </View>
-                      <View style={{ height: 8 }} />
                     </View>
                   );
                 })()}
               </ScrollView>
 
-              {/* Footer */}
-              <View style={{ flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)' }}>
+              <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: borderCol }}>
                 <TouchableOpacity
-                  onPress={() => { setIsHabitDetailOpen(false); handleDeleteTask(selectedHabit.id); }}
-                  style={{ flex: 1, paddingVertical: 13, borderRadius: 18, backgroundColor: 'rgba(244,63,94,0.1)', alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: 'rgba(244,63,94,0.2)' }}
+                  onPress={() => {
+                    const target = selectedHabit;
+                    setIsHabitDetailOpen(false);
+                    openTaskActionSheet(target);
+                  }}
+                  style={{ flex: 1.3, height: 46, borderRadius: 14, backgroundColor: `${accent}1A`, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 5 }}
                 >
-                  <Trash2 size={14} color="#f43f5e" />
-                  <Text style={{ color: '#f43f5e', fontWeight: '800', fontSize: 13 }}>Sil</Text>
+                  <Star size={15} color={accent} />
+                  <Text style={{ color: accent, fontWeight: '800', fontSize: 13 }}>Özel Yıldız / Ceza</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  onPress={() => { setIsHabitDetailOpen(false); handleOpenEditModal(selectedHabit); }}
-                  style={{ flex: 1, paddingVertical: 13, borderRadius: 18, backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 }}
+                  onPress={() => {
+                    setIsHabitDetailOpen(false);
+                    handleOpenEditModal(selectedHabit);
+                  }}
+                  style={{ flex: 1, height: 46, borderRadius: 14, backgroundColor: subtleBg, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 5 }}
                 >
-                  <Edit2 size={14} color={textSecondary} />
-                  <Text style={{ color: textSecondary, fontWeight: '800', fontSize: 13 }}>Düzenle</Text>
+                  <Edit2 size={14} color={textMain} />
+                  <Text style={{ color: textMain, fontWeight: '800', fontSize: 13 }}>Düzenle</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    setIsHabitDetailOpen(false);
+                    handleDeleteTask(selectedHabit.id);
+                  }}
+                  style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: 'rgba(244,63,94,0.12)', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Trash2 size={16} color="#F43F5E" />
                 </TouchableOpacity>
               </View>
-            </SafeAreaView>
+            </View>
           </View>
         </Modal>
       )}
+
+      {/* ─── FLEXIBLE LONG-PRESS QUICK ACTION SHEET ─── */}
+      <Modal visible={actionTask !== null} animationType="slide" transparent onRequestClose={() => setActionTask(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(2,6,23,0.6)', justifyContent: 'flex-end' }}>
+          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setActionTask(null)} />
+          {actionTask && (
+            <View
+              style={{
+                backgroundColor: cardBg,
+                borderTopLeftRadius: 30,
+                borderTopRightRadius: 30,
+                padding: 20,
+                paddingBottom: Math.max(insets.bottom, 18) + 10,
+                maxHeight: '88%',
+              }}
+            >
+              <View style={{ width: 38, height: 4, borderRadius: 2, backgroundColor: isDark ? 'rgba(255,255,255,0.18)' : '#CBD5E1', alignSelf: 'center', marginBottom: 14 }} />
+
+              {/* Header */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                <View style={{ flex: 1, marginRight: 10 }}>
+                  <Text style={{ fontSize: 18, fontWeight: '900', color: textMain }} numberOfLines={2}>
+                    {actionTask.title}
+                  </Text>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: textMuted, marginTop: 2 }}>
+                    {getMember(actionTask.assigneeId)?.avatar || '👤'} {getMember(actionTask.assigneeId)?.name || 'Üye'} •{' '}
+                    {actionTask.isRecurring ? 'Alışkanlık' : actionTask.completed ? 'Tamamlandı' : 'Bekleyen Görev'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setActionTask(null)}
+                  style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: subtleBg, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <X size={18} color={textMuted} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                {/* Section 1: Complete with Flexible Stars */}
+                <View
+                  style={{
+                    backgroundColor: isDark ? 'rgba(16,185,129,0.12)' : '#ECFDF5',
+                    borderRadius: 20,
+                    padding: 14,
+                    borderWidth: 1,
+                    borderColor: isDark ? 'rgba(16,185,129,0.28)' : '#A7F3D0',
+                    gap: 10,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: isDark ? '#6EE7B7' : '#065F46' }}>
+                      ⭐ Farklı Yıldız ile Tamamla
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TouchableOpacity
+                        onPress={() => setActionCustomReward((v) => Math.max(0, v - 1))}
+                        style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: cardBg, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Minus size={14} color={textMain} />
+                      </TouchableOpacity>
+                      <Text style={{ minWidth: 42, textAlign: 'center', fontSize: 15, fontWeight: '900', color: '#059669' }}>
+                        +{actionCustomReward}⭐
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => setActionCustomReward((v) => Math.min(25, v + 1))}
+                        style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: cardBg, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Plus size={14} color={textMain} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {[1, 2, 3, 5, 10].map((amt) => {
+                      const active = actionCustomReward === amt;
+                      return (
+                        <TouchableOpacity
+                          key={amt}
+                          onPress={() => setActionCustomReward(amt)}
+                          style={{
+                            flex: 1,
+                            height: 36,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: active ? '#10B981' : cardBg,
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : textMain }}>+{amt}⭐</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={handleActionCompleteWithStars}
+                    disabled={actionBusy}
+                    activeOpacity={0.85}
+                    style={{
+                      height: 46,
+                      borderRadius: 14,
+                      backgroundColor: '#10B981',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexDirection: 'row',
+                      gap: 7,
+                    }}
+                  >
+                    <Check size={18} color="#fff" strokeWidth={3} />
+                    <Text style={{ color: '#fff', fontWeight: '900', fontSize: 14.5 }}>
+                      {actionTask.isRecurring ? 'Bugünü Tamamla' : 'Tamamlandı İşaretle'} ({actionCustomReward > 0 ? `+${actionCustomReward}⭐` : 'Yıldızsız'})
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Section 2: Deduct Flexible Penalty Stars */}
+                <View
+                  style={{
+                    backgroundColor: isDark ? 'rgba(244,63,94,0.12)' : '#FFF1F2',
+                    borderRadius: 20,
+                    padding: 14,
+                    borderWidth: 1,
+                    borderColor: isDark ? 'rgba(244,63,94,0.28)' : '#FECDD3',
+                    gap: 10,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: isDark ? '#FDA4AF' : '#9F1239' }}>
+                      ⚠️ Yapılmadı / Ceza Yıldızı Kes
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TouchableOpacity
+                        onPress={() => setActionCustomPenalty((v) => Math.max(1, v - 1))}
+                        style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: cardBg, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Minus size={14} color={textMain} />
+                      </TouchableOpacity>
+                      <Text style={{ minWidth: 42, textAlign: 'center', fontSize: 15, fontWeight: '900', color: '#E11D48' }}>
+                        -{actionCustomPenalty}⭐
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => setActionCustomPenalty((v) => Math.min(25, v + 1))}
+                        style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: cardBg, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Plus size={14} color={textMain} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {[1, 2, 3, 5, 10].map((amt) => {
+                      const active = actionCustomPenalty === amt;
+                      return (
+                        <TouchableOpacity
+                          key={amt}
+                          onPress={() => setActionCustomPenalty(amt)}
+                          style={{
+                            flex: 1,
+                            height: 36,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: active ? '#F43F5E' : cardBg,
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : textMain }}>-{amt}⭐</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={handleActionPenalizeWithStars}
+                    disabled={actionBusy}
+                    activeOpacity={0.85}
+                    style={{
+                      height: 46,
+                      borderRadius: 14,
+                      backgroundColor: '#F43F5E',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexDirection: 'row',
+                      gap: 7,
+                    }}
+                  >
+                    <Minus size={17} color="#fff" strokeWidth={3} />
+                    <Text style={{ color: '#fff', fontWeight: '900', fontSize: 14.5 }}>
+                      Yapılmadı: -{actionCustomPenalty}⭐ Düş
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Section 3: Quick Management Buttons */}
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      const t = actionTask;
+                      setActionTask(null);
+                      handleOpenEditModal(t);
+                    }}
+                    style={{
+                      flex: 1,
+                      height: 46,
+                      borderRadius: 14,
+                      backgroundColor: subtleBg,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Edit2 size={15} color={textMain} />
+                    <Text style={{ fontWeight: '800', fontSize: 13.5, color: textMain }}>Düzenle</Text>
+                  </TouchableOpacity>
+
+                  {actionTask.completed && !actionTask.isRecurring && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        const t = actionTask;
+                        setActionTask(null);
+                        handleToggleTaskCompletion(t);
+                      }}
+                      style={{
+                        flex: 1,
+                        height: 46,
+                        borderRadius: 14,
+                        backgroundColor: subtleBg,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Text style={{ fontWeight: '800', fontSize: 13, color: accent }}>↩ Bekleyene Al</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      const id = actionTask.id;
+                      setActionTask(null);
+                      handleDeleteTask(id);
+                    }}
+                    style={{
+                      flex: 0.75,
+                      height: 46,
+                      borderRadius: 14,
+                      backgroundColor: 'rgba(244,63,94,0.12)',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Trash2 size={15} color="#F43F5E" />
+                    <Text style={{ fontWeight: '800', fontSize: 13.5, color: '#F43F5E' }}>Sil</Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      </Modal>
     </View>
   );
 
-  // ── RENDER HELPERS ──
+  // ── CLEAN ROW RENDERERS ──
   function renderTaskRow(task: Task, idx: number, isCompleted: boolean) {
-    const palette = CARD_PALETTES[idx % CARD_PALETTES.length];
     const assignee = getMember(task.assigneeId);
+    const stars = getTaskStars(task);
+    const penalty = getTaskPenaltyStars(task);
     const hasSubtasks = task.subtasks && task.subtasks.length > 0;
-    const completedSubCount = task.subtasks ? task.subtasks.filter(st => st.completed).length : 0;
+    const completedSubCount = task.subtasks ? task.subtasks.filter((st) => st.completed).length : 0;
+    const daysSummary = formatSelectedDaysSummary(task.recurrenceDays);
+    const missedToday = (task.missedDates || []).includes(todayStr);
+
+    const dateLabel =
+      task.startDate && task.dueDate && task.startDate !== task.dueDate
+        ? `${format(safeParseDate(task.startDate), 'd MMM', { locale: tr })} - ${format(safeParseDate(task.dueDate), 'd MMM', { locale: tr })}`
+        : task.dueDate
+        ? format(safeParseDate(task.dueDate), 'd MMM', { locale: tr })
+        : '';
 
     return (
       <View
         key={task.id}
         style={{
-          borderRadius: 20, overflow: 'hidden',
-          borderWidth: 1.5,
-          borderColor: isCompleted ? (isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)') : palette.border,
-          backgroundColor: isCompleted ? (isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)') : palette.light,
+          backgroundColor: cardBg,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: borderCol,
           opacity: isCompleted ? 0.65 : 1,
+          overflow: 'hidden',
         }}
       >
-        {/* Color bar */}
-        {!isCompleted && (
-          <View style={{ height: 3, overflow: 'hidden' }}>
-            <LinearGradient colors={palette.grad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
-          </View>
-        )}
-
-        <View style={{ padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          {/* Checkbox */}
+        <View style={{ padding: 13, flexDirection: 'row', alignItems: 'center', gap: 11 }}>
           <TouchableOpacity
             onPress={() => handleToggleTaskCompletion(task)}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 6 }}
+            activeOpacity={0.75}
             style={{
-              width: 26, height: 26, borderRadius: 9, borderWidth: 2,
-              borderColor: isCompleted ? '#10b981' : palette.grad[0],
-              backgroundColor: isCompleted ? '#10b981' : 'transparent',
-              alignItems: 'center', justifyContent: 'center',
+              width: 34,
+              height: 34,
+              borderRadius: 11,
+              borderWidth: 2,
+              borderColor: isCompleted ? '#10B981' : accent,
+              backgroundColor: isCompleted ? '#10B981' : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            {isCompleted && <Check size={13} color="white" strokeWidth={3} />}
+            {isCompleted && <Check size={16} color="#fff" strokeWidth={3} />}
           </TouchableOpacity>
 
-          <View style={{ flex: 1 }}>
+          <TouchableOpacity
+            style={{ flex: 1, paddingVertical: 2 }}
+            onPress={() => openTaskActionSheet(task)}
+            onLongPress={() => openTaskActionSheet(task)}
+            delayLongPress={240}
+            activeOpacity={0.75}
+          >
             <Text
-              style={{ fontWeight: '700', fontSize: 13, color: isCompleted ? textMuted : textPrimary, textDecorationLine: isCompleted ? 'line-through' : 'none' }}
-              numberOfLines={1}
+              style={{
+                fontWeight: '700',
+                fontSize: 14.5,
+                color: isCompleted ? textMuted : textMain,
+                textDecorationLine: isCompleted ? 'line-through' : 'none',
+              }}
+              numberOfLines={2}
             >
               {task.title}
             </Text>
-            {hasSubtasks && !isCompleted && (
-              <Text style={{ color: textMuted, fontSize: 10, fontWeight: '700', marginTop: 2 }}>
-                Alt görev: {completedSubCount}/{task.subtasks?.length}
-              </Text>
-            )}
-          </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4, flexWrap: 'wrap' }}>
+              {assignee && (
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: textMuted }}>
+                  {assignee.avatar || '👤'} {assignee.name.split(' ')[0]}
+                </Text>
+              )}
+              {dateLabel && !isCompleted && (
+                <Text style={{ fontSize: 11, fontWeight: '700', color: textMuted }}>• {dateLabel}</Text>
+              )}
+              {daysSummary && !isCompleted && (
+                <Text style={{ fontSize: 11, fontWeight: '700', color: accent }}>• {daysSummary}</Text>
+              )}
+              {hasSubtasks && !isCompleted && (
+                <Text style={{ fontSize: 11, fontWeight: '700', color: accent }}>
+                  • {completedSubCount}/{task.subtasks?.length} adım
+                </Text>
+              )}
+              {missedToday && !isCompleted && (
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#F43F5E' }}>• Yapılmadı (-{penalty}⭐)</Text>
+              )}
+            </View>
+          </TouchableOpacity>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {assignee && (
-              <View style={{ width: 24, height: 24, borderRadius: 8, backgroundColor: assignee.color, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: 'white', fontSize: 10, fontWeight: '900' }}>{assignee.name[0]}</Text>
-              </View>
+            {stars > 0 && (
+              <TouchableOpacity
+                onPress={() => openTaskActionSheet(task)}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                style={{
+                  backgroundColor: isDark ? 'rgba(245,158,11,0.18)' : '#FEF3C7',
+                  paddingHorizontal: 9,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                }}
+              >
+                <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#D97706' }}>+{stars}⭐</Text>
+              </TouchableOpacity>
             )}
-            {task.dueDate && !isCompleted && (
-              <View style={{ backgroundColor: `${palette.grad[0]}20`, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8 }}>
-                <Text style={{ color: palette.text, fontSize: 10, fontWeight: '800' }}>{format(new Date(task.dueDate), 'd MMM', { locale: tr })}</Text>
-              </View>
+
+            {isCompleted && (
+              <TouchableOpacity
+                onPress={() => handleToggleTaskCompletion(task)}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  paddingHorizontal: 9,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                  backgroundColor: subtleBg,
+                }}
+              >
+                <RotateCcw size={12} color={textMain} />
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: textMain }}>Geri Al</Text>
+              </TouchableOpacity>
             )}
-            {!isCompleted && (
-              <View style={{ flexDirection: 'row', gap: 4 }}>
-                <TouchableOpacity onPress={() => handleOpenEditModal(task)} style={{ width: 26, height: 26, borderRadius: 8, backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)', alignItems: 'center', justifyContent: 'center' }}>
-                  <Edit2 size={11} color={palette.text} />
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => handleDeleteTask(task.id)} style={{ width: 26, height: 26, borderRadius: 8, backgroundColor: 'rgba(244,63,94,0.1)', alignItems: 'center', justifyContent: 'center' }}>
-                  <Trash2 size={11} color="#f43f5e" />
-                </TouchableOpacity>
-              </View>
+
+            {!isCompleted && missedToday && (
+              <TouchableOpacity
+                onPress={() => handleUndoMissedTask(task)}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 3,
+                  paddingHorizontal: 8,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                  backgroundColor: subtleBg,
+                }}
+              >
+                <RotateCcw size={11} color={textMain} />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: textMain }}>Geri Al</Text>
+              </TouchableOpacity>
+            )}
+
+            {!isCompleted && penalty > 0 && (
+              <TouchableOpacity
+                onPress={() => handleDeductMissedTask(task, false)}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                activeOpacity={0.78}
+                style={{
+                  paddingHorizontal: 9,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                  backgroundColor: missedToday ? 'rgba(244,63,94,0.22)' : 'rgba(244,63,94,0.1)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(244,63,94,0.28)',
+                }}
+              >
+                <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#F43F5E' }}>-{penalty}⭐</Text>
+              </TouchableOpacity>
             )}
           </View>
         </View>
 
-        {/* Subtasks */}
         {hasSubtasks && !isCompleted && (
-          <View style={{ paddingHorizontal: 14, paddingBottom: 10, paddingTop: 0, borderTopWidth: 1, borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)', gap: 6, marginLeft: 36 }}>
+          <View style={{ paddingHorizontal: 14, paddingBottom: 11, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: borderCol, gap: 6, marginLeft: 34 }}>
             {task.subtasks?.map((st) => (
-              <TouchableOpacity key={st.id} onPress={() => handleToggleSubtask(task, st.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 6 }}>
-                {st.completed
-                  ? <CheckCircle2 size={15} color="#10b981" />
-                  : <Circle size={15} color={textMuted} />}
-                <Text style={{ fontSize: 12, fontWeight: '600', color: st.completed ? textMuted : textPrimary, textDecorationLine: st.completed ? 'line-through' : 'none', flex: 1 }}>
+              <TouchableOpacity
+                key={st.id}
+                onPress={() => handleToggleSubtask(task, st.id)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 }}
+              >
+                {st.completed ? <CheckCircle2 size={15} color="#10B981" /> : <Circle size={15} color={textMuted} />}
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: '600',
+                    color: st.completed ? textMuted : textMain,
+                    textDecorationLine: st.completed ? 'line-through' : 'none',
+                    flex: 1,
+                  }}
+                >
                   {st.title}
                 </Text>
               </TouchableOpacity>
@@ -1320,124 +2792,100 @@ export default function TasksScreen() {
   }
 
   function renderModRow(mt: any) {
-    const palette = MOD_PALETTES[mt.module] || CARD_PALETTES[0];
     const assignee = getMember(mt.assigneeId);
     const Icon = mt.icon;
+    const isDone = !!mt.isCompleted;
 
     return (
-      <View
+      <TouchableOpacity
         key={mt.id}
+        onPress={mt.onToggle}
+        hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+        activeOpacity={0.78}
         style={{
-          borderRadius: 20, overflow: 'hidden',
-          borderWidth: 1.5,
-          borderColor: mt.isCompleted ? (isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)') : palette.border,
-          backgroundColor: mt.isCompleted ? (isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)') : palette.light,
-          opacity: mt.isCompleted ? 0.65 : 1,
+          backgroundColor: cardBg,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: isDone ? 'rgba(16,185,129,0.28)' : borderCol,
+          opacity: isDone ? 0.85 : 1,
+          padding: 13,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 11,
         }}
       >
-        {!mt.isCompleted && (
-          <View style={{ height: 3, overflow: 'hidden' }}>
-            <LinearGradient colors={palette.grad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
-          </View>
-        )}
-        <View style={{ padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <TouchableOpacity
-            onPress={() => mt.onToggle(!mt.isCompleted)}
-            style={{ width: 26, height: 26, borderRadius: 9, borderWidth: 2, borderColor: mt.isCompleted ? '#10b981' : palette.grad[0], backgroundColor: mt.isCompleted ? '#10b981' : 'transparent', alignItems: 'center', justifyContent: 'center' }}
+        <View
+          style={{
+            width: 30,
+            height: 30,
+            borderRadius: 10,
+            borderWidth: 2,
+            borderColor: isDone ? '#10B981' : mt.accent,
+            backgroundColor: isDone ? '#10B981' : 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {isDone && <Check size={15} color="#fff" strokeWidth={3} />}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text
+            style={{
+              fontWeight: '700',
+              fontSize: 14,
+              color: isDone ? textMuted : textMain,
+              textDecorationLine: isDone ? 'line-through' : 'none',
+            }}
+            numberOfLines={1}
           >
-            {mt.isCompleted && <Check size={13} color="white" strokeWidth={3} />}
-          </TouchableOpacity>
-
-          <Text style={{ flex: 1, fontWeight: '700', fontSize: 13, color: mt.isCompleted ? textMuted : textPrimary, textDecorationLine: mt.isCompleted ? 'line-through' : 'none' }} numberOfLines={1}>
             {mt.title}
           </Text>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ backgroundColor: `${palette.grad[0]}18`, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 3, borderWidth: 1, borderColor: palette.border }}>
-              <Icon size={9} color={palette.text} />
-              <Text style={{ color: palette.text, fontSize: 9, fontWeight: '800' }}>
-                {mt.module === 'Egitim' ? 'Eğitim Ödevi' : mt.module}
-              </Text>
-            </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+            <Icon size={11} color={mt.accent} />
+            <Text style={{ fontSize: 11, fontWeight: '800', color: mt.accent }}>{mt.module}</Text>
             {assignee && (
-              <View style={{ width: 24, height: 24, borderRadius: 8, backgroundColor: assignee.color, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: 'white', fontSize: 10, fontWeight: '900' }}>{assignee.name[0]}</Text>
-              </View>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: textMuted }}>
+                • {assignee.avatar || '👤'} {assignee.name.split(' ')[0]}
+              </Text>
             )}
           </View>
         </View>
-      </View>
+        {isDone ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              backgroundColor: subtleBg,
+              paddingHorizontal: 9,
+              paddingVertical: 5,
+              borderRadius: 9,
+            }}
+          >
+            <RotateCcw size={12} color={textMain} />
+            <Text style={{ fontSize: 11.5, fontWeight: '800', color: textMain }}>Geri Al</Text>
+          </View>
+        ) : (
+          <View style={{ backgroundColor: isDark ? 'rgba(245,158,11,0.18)' : '#FEF3C7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 9 }}>
+            <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#D97706' }}>+{mt.stars}⭐</Text>
+          </View>
+        )}
+      </TouchableOpacity>
     );
   }
 }
 
-// ── PREMIUM ACCORDION ──
-function PremiumAccordion({ emoji, title, count, isOpen, onToggle, gradColors, isDark, textPrimary, textMuted, children }: any) {
-  return (
-    <View style={{
-      borderRadius: 24, overflow: 'hidden',
-      borderWidth: 1.5,
-      borderColor: isDark ? `${gradColors[0]}25` : `${gradColors[0]}20`,
-      backgroundColor: isDark ? `${gradColors[0]}08` : `${gradColors[0]}05`,
-    }}>
-      {/* Color top bar */}
-      <View style={{ height: 3, overflow: 'hidden' }}>
-        <LinearGradient colors={gradColors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
-      </View>
-
-      <TouchableOpacity onPress={onToggle} activeOpacity={0.8} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <LinearGradient
-            colors={gradColors}
-            style={{ width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', shadowColor: gradColors[0], shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.4, shadowRadius: 6, elevation: 4 }}
-          >
-            <Text style={{ fontSize: 18 }}>{emoji}</Text>
-          </LinearGradient>
-          <View>
-            <Text style={{ color: textPrimary, fontWeight: '900', fontSize: 15 }}>{title}</Text>
-            <Text style={{ color: textMuted, fontSize: 11, fontWeight: '700', marginTop: 1 }}>{count} görev</Text>
-          </View>
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          {count > 0 && (
-            <View style={{ backgroundColor: `${gradColors[0]}20`, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, borderWidth: 1, borderColor: `${gradColors[0]}30` }}>
-              <Text style={{ color: gradColors[0], fontWeight: '900', fontSize: 12 }}>{count}</Text>
-            </View>
-          )}
-          {isOpen ? <ChevronUp size={18} color={textMuted} /> : <ChevronDown size={18} color={textMuted} />}
-        </View>
-      </TouchableOpacity>
-
-      {isOpen && (
-        <View style={{ paddingHorizontal: 14, paddingBottom: 14, paddingTop: 2, borderTopWidth: 1, borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }}>
-          {children}
-        </View>
-      )}
-    </View>
-  );
-}
-
-function EmptyState({ text, isDark, textMuted }: any) {
-  return (
-    <Text style={{ color: textMuted, fontSize: 12, fontStyle: 'italic', textAlign: 'center', padding: 12 }}>{text}</Text>
-  );
-}
-
-const modalStyles = StyleSheet.create({
+const styles = StyleSheet.create({
   label: {
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginBottom: 8,
+    fontSize: 11.5,
+    fontWeight: '700',
+    marginBottom: 6,
   },
   input: {
-    borderWidth: 1.5,
-    borderRadius: 16,
-    height: 48,
-    paddingHorizontal: 16,
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 0,
+    borderRadius: 14,
+    height: 46,
+    paddingHorizontal: 14,
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

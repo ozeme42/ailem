@@ -98,7 +98,7 @@ export default function RewardMarketScreen() {
   const handleApprove = async (claim: RewardClaim) => {
     if (!familyId || !user) return;
     try {
-      await approveRewardClaim(familyId, claim.id, claim.memberId, claim.starCost, user.name || 'Ebeveyn');
+      await approveRewardClaim(familyId, claim.id, claim.memberId, claim.starCost, user.displayName || user.email || 'Ebeveyn');
       Alert.alert('✅ Onaylandı!', `${claim.memberName} için "${claim.rewardTitle}" ödülü verildi! ${claim.starCost} ⭐ bakiyeden düşüldü.`);
     } catch { Alert.alert('Hata', 'İşlem yapılamadı.'); }
   };
@@ -107,7 +107,7 @@ export default function RewardMarketScreen() {
     if (!user) return;
     Alert.alert('Talebi Reddet', `${claim.memberName}'nin "${claim.rewardTitle}" talebini reddetmek istediğinize emin misiniz?`, [
       { text: 'İptal', style: 'cancel' },
-      { text: 'Reddet', style: 'destructive', onPress: async () => { await rejectRewardClaim(claim.id, user.name || 'Ebeveyn'); } }
+      { text: 'Reddet', style: 'destructive', onPress: async () => { await rejectRewardClaim(claim.id, user.displayName || user.email || 'Ebeveyn'); } }
     ]);
   };
 
@@ -272,7 +272,7 @@ export default function RewardMarketScreen() {
         {/* Recent approved/rejected */}
         {activeTab === 'pending' && claims.filter(c => c.status !== 'pending').length > 0 && (
           <View style={{ marginTop: 20 }}>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#9B7EC8' : '#7B5CB8', letterSpacing: 1, marginBottom: 12 }}>GEÇMİŞ TALEPLEr</Text>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#9B7EC8' : '#7B5CB8', letterSpacing: 1, marginBottom: 12 }}>GEÇMİŞ TALEPLER</Text>
             {claims.filter(c => c.status !== 'pending').slice(0, 5).map(claim => (
               <View key={claim.id} style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 14, marginBottom: 8, backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.6)' }}>
                 <Text style={{ fontSize: 22, marginRight: 10 }}>{claim.rewardEmoji}</Text>

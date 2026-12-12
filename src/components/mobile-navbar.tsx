@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Users, ShoppingCart, GraduationCap, Wallet, Library } from "lucide-react";
+import { Users, ShoppingCart, Notebook, Wallet, Library } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
@@ -18,11 +18,11 @@ const navConfig = [
     activeText: "text-indigo-600 dark:text-indigo-400"
   },
   { 
-    href: "/education", 
-    label: "Eğitim", 
-    icon: GraduationCap,
-    activeBg: "bg-blue-50 dark:bg-blue-500/20",
-    activeText: "text-blue-600 dark:text-blue-400"
+    href: "/notes", 
+    label: "Notlar", 
+    icon: Notebook,
+    activeBg: "bg-violet-50 dark:bg-violet-500/20",
+    activeText: "text-violet-600 dark:text-violet-400"
   },
   { 
     href: "/shopping", 

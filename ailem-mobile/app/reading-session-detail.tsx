@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ChevronLeft, Clock, BookOpen, User, CalendarDays } from 'lucide-react-native';
 import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
 import { onReadingSessionsUpdate } from '../lib/dataService';
+import { useAuth } from '../context/auth-context';
 import { ReadingSession } from '../lib/data';
 import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
@@ -11,16 +12,17 @@ import { tr } from 'date-fns/locale';
 export default function ReadingSessionDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams();
+  const { familyId } = useAuth();
   const [session, setSession] = useState<ReadingSession | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !familyId) return;
     
     let unsubscribe: any;
     try {
-      unsubscribe = onReadingSessionsUpdate((data) => {
-        const found = data?.find(s => s.id === id);
+      unsubscribe = onReadingSessionsUpdate(familyId, (data: ReadingSession[]) => {
+        const found = data?.find((s: ReadingSession) => s.id === id);
         setSession(found || null);
         setLoading(false);
       });

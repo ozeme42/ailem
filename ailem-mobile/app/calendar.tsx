@@ -1,333 +1,663 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
-    addDays,
-    addMonths,
-    addWeeks,
-    addYears,
-    compareAsc,
-    differenceInDays,
-    format,
-    getDate,
-    getMonth,
-    isAfter,
-    isBefore,
-    isSameDay,
-    isSameMonth,
-    isToday,
-    isWithinInterval,
-    parseISO,
-    setDate,
-    startOfDay,
-    startOfMonth,
-    startOfWeek
+  addDays,
+  addMonths,
+  addWeeks,
+  addYears,
+  compareAsc,
+  differenceInDays,
+  endOfMonth,
+  endOfWeek,
+  format,
+  getDate,
+  getMonth,
+  isAfter,
+  isBefore,
+  isSameDay,
+  isSameMonth,
+  isToday,
+  isValid,
+  isWithinInterval,
+  parseISO,
+  setDate,
+  startOfDay,
+  startOfMonth,
+  startOfWeek,
 } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import {
-    Bell,
-    Calendar as CalendarIcon,
-    ChevronLeft,
-    ChevronRight,
-    Clock,
-    Edit,
-    MapPin,
-    Plus,
-    Search,
-    Trash2,
-    X
+  ArrowLeft,
+  Bell,
+  Briefcase,
+  Calendar as CalendarIcon,
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Copy,
+  CreditCard,
+  Edit3,
+  Gift,
+  Heart,
+  List,
+  MapPin,
+  Plane,
+  Plus,
+  Repeat,
+  Search,
+  Sparkles,
+  Stethoscope,
+  Trash2,
+  X,
 } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Modal,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  useColorScheme,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Bill, CalendarEvent } from '../lib/data';
 import {
-    addCalendarEvent,
-    deleteCalendarEvent,
-    onBillsUpdate,
-    onCalendarEventsUpdate,
-    updateCalendarEvent
+  addCalendarEvent,
+  deleteCalendarEvent,
+  onBillsUpdate,
+  onCalendarEventsUpdate,
+  updateCalendarEvent,
 } from '../lib/dataService';
 
-// Theme Configuration
-const THEME = {
-  bg: '#fef9e7', // soft yellow/cream
-  primary: '#e29b12', // gold/amber
-  primaryDark: '#c2840c',
-  secondary: '#16a085', // emerald accent
-  textMain: '#1e293b',
-  textMuted: '#64748b',
-  border: '#f1f5f9',
-  cardBg: '#ffffff',
-  rose: '#f43f5e',
-  blue: '#3b82f6',
-  emerald: '#10b981',
-  amber: '#f59e0b',
-  slate: '#64748b'
+type ViewMode = 'month' | 'week' | 'agenda';
+type CategoryFilter =
+  | 'all'
+  | 'Aile'
+  | 'Doğum Günü'
+  | 'Tatil'
+  | 'Sağlık'
+  | 'İş'
+  | 'recurring'
+  | 'bills';
+
+type CategoryDef = {
+  name: string;
+  colorClass: string;
+  hex: string;
+  softBgLight: string;
+  softBgDark: string;
+  icon: 'heart' | 'gift' | 'plane' | 'health' | 'work' | 'sparkles';
 };
 
-const CATEGORIES = [
-  { name: 'Genel', colorClass: 'bg-slate-500', hex: THEME.slate },
-  { name: 'İş/Okul', colorClass: 'bg-blue-500', hex: THEME.blue },
-  { name: 'Doğum Günü', colorClass: 'bg-rose-500', hex: THEME.rose },
-  { name: 'Tatil', colorClass: 'bg-emerald-500', hex: THEME.emerald },
-  { name: 'Sağlık', colorClass: 'bg-amber-500', hex: THEME.amber }
+const CATEGORIES: CategoryDef[] = [
+  {
+    name: 'Aile',
+    colorClass: 'bg-purple-500',
+    hex: '#7C3AED',
+    softBgLight: '#F3E8FF',
+    softBgDark: 'rgba(124, 58, 237, 0.22)',
+    icon: 'heart',
+  },
+  {
+    name: 'Doğum Günü',
+    colorClass: 'bg-rose-500',
+    hex: '#EC4899',
+    softBgLight: '#FCE7F3',
+    softBgDark: 'rgba(236, 72, 153, 0.22)',
+    icon: 'gift',
+  },
+  {
+    name: 'Tatil',
+    colorClass: 'bg-emerald-500',
+    hex: '#10B981',
+    softBgLight: '#D1FAE5',
+    softBgDark: 'rgba(16, 185, 129, 0.22)',
+    icon: 'plane',
+  },
+  {
+    name: 'Sağlık',
+    colorClass: 'bg-amber-500',
+    hex: '#F59E0B',
+    softBgLight: '#FEF3C7',
+    softBgDark: 'rgba(245, 158, 11, 0.22)',
+    icon: 'health',
+  },
+  {
+    name: 'İş',
+    colorClass: 'bg-blue-500',
+    hex: '#3B82F6',
+    softBgLight: '#DBEAFE',
+    softBgDark: 'rgba(59, 130, 246, 0.22)',
+    icon: 'work',
+  },
+  {
+    name: 'Genel',
+    colorClass: 'bg-slate-500',
+    hex: '#64748B',
+    softBgLight: '#F1F5F9',
+    softBgDark: 'rgba(100, 116, 139, 0.24)',
+    icon: 'sparkles',
+  },
 ];
+
+const QUICK_TEMPLATES: Array<{
+  label: string;
+  emoji: string;
+  title: string;
+  category: string;
+  recurrence: 'one-time' | 'monthly' | 'yearly';
+  reminderMinutes: number;
+  startTime?: string;
+}> = [
+  {
+    label: 'Doğum Günü',
+    emoji: '🎂',
+    title: 'Doğum Günü Kutlaması',
+    category: 'Doğum Günü',
+    recurrence: 'yearly',
+    reminderMinutes: 1440,
+    startTime: '19:00',
+  },
+  {
+    label: 'Doktor Kontrolü',
+    emoji: '🩺',
+    title: 'Doktor Randevusu',
+    category: 'Sağlık',
+    recurrence: 'one-time',
+    reminderMinutes: 60,
+    startTime: '10:00',
+  },
+  {
+    label: 'Aile Pikniği',
+    emoji: '🧺',
+    title: 'Aile Buluşması',
+    category: 'Aile',
+    recurrence: 'one-time',
+    reminderMinutes: 60,
+    startTime: '13:00',
+  },
+  {
+    label: 'Tatile Gidiş',
+    emoji: '✈️',
+    title: 'Aile Tatili',
+    category: 'Tatil',
+    recurrence: 'one-time',
+    reminderMinutes: 1440,
+    startTime: '09:00',
+  },
+  {
+    label: 'Toplantı',
+    emoji: '💼',
+    title: 'Önemli Toplantı',
+    category: 'İş',
+    recurrence: 'one-time',
+    reminderMinutes: 15,
+    startTime: '14:00',
+  },
+];
+
+const REMINDER_OPTIONS = [
+  { label: 'Kapalı', short: 'Kapalı', value: 0 },
+  { label: '5 Dk Önce', short: '5 dk', value: 5 },
+  { label: '15 Dk Önce', short: '15 dk', value: 15 },
+  { label: '30 Dk Önce', short: '30 dk', value: 30 },
+  { label: '1 Saat Önce', short: '1 sa', value: 60 },
+  { label: '1 Gün Önce', short: '1 gün', value: 1440 },
+];
+
+type ProcessedEvent = CalendarEvent & {
+  displayDate: Date;
+  daysLeft: number;
+  isVirtual: boolean;
+  originalBill?: Bill;
+};
+
+const safeParseISO = (dateStr?: string): Date | null => {
+  if (!dateStr) return null;
+  try {
+    const parsed = parseISO(dateStr);
+    return isValid(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const safeParseTime = (timeStr?: string): Date => {
+  const base = new Date();
+  if (!timeStr || !timeStr.includes(':')) return base;
+  const [h, m] = timeStr.split(':').map(Number);
+  if (!Number.isNaN(h) && !Number.isNaN(m)) {
+    base.setHours(h, m, 0, 0);
+  }
+  return base;
+};
 
 export default function CalendarScreen() {
   const router = useRouter();
+  const isDark = useColorScheme() === 'dark';
 
-  // Calendar data
+  const palette = useMemo(
+    () => ({
+      bg: isDark ? '#090B12' : '#F4F5F9',
+      surface: isDark ? '#131624' : '#FFFFFF',
+      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
+      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
+      text: isDark ? '#F8FAFC' : '#0F172A',
+      muted: isDark ? '#94A3B8' : '#64748B',
+      subtle: isDark ? '#64748B' : '#94A3B8',
+      accent: '#6D28D9',
+      accentLight: isDark ? 'rgba(109, 40, 217, 0.24)' : '#EDE9FE',
+      accentText: isDark ? '#C4B5FD' : '#6D28D9',
+      pink: '#EC4899',
+      danger: '#E11D48',
+      dangerBg: isDark ? 'rgba(225, 29, 72, 0.18)' : '#FFE4E6',
+      emerald: '#10B981',
+      emeraldBg: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
+      amber: '#F59E0B',
+      amberBg: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
+    }),
+    [isDark]
+  );
+
+  // Core data state
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filter and view states
+  // View & navigation state
+  const [viewMode, setViewMode] = useState<ViewMode>('month');
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(new Date());
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterType, setFilterType] = useState<'all' | 'recurring' | 'one-time'>('all');
-  const [viewMode, setViewMode] = useState<'month' | 'week' | 'day'>('month');
+  const [activeFilter, setActiveFilter] = useState<CategoryFilter>('all');
 
-  // Form Modal state
+  // Add/Edit bottom-sheet modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  // Form input states
+  // Quick action sheet for tap / long-press
+  const [actionTarget, setActionTarget] = useState<ProcessedEvent | null>(null);
+
+  // Form fields
   const [formTitle, setFormTitle] = useState('');
   const [formRecurrence, setFormRecurrence] = useState<'one-time' | 'monthly' | 'yearly'>('one-time');
   const [formStartDate, setFormStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [formStartTime, setFormStartTime] = useState('');
   const [formEndDate, setFormEndDate] = useState('');
   const [formEndTime, setFormEndTime] = useState('');
-  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
-  const [showStartTimePicker, setShowStartTimePicker] = useState(false);
-  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
-  const [showEndTimePicker, setShowEndTimePicker] = useState(false);
-  const [formCategory, setFormCategory] = useState('Genel');
-  const [formColor, setFormColor] = useState('bg-slate-500 text-white');
-  const [formReminder, setFormReminder] = useState(0);
+  const [formCategory, setFormCategory] = useState('Aile');
+  const [formColor, setFormColor] = useState('bg-purple-500 text-white');
+  const [formReminder, setFormReminder] = useState<number>(60);
   const [formLocation, setFormLocation] = useState('');
 
-  // Dual Data Subscription
+  // Native picker toggles
+  const [activePicker, setActivePicker] = useState<
+    null | 'startDate' | 'startTime' | 'endDate' | 'endTime'
+  >(null);
+
   useEffect(() => {
-    let unsubscribeEvents: any;
-    let unsubscribeBills: any;
+    let unsubEvents: (() => void) | undefined;
+    let unsubBills: (() => void) | undefined;
 
     try {
-      unsubscribeEvents = onCalendarEventsUpdate((data: CalendarEvent[]) => {
+      unsubEvents = onCalendarEventsUpdate((data) => {
         setCalendarEvents(data);
         setLoading(false);
       });
-      unsubscribeBills = onBillsUpdate((data: Bill[]) => {
+      unsubBills = onBillsUpdate((data) => {
         setBills(data);
       });
-    } catch (e) {
-      console.log('Error fetching data:', e);
+    } catch (err) {
+      console.warn('Calendar subscription error:', err);
       setLoading(false);
     }
 
     return () => {
-      if (typeof unsubscribeEvents === 'function') unsubscribeEvents();
-      if (typeof unsubscribeBills === 'function') unsubscribeBills();
+      if (typeof unsubEvents === 'function') unsubEvents();
+      if (typeof unsubBills === 'function') unsubBills();
     };
   }, []);
 
-  // Process and sort all calendar + virtual bill events
-  const { processedEvents, upcomingEvents, monthlyStats } = useMemo(() => {
+  // Resolve colors & category icon seamlessly across legacy and new events
+  const resolveCategoryVisual = (event: {
+    color?: string;
+    category?: string;
+    isVirtual?: boolean;
+  }) => {
+    if (event.isVirtual) {
+      return {
+        hex: '#E11D48',
+        softBg: palette.dangerBg,
+        label: 'Fatura',
+        icon: 'bill' as const,
+      };
+    }
+
+    const catLower = (event.category || '').toLowerCase();
+    const colorLower = (event.color || '').toLowerCase();
+
+    if (catLower.includes('doğum') || colorLower.includes('rose-500') || colorLower.includes('pink')) {
+      const c = CATEGORIES[1];
+      return {
+        hex: c.hex,
+        softBg: isDark ? c.softBgDark : c.softBgLight,
+        label: event.category || c.name,
+        icon: c.icon,
+      };
+    }
+    if (catLower.includes('aile') || colorLower.includes('purple-500') || colorLower.includes('violet')) {
+      const c = CATEGORIES[0];
+      return {
+        hex: c.hex,
+        softBg: isDark ? c.softBgDark : c.softBgLight,
+        label: event.category || c.name,
+        icon: c.icon,
+      };
+    }
+    if (catLower.includes('tatil') || colorLower.includes('emerald-500')) {
+      const c = CATEGORIES[2];
+      return {
+        hex: c.hex,
+        softBg: isDark ? c.softBgDark : c.softBgLight,
+        label: event.category || c.name,
+        icon: c.icon,
+      };
+    }
+    if (catLower.includes('sağlık') || colorLower.includes('amber-500')) {
+      const c = CATEGORIES[3];
+      return {
+        hex: c.hex,
+        softBg: isDark ? c.softBgDark : c.softBgLight,
+        label: event.category || c.name,
+        icon: c.icon,
+      };
+    }
+    if (catLower.includes('iş') || catLower.includes('okul') || colorLower.includes('blue-500')) {
+      const c = CATEGORIES[4];
+      return {
+        hex: c.hex,
+        softBg: isDark ? c.softBgDark : c.softBgLight,
+        label: catLower.includes('okul') ? 'İş' : event.category || c.name,
+        icon: c.icon,
+      };
+    }
+
+    const fallback = CATEGORIES[5];
+    return {
+      hex: fallback.hex,
+      softBg: isDark ? fallback.softBgDark : fallback.softBgLight,
+      label: event.category || 'Genel',
+      icon: fallback.icon,
+    };
+  };
+
+  const renderCategoryIcon = (
+    iconType: 'heart' | 'gift' | 'plane' | 'health' | 'work' | 'sparkles' | 'bill',
+    color: string,
+    size = 18
+  ) => {
+    switch (iconType) {
+      case 'heart':
+        return <Heart size={size} color={color} />;
+      case 'gift':
+        return <Gift size={size} color={color} />;
+      case 'plane':
+        return <Plane size={size} color={color} />;
+      case 'health':
+        return <Stethoscope size={size} color={color} />;
+      case 'work':
+        return <Briefcase size={size} color={color} />;
+      case 'bill':
+        return <CreditCard size={size} color={color} />;
+      default:
+        return <Sparkles size={size} color={color} />;
+    }
+  };
+
+  const matchesCategoryFilter = (event: ProcessedEvent) => {
+    if (activeFilter === 'all') return true;
+    if (activeFilter === 'recurring') {
+      return event.recurrence === 'monthly' || event.recurrence === 'yearly';
+    }
+    if (activeFilter === 'bills') {
+      return event.isVirtual;
+    }
+    const vis = resolveCategoryVisual(event);
+    if (activeFilter === 'İş') {
+      return vis.icon === 'work';
+    }
+    return (event.category || '').toLowerCase() === activeFilter.toLowerCase();
+  };
+
+  // Normalize all events + unpaid bills into ProcessedEvent[]
+  const { processedEvents, upcomingEvents, nextSpotlight, stats } = useMemo(() => {
     const today = startOfDay(new Date());
 
-    // 1. Process standard events and calculate recurrence dates & days left
-    const normEvents = calendarEvents.map(e => {
-      const originalDate = parseISO(e.startDate);
-      let nextOccurrence = originalDate;
+    const normEvents: ProcessedEvent[] = [];
+    for (const e of calendarEvents) {
+      const originalDate = safeParseISO(e.startDate);
+      if (!originalDate) continue;
 
-      if (isBefore(originalDate, today)) {
+      let nextOccurrence = startOfDay(originalDate);
+
+      if (isBefore(nextOccurrence, today)) {
         if (e.recurrence === 'monthly') {
-          const currentMonthDate = setDate(new Date(today.getFullYear(), today.getMonth(), 1), getDate(originalDate));
-          nextOccurrence = isBefore(currentMonthDate, today) ? addMonths(currentMonthDate, 1) : currentMonthDate;
+          const daysInCurrentMonth = endOfMonth(today).getDate();
+          const targetDay = Math.min(getDate(originalDate), daysInCurrentMonth);
+          const candidate = setDate(new Date(today.getFullYear(), today.getMonth(), 1), targetDay);
+          if (isBefore(candidate, today)) {
+            const nextMon = addMonths(new Date(today.getFullYear(), today.getMonth(), 1), 1);
+            const nextMonDays = endOfMonth(nextMon).getDate();
+            nextOccurrence = setDate(nextMon, Math.min(getDate(originalDate), nextMonDays));
+          } else {
+            nextOccurrence = candidate;
+          }
         } else if (e.recurrence === 'yearly') {
-          const currentYearDate = new Date(today.getFullYear(), getMonth(originalDate), getDate(originalDate));
-          nextOccurrence = isBefore(currentYearDate, today) ? addYears(currentYearDate, 1) : currentYearDate;
+          const candidate = new Date(today.getFullYear(), getMonth(originalDate), getDate(originalDate));
+          nextOccurrence = isBefore(candidate, today) ? addYears(candidate, 1) : candidate;
         }
       }
 
-      return {
+      normEvents.push({
         ...e,
         displayDate: nextOccurrence,
         daysLeft: differenceInDays(nextOccurrence, today),
-        isVirtual: false
-      };
-    });
+        isVirtual: false,
+      });
+    }
 
-    // 2. Process unpaid bills as virtual events
-    const virtualBillEvents = bills.filter(b => !b.isPaid).map(b => {
-      const originalDate = parseISO(b.dueDate);
-      return {
+    const virtualBills: ProcessedEvent[] = [];
+    for (const b of bills) {
+      if (b.isPaid) continue;
+      const due = safeParseISO(b.dueDate);
+      if (!due) continue;
+      const dueDay = startOfDay(due);
+
+      virtualBills.push({
         id: `bill-${b.id}`,
         familyId: b.familyId,
-        title: `${b.title} (Fatura)`,
+        title: `${b.title} Faturası`,
         startDate: b.dueDate,
-        endDate: undefined as string | undefined,
         category: 'Fatura',
-        recurrence: 'one-time' as const,
-        color: 'bg-rose-50 text-rose-600 border-rose-200',
-        displayDate: originalDate,
-        daysLeft: differenceInDays(originalDate, today),
+        recurrence: 'one-time',
+        color: 'bg-rose-500 text-white',
+        displayDate: dueDay,
+        daysLeft: differenceInDays(dueDay, today),
         isVirtual: true,
-        originalBill: b
-      };
-    });
+        originalBill: b,
+      });
+    }
 
-    const allEvents = [...normEvents, ...virtualBillEvents];
+    const allEvents = [...normEvents, ...virtualBills];
+    const query = searchQuery.trim().toLowerCase();
 
-    // Filter and Sort for list views
-    const filtered = allEvents
-      .filter(e => {
-        const matchesSearch = e.title.toLowerCase().includes(searchQuery.toLowerCase());
-        const matchesType = filterType === 'all' 
-          ? true 
-          : filterType === 'recurring' 
-            ? (e.recurrence === 'monthly' || e.recurrence === 'yearly')
-            : e.recurrence === 'one-time';
-        // Hide past one-time events
-        const isNotPast = e.recurrence === 'one-time' ? (isAfter(e.displayDate, today) || isSameDay(e.displayDate, today)) : true;
+    const filteredUpcoming = allEvents
+      .filter((e) => {
+        const matchesSearch =
+          !query ||
+          e.title.toLowerCase().includes(query) ||
+          (e.location || '').toLowerCase().includes(query) ||
+          (e.category || '').toLowerCase().includes(query);
 
-        return matchesSearch && matchesType && isNotPast;
+        const isUpcoming =
+          e.recurrence !== 'one-time' ||
+          isAfter(e.displayDate, today) ||
+          isSameDay(e.displayDate, today) ||
+          (e.endDate
+            ? (() => {
+                const ed = safeParseISO(e.endDate);
+                return ed ? isAfter(ed, today) || isSameDay(ed, today) : false;
+              })()
+            : false);
+
+        return matchesSearch && isUpcoming && matchesCategoryFilter(e);
       })
+      .sort((a, b) => {
+        const dateCmp = compareAsc(a.displayDate, b.displayDate);
+        if (dateCmp !== 0) return dateCmp;
+        return (a.startTime || '23:59').localeCompare(b.startTime || '23:59');
+      });
+
+    // Global next spotlight event (unfiltered by category chip so hero stays helpful)
+    const spotlightPool = allEvents
+      .filter((e) => e.daysLeft >= 0)
       .sort((a, b) => compareAsc(a.displayDate, b.displayDate));
 
-    const stats = {
-      total: filtered.length,
-      thisMonth: filtered.filter(e => isSameMonth(e.displayDate, new Date())).length
-    };
+    const todayCount = allEvents.filter((e) => e.daysLeft === 0).length;
+    const monthCount = allEvents.filter(
+      (e) => e.daysLeft >= 0 && isSameMonth(e.displayDate, new Date())
+    ).length;
 
-    return { 
-      processedEvents: allEvents, 
-      upcomingEvents: filtered, 
-      monthlyStats: stats 
+    return {
+      processedEvents: allEvents,
+      upcomingEvents: filteredUpcoming,
+      nextSpotlight: spotlightPool[0] || null,
+      stats: {
+        today: todayCount,
+        thisMonth: monthCount,
+        upcoming: spotlightPool.length,
+      },
     };
-  }, [calendarEvents, bills, searchQuery, filterType]);
+  }, [calendarEvents, bills, searchQuery, activeFilter, isDark]);
 
-  // Generate calendar grid dates
+  // Dynamic month grid covering exact weeks of currentDate's month
   const displayedDaysMonth = useMemo(() => {
-    const monthStart = startOfMonth(currentDate);
-    const startDate = startOfWeek(monthStart, { weekStartsOn: 1 });
-    const days = [];
-    let day = startDate;
-    while (days.length < 42) {
-      days.push(day);
-      day = addDays(day, 1);
+    const start = startOfWeek(startOfMonth(currentDate), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(currentDate), { weekStartsOn: 1 });
+    const days: Date[] = [];
+    let cursor = start;
+    while (!isAfter(cursor, end)) {
+      days.push(cursor);
+      cursor = addDays(cursor, 1);
     }
     return days;
   }, [currentDate]);
 
   const displayedDaysWeek = useMemo(() => {
-    const startDate = startOfWeek(currentDate, { weekStartsOn: 1 });
-    const days = [];
-    let day = startDate;
-    for (let i = 0; i < 7; i++) {
-      days.push(day);
-      day = addDays(day, 1);
-    }
-    return days;
+    const start = startOfWeek(currentDate, { weekStartsOn: 1 });
+    return Array.from({ length: 7 }, (_, i) => addDays(start, i));
   }, [currentDate]);
 
-  // Fetch events for a specific day
-  const getEventsForDay = (day: Date) => {
-    return processedEvents.filter(event => {
-      const eventStartDate = parseISO(event.startDate);
-      if (isBefore(day, startOfDay(eventStartDate))) return false;
+  const getEventsForDay = (day: Date, applyFilter = false): ProcessedEvent[] => {
+    const targetDay = startOfDay(day);
+    const query = searchQuery.trim().toLowerCase();
 
-      switch (event.recurrence) {
-        case 'one-time':
-          if (event.endDate) {
-            const eventEndDate = parseISO(event.endDate);
-            return isWithinInterval(day, { start: startOfDay(eventStartDate), end: startOfDay(eventEndDate) });
-          }
-          return isSameDay(eventStartDate, day);
-        case 'monthly':
-          return getDate(eventStartDate) === getDate(day);
-        case 'yearly':
-          return getDate(eventStartDate) === getDate(day) && getMonth(eventStartDate) === getMonth(day);
-        default:
+    return processedEvents
+      .filter((event) => {
+        if (applyFilter && !matchesCategoryFilter(event)) return false;
+        if (
+          applyFilter &&
+          query &&
+          !event.title.toLowerCase().includes(query) &&
+          !(event.location || '').toLowerCase().includes(query)
+        ) {
           return false;
-      }
-    });
+        }
+
+        const eventStart = safeParseISO(event.startDate);
+        if (!eventStart) return false;
+        const startDay = startOfDay(eventStart);
+        if (isBefore(targetDay, startDay)) return false;
+
+        switch (event.recurrence) {
+          case 'one-time': {
+            if (event.endDate) {
+              const eventEnd = safeParseISO(event.endDate);
+              if (eventEnd && !isBefore(startOfDay(eventEnd), startDay)) {
+                return isWithinInterval(targetDay, {
+                  start: startDay,
+                  end: startOfDay(eventEnd),
+                });
+              }
+            }
+            return isSameDay(startDay, targetDay);
+          }
+          case 'monthly':
+            return getDate(startDay) === getDate(targetDay);
+          case 'yearly':
+            return (
+              getDate(startDay) === getDate(targetDay) &&
+              getMonth(startDay) === getMonth(targetDay)
+            );
+          default:
+            return false;
+        }
+      })
+      .sort((a, b) => (a.startTime || '23:59').localeCompare(b.startTime || '23:59'));
   };
 
-  // Date Navigation handlers
-  const handlePrev = () => {
-    if (viewMode === 'month') setCurrentDate(d => addMonths(d, -1));
-    else if (viewMode === 'week') setCurrentDate(d => addWeeks(d, -1));
-    else setCurrentDate(d => addDays(d, -1));
+  const selectedDayEvents = useMemo(
+    () => getEventsForDay(selectedDate, true),
+    [selectedDate, processedEvents, activeFilter, searchQuery]
+  );
+
+  // Navigation handlers
+  const handlePrevPeriod = () => {
+    if (viewMode === 'month') setCurrentDate((d) => addMonths(d, -1));
+    else if (viewMode === 'week') setCurrentDate((d) => addWeeks(d, -1));
   };
 
-  const handleNext = () => {
-    if (viewMode === 'month') setCurrentDate(d => addMonths(d, 1));
-    else if (viewMode === 'week') setCurrentDate(d => addWeeks(d, 1));
-    else setCurrentDate(d => addDays(d, 1));
+  const handleNextPeriod = () => {
+    if (viewMode === 'month') setCurrentDate((d) => addMonths(d, 1));
+    else if (viewMode === 'week') setCurrentDate((d) => addWeeks(d, 1));
   };
 
-  const handleToday = () => {
-    const t = new Date();
-    setCurrentDate(t);
-    setSelectedDate(t);
+  const handleJumpToday = () => {
+    const now = new Date();
+    setCurrentDate(now);
+    setSelectedDate(now);
   };
 
-  // Color Mapping Helper
-  const getEventColors = (colorString?: string, category?: string, isVirtual?: boolean) => {
-    if (isVirtual) {
-      return { 
-        bg: '#ffe4e6', 
-        text: '#e11d48', 
-        border: '#fecdd3' 
-      };
-    }
-    const color = colorString || '';
-    if (color.includes('blue-500')) return { bg: '#eff6ff', text: '#3b82f6', border: '#bfdbfe' };
-    if (color.includes('rose-500')) return { bg: '#fff1f2', text: '#f43f5e', border: '#fecdd3' };
-    if (color.includes('emerald-500')) return { bg: '#ecfdf5', text: '#10b981', border: '#a7f3d0' };
-    if (color.includes('amber-500')) return { bg: '#fffbeb', text: '#f59e0b', border: '#fde68a' };
-    if (color.includes('slate-500')) return { bg: '#f8fafc', text: '#64748b', border: '#e2e8f0' };
-
-    // Fallback category detection
-    const cat = (category || 'Genel').toLowerCase();
-    if (cat.includes('iş') || cat.includes('okul')) return { bg: '#eff6ff', text: '#3b82f6', border: '#bfdbfe' };
-    if (cat.includes('doğum')) return { bg: '#fff1f2', text: '#f43f5e', border: '#fecdd3' };
-    if (cat.includes('tatil')) return { bg: '#ecfdf5', text: '#10b981', border: '#a7f3d0' };
-    if (cat.includes('sağlık')) return { bg: '#fffbeb', text: '#f59e0b', border: '#fde68a' };
-
-    return { bg: '#f8fafc', text: '#64748b', border: '#e2e8f0' };
-  };
-
-  // Modal Open Handlers
-  const handleOpenAddModal = () => {
+  // Modal helpers
+  const openAddModal = (prefillDate?: Date) => {
+    const baseDate = prefillDate || selectedDate || new Date();
     setEditingEvent(null);
     setFormTitle('');
     setFormRecurrence('one-time');
-    setFormStartDate(format(selectedDate, 'yyyy-MM-dd'));
+    setFormStartDate(format(baseDate, 'yyyy-MM-dd'));
     setFormStartTime('');
     setFormEndDate('');
     setFormEndTime('');
-    setFormCategory('Genel');
-    setFormColor('bg-slate-500 text-white');
-    setFormReminder(0);
+    setFormCategory('Aile');
+    setFormColor('bg-purple-500 text-white');
+    setFormReminder(60);
     setFormLocation('');
+    setActivePicker(null);
     setIsModalOpen(true);
   };
 
-  const handleOpenEditModal = (event: CalendarEvent) => {
+  const openEditModal = (event: CalendarEvent) => {
     setEditingEvent(event);
     setFormTitle(event.title);
     setFormRecurrence(event.recurrence);
@@ -335,162 +665,365 @@ export default function CalendarScreen() {
     setFormStartTime(event.startTime || '');
     setFormEndDate(event.endDate || '');
     setFormEndTime(event.endTime || '');
-    setFormCategory(event.category || 'Genel');
-    setFormColor(event.color || 'bg-slate-500 text-white');
-    setFormReminder(event.reminderMinutes || 0);
+    const cat = event.category === 'İş/Okul' ? 'İş' : event.category || 'Aile';
+    setFormCategory(cat);
+    setFormColor(event.color || 'bg-purple-500 text-white');
+    setFormReminder(event.reminderMinutes ?? 0);
     setFormLocation(event.location || '');
+    setActivePicker(null);
     setIsModalOpen(true);
   };
 
-  // Firebase Submit handlers
+  const openDuplicateModal = (event: CalendarEvent) => {
+    setEditingEvent(null);
+    setFormTitle(event.title);
+    setFormRecurrence(event.recurrence);
+    setFormStartDate(format(selectedDate, 'yyyy-MM-dd'));
+    setFormStartTime(event.startTime || '');
+    setFormEndDate('');
+    setFormEndTime(event.endTime || '');
+    const cat = event.category === 'İş/Okul' ? 'İş' : event.category || 'Aile';
+    setFormCategory(cat);
+    setFormColor(event.color || 'bg-purple-500 text-white');
+    setFormReminder(event.reminderMinutes ?? 0);
+    setFormLocation(event.location || '');
+    setActivePicker(null);
+    setIsModalOpen(true);
+  };
+
+  const applyTemplate = (tpl: (typeof QUICK_TEMPLATES)[number]) => {
+    const catDef = CATEGORIES.find((c) => c.name === tpl.category) || CATEGORIES[0];
+    setFormTitle(tpl.title);
+    setFormCategory(catDef.name);
+    setFormColor(`${catDef.colorClass} text-white`);
+    setFormRecurrence(tpl.recurrence);
+    setFormReminder(tpl.reminderMinutes);
+    if (tpl.startTime) setFormStartTime(tpl.startTime);
+  };
+
   const handleSaveEvent = async () => {
-    if (!formTitle.trim()) {
-      Alert.alert('Hata', 'Lütfen etkinlik başlığı girin.');
+    const cleanTitle = formTitle.trim();
+    if (!cleanTitle) {
+      Alert.alert('Eksik Bilgi', 'Lütfen etkinlik başlığı girin.');
       return;
     }
 
-    // YYYY-MM-DD Date string validation
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(formStartDate)) {
-      Alert.alert('Hata', 'Lütfen geçerli bir başlangıç tarihi girin (YYYY-AA-GG).');
+      Alert.alert('Geçersiz Tarih', 'Lütfen geçerli bir başlangıç tarihi seçin.');
       return;
     }
 
-    if (formEndDate && !dateRegex.test(formEndDate)) {
-      Alert.alert('Hata', 'Lütfen geçerli bir bitiş tarihi girin (YYYY-AA-GG).');
-      return;
+    if (formEndDate && formRecurrence === 'one-time') {
+      const sd = safeParseISO(formStartDate);
+      const ed = safeParseISO(formEndDate);
+      if (sd && ed && isBefore(ed, sd)) {
+        Alert.alert('Tarih Hatası', 'Bitiş tarihi başlangıç tarihinden önce olamaz.');
+        return;
+      }
     }
 
-    const eventData: Omit<CalendarEvent, 'id' | 'familyId'> = {
-      title: formTitle,
-      recurrence: formRecurrence,
-      startDate: formStartDate,
-      startTime: formStartTime ? formStartTime : undefined,
-      endDate: formEndDate ? formEndDate : undefined,
-      endTime: formEndTime ? formEndTime : undefined,
-      category: formCategory,
-      color: formColor,
-      reminderMinutes: formReminder,
-      location: formLocation || undefined
-    };
-
+    setSaving(true);
     try {
       if (editingEvent) {
-        await updateCalendarEvent(editingEvent.id, eventData);
-        Alert.alert('Başarılı ✨', 'Etkinlik başarıyla güncellendi.');
+        await updateCalendarEvent(editingEvent.id, {
+          title: cleanTitle,
+          recurrence: formRecurrence,
+          startDate: formStartDate,
+          startTime: formStartTime || '',
+          endDate: formRecurrence === 'one-time' ? formEndDate || '' : '',
+          endTime: formRecurrence === 'one-time' ? formEndTime || '' : '',
+          category: formCategory,
+          color: formColor,
+          reminderMinutes: formReminder,
+          location: formLocation.trim() || '',
+        });
       } else {
-        await addCalendarEvent(eventData);
-        Alert.alert('Başarılı ✨', 'Etkinlik başarıyla oluşturuldu.');
+        await addCalendarEvent({
+          title: cleanTitle,
+          recurrence: formRecurrence,
+          startDate: formStartDate,
+          startTime: formStartTime || undefined,
+          endDate: formRecurrence === 'one-time' && formEndDate ? formEndDate : undefined,
+          endTime: formRecurrence === 'one-time' && formEndTime ? formEndTime : undefined,
+          category: formCategory,
+          color: formColor,
+          reminderMinutes: formReminder,
+          location: formLocation.trim() || undefined,
+        });
       }
       setIsModalOpen(false);
     } catch (e) {
-      console.log('Error saving event:', e);
-      Alert.alert('Hata', 'İşlem tamamlanırken bir hata oluştu.');
+      console.warn('Error saving event:', e);
+      Alert.alert('Hata', 'Etkinlik kaydedilirken bir sorun oluştu.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDeleteEvent = (eventId: string) => {
+  const confirmDeleteEvent = (event: CalendarEvent) => {
     Alert.alert(
       'Etkinliği Sil',
-      'Bu etkinliği takvimden silmek istediğinize emin misiniz?',
+      `"${event.title}" takvimden silinsin mi?`,
       [
-        { text: 'İptal', style: 'cancel' },
-        { 
-          text: 'Sil', 
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Sil',
           style: 'destructive',
           onPress: async () => {
             try {
-              await deleteCalendarEvent(eventId);
-              Alert.alert('Silindi', 'Etkinlik silindi.');
+              await deleteCalendarEvent(event.id);
+              setIsModalOpen(false);
+              setActionTarget(null);
             } catch (e) {
-              console.log('Error deleting event:', e);
-              Alert.alert('Hata', 'Etkinlik silinirken bir hata oluştu.');
+              console.warn('Delete error:', e);
+              Alert.alert('Hata', 'Etkinlik silinemedi.');
             }
-          }
-        }
+          },
+        },
       ]
     );
   };
 
-  // Helper: Days Left badge styles
-  const renderDaysLeftText = (days: number) => {
-    if (days < 0) return 'Süresi Geçti';
-    if (days === 0) return 'Bugün!';
-    if (days === 1) return 'Yarın';
-    return `${days} gün kaldı`;
+  const getCountdownMeta = (days: number) => {
+    if (days < 0) return { label: 'Geçti', bg: palette.dangerBg, text: palette.danger };
+    if (days === 0) return { label: 'Bugün!', bg: palette.emerald, text: '#FFFFFF' };
+    if (days === 1) return { label: 'Yarın', bg: palette.amber, text: '#FFFFFF' };
+    return {
+      label: `${days} gün kaldı`,
+      bg: palette.surfaceSubtle,
+      text: palette.muted,
+    };
   };
 
-  const getDaysLeftColor = (days: number) => {
-    if (days < 0) return { bg: '#ffe4e6', text: '#e11d48' }; // Rose
-    if (days === 0) return { bg: '#10b981', text: '#ffffff' }; // Emerald green (pulse equivalent)
-    if (days === 1) return { bg: '#f59e0b', text: '#ffffff' }; // Amber yellow
-    return { bg: '#f1f5f9', text: '#64748b' }; // Muted Slate
+  const formatReminderShort = (minutes?: number) => {
+    if (!minutes || minutes <= 0) return null;
+    const found = REMINDER_OPTIONS.find((r) => r.value === minutes);
+    if (found) return found.short;
+    if (minutes >= 1440) return `${Math.round(minutes / 1440)} gün`;
+    if (minutes >= 60) return `${Math.round(minutes / 60)} sa`;
+    return `${minutes} dk`;
   };
 
-  // Render Views
-  const renderMonthView = () => {
-    const weekHeaderDays = Array.from({ length: 7 }).map((_, i) => addDays(startOfWeek(new Date(), { weekStartsOn: 1 }), i));
+  const renderEventCard = (event: ProcessedEvent) => {
+    const vis = resolveCategoryVisual(event);
+    const countdown = getCountdownMeta(event.daysLeft);
+    const reminderShort = formatReminderShort(event.reminderMinutes);
 
     return (
-      <View className="px-2">
-        {/* Month grid headers */}
-        <View className="flex-row mb-2">
-          {weekHeaderDays.map((day, idx) => (
-            <View key={idx} className="flex-1 items-center py-2">
-              <Text className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
-                {format(day, 'EEE', { locale: tr })}
+      <TouchableOpacity
+        key={event.id}
+        activeOpacity={0.85}
+        onPress={() => {
+          if (event.isVirtual) {
+            router.push('/bills');
+          } else {
+            openEditModal(event);
+          }
+        }}
+        onLongPress={() => {
+          if (!event.isVirtual) setActionTarget(event);
+        }}
+        style={[
+          styles.eventCard,
+          {
+            backgroundColor: palette.surface,
+            borderColor: palette.border,
+          },
+        ]}
+      >
+        <View style={[styles.eventAccentBar, { backgroundColor: vis.hex }]} />
+
+        <View style={[styles.eventIconBox, { backgroundColor: vis.softBg }]}>
+          {renderCategoryIcon(vis.icon, vis.hex, 19)}
+        </View>
+
+        <View style={{ flex: 1, gap: 6 }}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.eventTitle, { color: palette.text }]} numberOfLines={1}>
+              {event.title}
+            </Text>
+            <View style={[styles.countdownPill, { backgroundColor: countdown.bg }]}>
+              <Text style={[styles.countdownText, { color: countdown.text }]}>
+                {countdown.label}
               </Text>
+            </View>
+          </View>
+
+          <View style={styles.metaRow}>
+            <View style={[styles.metaChip, { backgroundColor: palette.surfaceSubtle }]}>
+              <CalendarIcon size={11} color={palette.muted} />
+              <Text style={[styles.metaChipText, { color: palette.muted }]}>
+                {format(event.displayDate, 'd MMM EEE', { locale: tr })}
+                {event.endDate && event.endDate !== event.startDate
+                  ? ` → ${format(safeParseISO(event.endDate) || event.displayDate, 'd MMM', {
+                      locale: tr,
+                    })}`
+                  : ''}
+              </Text>
+            </View>
+
+            {event.startTime ? (
+              <View style={[styles.metaChip, { backgroundColor: palette.surfaceSubtle }]}>
+                <Clock size={11} color={palette.muted} />
+                <Text style={[styles.metaChipText, { color: palette.muted }]}>
+                  {event.startTime}
+                  {event.endTime ? ` - ${event.endTime}` : ''}
+                </Text>
+              </View>
+            ) : null}
+
+            {event.recurrence !== 'one-time' ? (
+              <View style={[styles.metaChip, { backgroundColor: palette.accentLight }]}>
+                <Repeat size={11} color={palette.accentText} />
+                <Text style={[styles.metaChipText, { color: palette.accentText }]}>
+                  {event.recurrence === 'monthly' ? 'Her Ay' : 'Her Yıl'}
+                </Text>
+              </View>
+            ) : null}
+
+            {reminderShort ? (
+              <View style={[styles.metaChip, { backgroundColor: palette.amberBg }]}>
+                <Bell size={11} color={palette.amber} />
+                <Text style={[styles.metaChipText, { color: palette.amber }]}>{reminderShort}</Text>
+              </View>
+            ) : null}
+
+            {event.location ? (
+              <View style={[styles.metaChip, { backgroundColor: palette.surfaceSubtle }]}>
+                <MapPin size={11} color={palette.muted} />
+                <Text style={[styles.metaChipText, { color: palette.muted }]} numberOfLines={1}>
+                  {event.location}
+                </Text>
+              </View>
+            ) : null}
+
+            {event.isVirtual && event.originalBill ? (
+              <View style={[styles.metaChip, { backgroundColor: palette.dangerBg }]}>
+                <Text style={[styles.metaChipText, { color: palette.danger }]}>
+                  ₺{event.originalBill.amount} • Faturaya Git
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  const renderCalendarSurface = () => {
+    const weekHeaders = Array.from({ length: 7 }, (_, i) =>
+      format(addDays(startOfWeek(new Date(), { weekStartsOn: 1 }), i), 'EEEEEE', { locale: tr })
+    );
+
+    const daysToRender = viewMode === 'month' ? displayedDaysMonth : displayedDaysWeek;
+    const weeksCount = Math.ceil(daysToRender.length / 7);
+
+    return (
+      <View
+        style={[
+          styles.calendarCard,
+          { backgroundColor: palette.surface, borderColor: palette.border },
+        ]}
+      >
+        {/* Month / Week Navigator */}
+        <View style={styles.calendarNav}>
+          <TouchableOpacity
+            onPress={handlePrevPeriod}
+            style={[styles.navArrowBtn, { backgroundColor: palette.surfaceSubtle }]}
+          >
+            <ChevronLeft size={18} color={palette.text} />
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={handleJumpToday} activeOpacity={0.7} style={styles.navTitleWrap}>
+            <Text style={[styles.navTitle, { color: palette.text }]}>
+              {format(currentDate, 'MMMM yyyy', { locale: tr })}
+            </Text>
+            {!isSameMonth(currentDate, new Date()) || !isToday(selectedDate) ? (
+              <View style={[styles.todayPill, { backgroundColor: palette.accentLight }]}>
+                <Text style={[styles.todayPillText, { color: palette.accentText }]}>Bugüne Dön</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={handleNextPeriod}
+            style={[styles.navArrowBtn, { backgroundColor: palette.surfaceSubtle }]}
+          >
+            <ChevronRight size={18} color={palette.text} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Weekday Headers */}
+        <View style={styles.weekHeaderRow}>
+          {weekHeaders.map((label, idx) => (
+            <View key={idx} style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={[styles.weekHeaderText, { color: palette.subtle }]}>{label}</Text>
             </View>
           ))}
         </View>
 
-        {/* Days cells — 6 rows × 7 cols */}
-        {Array.from({ length: 6 }).map((_, rowIdx) => (
-          <View key={rowIdx} style={{ flexDirection: 'row' }}>
-            {displayedDaysMonth.slice(rowIdx * 7, rowIdx * 7 + 7).map((day, idx) => {
-              const dayEvents = getEventsForDay(day);
+        {/* Days Grid */}
+        {Array.from({ length: weeksCount }).map((_, rowIdx) => (
+          <View key={rowIdx} style={styles.weekRow}>
+            {daysToRender.slice(rowIdx * 7, rowIdx * 7 + 7).map((day) => {
               const isSelected = isSameDay(day, selectedDate);
-              const isCurrentMonth = isSameMonth(day, currentDate);
               const isDayToday = isToday(day);
+              const inCurrentMonth = viewMode === 'week' || isSameMonth(day, currentDate);
+              const dayEvents = getEventsForDay(day, false);
 
               return (
                 <TouchableOpacity
-                  key={idx}
+                  key={day.toISOString()}
                   onPress={() => {
                     setSelectedDate(day);
-                    setCurrentDate(day);
+                    if (!isSameMonth(day, currentDate)) {
+                      setCurrentDate(day);
+                    }
                   }}
+                  activeOpacity={0.75}
                   style={[
                     styles.dayCell,
-                    !isCurrentMonth && { opacity: 0.25 },
-                    isDayToday && !isSelected && { borderColor: THEME.primary, borderWidth: 2, backgroundColor: '#fef3c7' },
-                    isSelected && { backgroundColor: '#fef3c7', borderColor: THEME.primary, borderWidth: 1 }
+                    isSelected && { backgroundColor: palette.accent },
+                    !isSelected &&
+                      isDayToday && {
+                        borderWidth: 1.5,
+                        borderColor: palette.accent,
+                        backgroundColor: palette.accentLight,
+                      },
                   ]}
                 >
                   <Text
                     style={[
-                      styles.dayText,
-                      isDayToday && { color: THEME.primary, fontWeight: 'bold' },
-                      isSelected && { color: THEME.primaryDark, fontWeight: 'bold' }
+                      styles.dayNumber,
+                      {
+                        color: isSelected
+                          ? '#FFFFFF'
+                          : !inCurrentMonth
+                          ? palette.subtle
+                          : isDayToday
+                          ? palette.accentText
+                          : palette.text,
+                        opacity: !inCurrentMonth && !isSelected ? 0.45 : 1,
+                      },
                     ]}
                   >
                     {format(day, 'd')}
                   </Text>
 
-                  {/* Event indicators (dots) */}
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 2, width: '100%', paddingHorizontal: 2, gap: 2 }}>
-                    {dayEvents.slice(0, 4).map((ev, eIdx) => {
-                      const colors = getEventColors(ev.color, ev.category, ev.isVirtual);
+                  <View style={styles.dotRow}>
+                    {dayEvents.slice(0, 3).map((ev, i) => {
+                      const vis = resolveCategoryVisual(ev);
                       return (
                         <View
-                          key={eIdx}
-                          style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: colors.text }}
+                          key={ev.id + i}
+                          style={[
+                            styles.eventDot,
+                            { backgroundColor: isSelected ? '#FFFFFF' : vis.hex },
+                          ]}
                         />
                       );
                     })}
-                    {dayEvents.length > 4 && (
-                      <Text style={{ fontSize: 7, color: '#94a3b8', fontWeight: 'bold', lineHeight: 5 }}>+</Text>
-                    )}
                   </View>
                 </TouchableOpacity>
               );
@@ -501,610 +1034,676 @@ export default function CalendarScreen() {
     );
   };
 
-  const renderWeekView = () => {
-    return (
-      <View className="px-2">
-        {/* Horizontal Week strip */}
-        <View className="flex-row justify-between mb-4">
-          {displayedDaysWeek.map((day, idx) => {
-            const isSelected = isSameDay(day, selectedDate);
-            const isDayToday = isToday(day);
-            const dayEvents = getEventsForDay(day);
-
-            return (
-              <TouchableOpacity
-                key={idx}
-                onPress={() => setSelectedDate(day)}
-                style={[
-                  styles.weekDayButton,
-                  isSelected && { backgroundColor: THEME.primary, borderColor: THEME.primary },
-                  isDayToday && !isSelected && { borderColor: THEME.primary, borderWidth: 1 }
-                ]}
-              >
-                <Text 
-                  className="text-[9px] uppercase font-bold text-center"
-                  style={{ color: isSelected ? 'white' : THEME.textMuted }}
-                >
-                  {format(day, 'EEE', { locale: tr })}
-                </Text>
-                <Text 
-                  className="text-sm font-black text-center mt-1"
-                  style={{ color: isSelected ? 'white' : (isDayToday ? THEME.primary : THEME.textMain) }}
-                >
-                  {format(day, 'd')}
-                </Text>
-
-                {/* Small indicator bar */}
-                {dayEvents.length > 0 && (
-                  <View 
-                    style={[
-                      styles.weekIndicatorBar, 
-                      { backgroundColor: isSelected ? 'white' : THEME.secondary }
-                    ]} 
-                  />
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {/* Short info */}
-        <Text className="text-slate-500 font-bold text-xxs mb-2 uppercase px-1">
-          {format(selectedDate, 'd MMMM yyyy, EEEE', { locale: tr })} Planları
-        </Text>
-        
-        {/* Event details list for focused day in week view */}
-        <View className="mt-1">
-          {getEventsForDay(selectedDate).length === 0 ? (
-            <View className="bg-white rounded-3xl p-5 items-center justify-center border border-slate-100">
-              <Text className="text-slate-400 text-xs font-bold">Bu gün için bir etkinlik bulunmuyor.</Text>
-            </View>
-          ) : (
-            getEventsForDay(selectedDate).map(ev => renderEventCard(ev))
-          )}
-        </View>
-      </View>
-    );
-  };
-
-  const renderDayView = () => {
-    const dayEvents = getEventsForDay(selectedDate);
-    
-    // Virtual calendar timeline 08:00 - 20:00
-    const hours = Array.from({ length: 13 }).map((_, i) => i + 8);
-
-    return (
-      <View className="px-2">
-        <Text className="text-slate-500 font-bold text-xxs mb-4 uppercase px-1">
-          Zaman Çizelgesi ({format(selectedDate, 'd MMMM, EEEE', { locale: tr })})
-        </Text>
-
-        {hours.map((hour, idx) => {
-          return (
-            <View key={idx} className="flex-row border-b border-slate-100 min-h-[60px] py-1">
-              <View className="w-12 items-center justify-start pt-1 border-r border-slate-100/50 pr-2">
-                <Text className="text-[10px] font-black text-slate-400">{hour}:00</Text>
-              </View>
-              <View className="flex-1 pl-3 justify-center">
-                {hour === 8 && dayEvents.map(ev => renderEventCard(ev))}
-                {hour !== 8 && (
-                  <Text className="text-slate-300 text-[10px] italic">Boş Zaman Dilimi</Text>
-                )}
-              </View>
-            </View>
-          );
-        })}
-      </View>
-    );
-  };
-
-  // Event Card Component
-  const renderEventCard = (event: any) => {
-    const colors = getEventColors(event.color, event.category, event.isVirtual);
-    const date = parseISO(event.startDate);
-
-    return (
-      <View 
-        key={event.id}
-        style={[
-          styles.eventCard, 
-          { borderColor: colors.border }
-        ]}
-      >
-        {/* Left colored anchor box */}
-        <View 
-          style={[
-            styles.eventCardAnchor, 
-            { backgroundColor: colors.text }
-          ]}
-        >
-          <Text className="text-white font-extrabold text-[9px] uppercase">
-            {format(event.displayDate || date, 'EEE', { locale: tr })}
-          </Text>
-          <Text className="text-white font-black text-md leading-none mt-0.5">
-            {format(event.displayDate || date, 'd')}
-          </Text>
-          <Text className="text-white/80 text-[8px] uppercase font-bold mt-0.5">
-            {format(event.displayDate || date, 'MMM', { locale: tr })}
-          </Text>
-        </View>
-
-        {/* Card info */}
-        <View className="flex-1 p-3 justify-between">
-          <View>
-            <View className="flex-row justify-between items-start">
-              <Text className="text-slate-800 font-extrabold text-sm flex-1 mr-1" numberOfLines={2}>
-                {event.title}
-              </Text>
-              
-              {/* Days left indicator */}
-              <View 
-                style={[
-                  styles.daysLeftBadge, 
-                  { backgroundColor: getDaysLeftColor(event.daysLeft).bg }
-                ]}
-              >
-                <Text 
-                  style={[
-                    styles.daysLeftBadgeText, 
-                    { color: getDaysLeftColor(event.daysLeft).text }
-                  ]}
-                >
-                  {renderDaysLeftText(event.daysLeft)}
-                </Text>
-              </View>
-            </View>
-
-            {/* Badges row */}
-            <View className="flex-row flex-wrap items-center mt-1 gap-1">
-              {event.category && (
-                <View className="bg-slate-100 px-1.5 py-0.5 rounded-md">
-                  <Text className="text-slate-500 text-[8px] font-extrabold uppercase">{event.category}</Text>
-                </View>
-              )}
-              {event.recurrence !== 'one-time' && (
-                <View className="bg-fuchsia-100 px-1.5 py-0.5 rounded-md flex-row items-center">
-                  <Clock size={8} color="#d946ef" className="mr-0.5" />
-                  <Text className="text-fuchsia-600 text-[8px] font-extrabold uppercase">
-                    {event.recurrence === 'monthly' ? 'Her Ay' : 'Her Yıl'}
-                  </Text>
-                </View>
-              )}
-              {(event.reminderMinutes || 0) > 0 && (
-                <View className="bg-amber-100 px-1.5 py-0.5 rounded-md flex-row items-center">
-                  <Bell size={8} color="#d97706" className="mr-0.5" />
-                  <Text className="text-amber-700 text-[8px] font-extrabold uppercase">Hatırlatıcı</Text>
-                </View>
-              )}
-            </View>
-          </View>
-
-          {/* Details & Actions Footer */}
-          <View className="mt-2 flex-row items-center justify-between">
-            <View className="flex-row items-center flex-1 mr-2">
-              <Clock size={10} color="#94a3b8" />
-              <Text className="text-slate-400 text-[9px] font-semibold ml-1">
-                {event.recurrence === 'one-time' ? 'Tek Sefer' : 'Tekrarlanan'}
-              </Text>
-              {event.location && (
-                <View className="flex-row items-center ml-3 flex-1">
-                  <MapPin size={10} color="#94a3b8" />
-                  <Text className="text-slate-400 text-[9px] font-semibold ml-0.5 truncate" numberOfLines={1}>
-                    {event.location}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {/* Edit / Delete Buttons (only for actual events) */}
-            {!event.isVirtual && (
-              <View className="flex-row gap-1">
-                <TouchableOpacity 
-                  onPress={() => handleOpenEditModal(event)}
-                  className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 active:scale-90"
-                >
-                  <Edit size={12} color={THEME.textMuted} />
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  onPress={() => handleDeleteEvent(event.id)}
-                  className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 active:scale-90"
-                >
-                  <Trash2 size={12} color={THEME.rose} />
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-        </View>
-      </View>
-    );
-  };
-
-  if (loading) {
-    return (
-      <View className="flex-1 justify-center items-center" style={{ backgroundColor: THEME.bg }}>
-        <ActivityIndicator size="large" color={THEME.primary} />
-      </View>
-    );
-  }
+  const filterChips: Array<{ id: CategoryFilter; label: string }> = [
+    { id: 'all', label: 'Tümü' },
+    { id: 'Aile', label: 'Aile' },
+    { id: 'Doğum Günü', label: 'Doğum Günü' },
+    { id: 'Tatil', label: 'Tatil' },
+    { id: 'Sağlık', label: 'Sağlık' },
+    { id: 'İş', label: 'İş' },
+    { id: 'recurring', label: 'Tekrarlı' },
+    { id: 'bills', label: 'Faturalar' },
+  ];
 
   return (
-    <LinearGradient
-      colors={['#e0e7ff', '#f5f3ff', '#fae8ff']}
-      style={{ flex: 1 }}
-    >
-      <SafeAreaView className="flex-1">
-        <Stack.Screen options={{ headerShown: false }} />
-        
-        {/* HEADER SECTION */}
-        <View className="px-5 pt-3 pb-3 flex-row justify-between items-center bg-white/70 border-b border-slate-200/40">
-          <TouchableOpacity 
-            onPress={() => router.push('/')} 
-            className="w-10 h-10 items-center justify-center bg-white rounded-full shadow-sm"
-          >
-            <ChevronLeft size={22} color={THEME.primary} />
-          </TouchableOpacity>
-          <View className="items-center">
-            <Text className="text-lg font-black text-slate-800">Takvim</Text>
-            <Text className="text-[9px] text-slate-450 font-bold uppercase tracking-widest">
-              {format(new Date(), 'dd MMMM yyyy, EEEE', { locale: tr })}
-            </Text>
-          </View>
-          <View className="w-10 h-10" />
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
+      <Stack.Screen options={{ headerShown: false }} />
+
+      {/* Top Header */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={[
+            styles.iconBtn,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <ArrowLeft size={20} color={palette.text} />
+        </TouchableOpacity>
+
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.headerTitle, { color: palette.text }]}>Etkinlikler</Text>
+          <Text style={[styles.headerSub, { color: palette.muted }]}>
+            Aile takvimi & hatırlatıcılar
+          </Text>
         </View>
 
-      <ScrollView 
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 100 }} 
-        showsVerticalScrollIndicator={false}
-      >
-        
-        {/* STATS PANEL */}
-        <View className="bg-white rounded-[24px] p-4 mb-4 shadow-sm border border-amber-100/50">
-          <Text className="text-slate-800 font-extrabold text-xs mb-3">Genel Durum (Gelecek Planları)</Text>
-          <View className="flex-row justify-between">
-            <View className="flex-1 bg-amber-50 p-3 rounded-2xl mr-2 items-center">
-              <Text className="text-slate-400 text-[9px] font-extrabold uppercase">Bu Ay Planları</Text>
-              <Text className="text-slate-800 font-black text-xl mt-1">{monthlyStats.thisMonth}</Text>
-            </View>
-            <View className="flex-1 bg-teal-50 p-3 rounded-2xl ml-2 items-center">
-              <Text className="text-slate-400 text-[9px] font-extrabold uppercase">Toplam Etkinlik</Text>
-              <Text className="text-slate-800 font-black text-xl mt-1">{monthlyStats.total}</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* SEARCH & FILTERS BAR */}
-        <View className="bg-white rounded-3xl p-3 mb-4 shadow-sm border border-slate-100 flex-row items-center">
-          <Search size={16} color={THEME.textMuted} className="ml-1" />
-          <TextInput
-            placeholder="Etkinlik veya fatura ara..."
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            className="flex-1 ml-2 text-xs font-semibold text-slate-700 py-1"
-            placeholderTextColor="#94a3b8"
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')} className="p-1">
-              <X size={14} color={THEME.textMuted} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* RECURRENCE FILTER TABS */}
-        <View className="flex-row mb-4 bg-white/70 p-1 rounded-full border border-slate-200/50">
-          <TouchableOpacity 
-            onPress={() => setFilterType('all')}
-            style={[styles.filterTabButton, filterType === 'all' && styles.filterTabButtonActive]}
-          >
-            <Text style={[styles.filterTabText, filterType === 'all' && styles.filterTabTextActive]}>Tümü</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            onPress={() => setFilterType('recurring')}
-            style={[styles.filterTabButton, filterType === 'recurring' && styles.filterTabButtonActive]}
-          >
-            <Text style={[styles.filterTabText, filterType === 'recurring' && styles.filterTabTextActive]}>Düzenli</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            onPress={() => setFilterType('one-time')}
-            style={[styles.filterTabButton, filterType === 'one-time' && styles.filterTabButtonActive]}
-          >
-            <Text style={[styles.filterTabText, filterType === 'one-time' && styles.filterTabTextActive]}>Tek Sefer</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* VIEW SELECTOR SWITCH */}
-        <View className="flex-row justify-between items-center mb-4 bg-slate-100 p-1 rounded-full border border-slate-200/40">
-          <TouchableOpacity 
-            onPress={() => setViewMode('month')}
-            style={[styles.viewTabButton, viewMode === 'month' && { backgroundColor: THEME.secondary }]}
-          >
-            <Text style={{ color: viewMode === 'month' ? 'white' : '#64748b', fontWeight: 'bold', fontSize: 11 }}>Ay</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            onPress={() => setViewMode('week')}
-            style={[styles.viewTabButton, viewMode === 'week' && { backgroundColor: THEME.secondary }]}
-          >
-            <Text style={{ color: viewMode === 'week' ? 'white' : '#64748b', fontWeight: 'bold', fontSize: 11 }}>Hafta</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            onPress={() => setViewMode('day')}
-            style={[styles.viewTabButton, viewMode === 'day' && { backgroundColor: THEME.secondary }]}
-          >
-            <Text style={{ color: viewMode === 'day' ? 'white' : '#64748b', fontWeight: 'bold', fontSize: 11 }}>Gün</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* DATE GRID AND CARD CONTAINER */}
-        <View className="bg-white rounded-[28px] p-4 shadow-sm border border-slate-100 mb-4">
-          
-          {/* Grid Navigation Header */}
-          <View className="flex-row justify-between items-center px-1 mb-4 pb-3 border-b border-slate-100">
-            <Text className="text-sm font-black capitalize text-slate-800">
-              {viewMode === 'month' && format(currentDate, 'MMMM yyyy', { locale: tr })}
-              {viewMode === 'week' && `Hafta: ${format(startOfWeek(currentDate, { weekStartsOn: 1 }), 'd MMM', { locale: tr })} - ${format(addDays(startOfWeek(currentDate, { weekStartsOn: 1 }), 6), 'd MMM', { locale: tr })}`}
-              {viewMode === 'day' && format(currentDate, 'd MMMM yyyy, EEEE', { locale: tr })}
-            </Text>
-            
-            <View className="flex-row items-center bg-slate-100 rounded-full p-0.5">
-              <TouchableOpacity onPress={handlePrev} className="p-1 rounded-full active:bg-white">
-                <ChevronLeft size={16} color={THEME.textMain} />
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleToday} className="px-2 py-0.5 rounded-full active:bg-white">
-                <Text className="text-[10px] font-bold text-slate-600">Bugün</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleNext} className="p-1 rounded-full active:bg-white">
-                <ChevronRight size={16} color={THEME.textMain} />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Render Calendar grid depending on View Mode */}
-          {viewMode === 'month' && renderMonthView()}
-          {viewMode === 'week' && renderWeekView()}
-          {viewMode === 'day' && renderDayView()}
-
-        </View>
-
-        {/* SELECTED DAY EVENTS DETAILS LIST (ONLY IN MONTH VIEW) */}
-        {viewMode === 'month' && (
-          <View>
-            <View className="flex-row justify-between items-center mb-3 px-1">
-              <Text className="text-slate-800 font-extrabold text-sm">
-                {format(selectedDate, 'd MMMM', { locale: tr })} Planları
-              </Text>
-              <Text className="text-slate-400 text-xxs font-bold">
-                {getEventsForDay(selectedDate).length} Plan
-              </Text>
-            </View>
-
-            {getEventsForDay(selectedDate).length === 0 ? (
-              <View className="bg-white rounded-[24px] p-8 items-center justify-center border border-slate-100/50 shadow-sm">
-                <CalendarIcon size={32} color="#cbd5e1" className="mb-2" />
-                <Text className="text-slate-400 text-xs font-bold text-center">
-                  Bu güne ait planlanmış etkinlik veya ödenmemiş fatura bulunmuyor.
-                </Text>
-              </View>
-            ) : (
-              getEventsForDay(selectedDate).map(ev => renderEventCard(ev))
-            )}
-          </View>
-        )}
-
-        {/* ALL UPCOMING LIST (BOTTOM VIEW) */}
-        <View className="mt-6">
-          <Text className="text-slate-800 font-extrabold text-sm mb-3 px-1">Tüm Yaklaşan Etkinlikler</Text>
-          {upcomingEvents.length === 0 ? (
-            <View className="bg-white rounded-[24px] p-6 items-center justify-center border border-slate-100">
-              <Text className="text-slate-400 text-xs font-bold">Görüntülenecek etkinlik bulunamadı.</Text>
-            </View>
+        <TouchableOpacity
+          onPress={() => {
+            setSearchOpen((v) => !v);
+            if (searchOpen) setSearchQuery('');
+          }}
+          style={[
+            styles.iconBtn,
+            {
+              backgroundColor: searchOpen ? palette.accentLight : palette.surface,
+              borderColor: searchOpen ? palette.accent : palette.border,
+            },
+          ]}
+        >
+          {searchOpen ? (
+            <X size={19} color={palette.accentText} />
           ) : (
-            upcomingEvents.slice(0, 10).map(ev => renderEventCard(ev))
+            <Search size={19} color={palette.text} />
           )}
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => openAddModal()}
+          activeOpacity={0.85}
+          style={[styles.addBtn, { backgroundColor: palette.accent }]}
+        >
+          <Plus size={18} color="#FFFFFF" />
+          <Text style={styles.addBtnText}>Ekle</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Expandable Search Bar */}
+      {searchOpen ? (
+        <View style={styles.searchWrap}>
+          <View
+            style={[
+              styles.searchBox,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <Search size={16} color={palette.muted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Etkinlik veya konum ara..."
+              placeholderTextColor={palette.subtle}
+              autoFocus
+              style={[styles.searchInput, { color: palette.text }]}
+            />
+            {searchQuery.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <X size={16} color={palette.muted} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
         </View>
+      ) : null}
 
-      </ScrollView>
+      {loading ? (
+        <View style={styles.loaderWrap}>
+          <ActivityIndicator size="large" color={palette.accent} />
+          <Text style={[styles.loaderText, { color: palette.muted }]}>Takvim yükleniyor...</Text>
+        </View>
+      ) : (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* Hero Spotlight Card */}
+          <LinearGradient
+            colors={['#4F46E5', '#7C3AED', '#DB2777']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.heroCard}
+          >
+            <View style={styles.heroTopRow}>
+              <View style={styles.heroBadge}>
+                <Sparkles size={13} color="#FDE68A" />
+                <Text style={styles.heroBadgeText}>SIRADAKİ ETKİNLİK</Text>
+              </View>
 
-      {/* FLOAT ADD BUTTON FOR MOBILE */}
-      <TouchableOpacity 
-        onPress={handleOpenAddModal}
-        style={styles.fab}
+              {nextSpotlight ? (
+                <View style={styles.heroCountdown}>
+                  <Text style={styles.heroCountdownText}>
+                    {nextSpotlight.daysLeft === 0
+                      ? 'Bugün!'
+                      : nextSpotlight.daysLeft === 1
+                      ? 'Yarın'
+                      : `${nextSpotlight.daysLeft} gün kaldı`}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {nextSpotlight ? (
+              <TouchableOpacity
+                activeOpacity={0.9}
+                onPress={() => {
+                  if (nextSpotlight.isVirtual) router.push('/bills');
+                  else openEditModal(nextSpotlight);
+                }}
+              >
+                <Text style={styles.heroTitle} numberOfLines={1}>
+                  {nextSpotlight.title}
+                </Text>
+                <Text style={styles.heroMeta} numberOfLines={1}>
+                  {format(nextSpotlight.displayDate, 'd MMMM EEEE', { locale: tr })}
+                  {nextSpotlight.startTime ? ` • ${nextSpotlight.startTime}` : ''}
+                  {nextSpotlight.location ? ` • ${nextSpotlight.location}` : ''}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity activeOpacity={0.9} onPress={() => openAddModal()}>
+                <Text style={styles.heroTitle}>Takvim şu an boş ✨</Text>
+                <Text style={styles.heroMeta}>
+                  Aile planı veya doğum günü eklemek için dokunun
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            <View style={styles.heroStatsRow}>
+              <View style={styles.heroStatPill}>
+                <Text style={styles.heroStatValue}>{stats.today}</Text>
+                <Text style={styles.heroStatLabel}>Bugün</Text>
+              </View>
+              <View style={styles.heroStatPill}>
+                <Text style={styles.heroStatValue}>{stats.thisMonth}</Text>
+                <Text style={styles.heroStatLabel}>Bu Ay</Text>
+              </View>
+              <View style={styles.heroStatPill}>
+                <Text style={styles.heroStatValue}>{stats.upcoming}</Text>
+                <Text style={styles.heroStatLabel}>Yaklaşan</Text>
+              </View>
+            </View>
+          </LinearGradient>
+
+          {/* Segmented View Switcher: Ay / Hafta / Ajanda */}
+          <View
+            style={[
+              styles.segmentWrap,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            {[
+              { id: 'month' as ViewMode, label: 'Ay', icon: CalendarIcon },
+              { id: 'week' as ViewMode, label: 'Hafta', icon: CalendarDays },
+              { id: 'agenda' as ViewMode, label: 'Ajanda', icon: List },
+            ].map((tab) => {
+              const active = viewMode === tab.id;
+              const IconComp = tab.icon;
+              return (
+                <TouchableOpacity
+                  key={tab.id}
+                  onPress={() => setViewMode(tab.id)}
+                  style={[
+                    styles.segmentBtn,
+                    active && { backgroundColor: palette.accent },
+                  ]}
+                >
+                  <IconComp size={15} color={active ? '#FFFFFF' : palette.muted} />
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      { color: active ? '#FFFFFF' : palette.muted },
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* Filter Chips */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterStrip}
+          >
+            {filterChips.map((chip) => {
+              const active = activeFilter === chip.id;
+              return (
+                <TouchableOpacity
+                  key={chip.id}
+                  onPress={() => setActiveFilter(chip.id)}
+                  style={[
+                    styles.filterChip,
+                    {
+                      backgroundColor: active ? palette.accent : palette.surface,
+                      borderColor: active ? palette.accent : palette.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      { color: active ? '#FFFFFF' : palette.muted },
+                    ]}
+                  >
+                    {chip.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {/* Main View Body */}
+          {viewMode !== 'agenda' ? (
+            <>
+              {renderCalendarSurface()}
+
+              {/* Selected Day Agenda */}
+              <View style={styles.sectionHeader}>
+                <View>
+                  <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                    {isToday(selectedDate)
+                      ? 'Bugünün Planı'
+                      : format(selectedDate, 'd MMMM EEEE', { locale: tr })}
+                  </Text>
+                  <Text style={[styles.sectionSub, { color: palette.muted }]}>
+                    {selectedDayEvents.length === 0
+                      ? 'Bu gün için etkinlik yok'
+                      : `${selectedDayEvents.length} etkinlik planlandı`}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => openAddModal(selectedDate)}
+                  style={[styles.inlineAddBtn, { backgroundColor: palette.accentLight }]}
+                >
+                  <Plus size={14} color={palette.accentText} />
+                  <Text style={[styles.inlineAddText, { color: palette.accentText }]}>
+                    Bu Güne Ekle
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {selectedDayEvents.length === 0 ? (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => openAddModal(selectedDate)}
+                  style={[
+                    styles.emptyCard,
+                    { backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}
+                >
+                  <CalendarIcon size={26} color={palette.subtle} />
+                  <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                    Seçili gün serbest
+                  </Text>
+                  <Text style={[styles.emptySub, { color: palette.muted }]}>
+                    Yeni bir plan eklemek için dokunun
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.eventsList}>
+                  {selectedDayEvents.map(renderEventCard)}
+                </View>
+              )}
+            </>
+          ) : (
+            <>
+              <View style={styles.sectionHeader}>
+                <View>
+                  <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                    Yaklaşan Tüm Planlar
+                  </Text>
+                  <Text style={[styles.sectionSub, { color: palette.muted }]}>
+                    {upcomingEvents.length} etkinlik listeleniyor
+                  </Text>
+                </View>
+              </View>
+
+              {upcomingEvents.length === 0 ? (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => openAddModal()}
+                  style={[
+                    styles.emptyCard,
+                    { backgroundColor: palette.surface, borderColor: palette.border },
+                  ]}
+                >
+                  <Sparkles size={26} color={palette.subtle} />
+                  <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                    Etkinlik bulunamadı
+                  </Text>
+                  <Text style={[styles.emptySub, { color: palette.muted }]}>
+                    Filtreyi değiştirin veya yeni bir etkinlik oluşturun
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.eventsList}>{upcomingEvents.map(renderEventCard)}</View>
+              )}
+            </>
+          )}
+        </ScrollView>
+      )}
+
+      {/* Long-press Quick Action Sheet */}
+      <Modal
+        visible={!!actionTarget}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActionTarget(null)}
       >
-        <Plus size={28} color="white" />
-      </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setActionTarget(null)}
+          style={styles.sheetOverlay}
+        >
+          <View
+            style={[
+              styles.actionSheet,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <View style={styles.sheetHandle} />
+            <Text style={[styles.actionSheetTitle, { color: palette.text }]} numberOfLines={1}>
+              {actionTarget?.title}
+            </Text>
 
-      {/* CUSTOM ADD/EDIT EVENT MODAL (OVERLAY SHEET) */}
+            <TouchableOpacity
+              style={[styles.actionItem, { backgroundColor: palette.surfaceSubtle }]}
+              onPress={() => {
+                const target = actionTarget;
+                setActionTarget(null);
+                if (target) openEditModal(target);
+              }}
+            >
+              <Edit3 size={18} color={palette.accentText} />
+              <Text style={[styles.actionItemText, { color: palette.text }]}>Düzenle</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.actionItem, { backgroundColor: palette.surfaceSubtle }]}
+              onPress={() => {
+                const target = actionTarget;
+                setActionTarget(null);
+                if (target) openDuplicateModal(target);
+              }}
+            >
+              <Copy size={18} color={palette.emerald} />
+              <Text style={[styles.actionItemText, { color: palette.text }]}>
+                Benzerini Oluştur
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.actionItem, { backgroundColor: palette.dangerBg }]}
+              onPress={() => {
+                const target = actionTarget;
+                setActionTarget(null);
+                if (target) confirmDeleteEvent(target);
+              }}
+            >
+              <Trash2 size={18} color={palette.danger} />
+              <Text style={[styles.actionItemText, { color: palette.danger }]}>Etkinliği Sil</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Add / Edit Event Bottom Sheet Modal */}
       <Modal
         visible={isModalOpen}
+        transparent
         animationType="slide"
-        transparent={true}
         onRequestClose={() => setIsModalOpen(false)}
       >
-        <View style={styles.modalOverlay}>
-          <SafeAreaView style={styles.modalContainer}>
-            {/* Modal Header */}
-            <View className="flex-row justify-between items-center pb-4 mb-4 border-b border-slate-100 px-4">
-              <View className="flex-row items-center">
-                <Text className="text-lg font-black text-slate-800">
-                  {editingEvent ? 'Etkinliği Düzenle' : 'Yeni Etkinlik'}
-                </Text>
-              </View>
-              <TouchableOpacity 
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
+              <Text style={[styles.modalTitle, { color: palette.text }]}>
+                {editingEvent ? 'Etkinliği Düzenle' : 'Yeni Etkinlik'}
+              </Text>
+              <TouchableOpacity
                 onPress={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 items-center justify-center"
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
               >
-                <X size={18} color={THEME.textMuted} />
+                <X size={18} color={palette.muted} />
               </TouchableOpacity>
             </View>
 
-            {/* Modal Form Content */}
-            <ScrollView className="px-4" showsVerticalScrollIndicator={false}>
-              
-              {/* Event Title */}
-              <View className="mb-4">
-                <Text style={styles.formLabel}>Etkinlik Başlığı</Text>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.modalBody}
+            >
+              {/* Quick 1-tap Templates for New Event */}
+              {!editingEvent ? (
+                <View style={styles.fieldBlock}>
+                  <Text style={[styles.fieldLabel, { color: palette.muted }]}>Hızlı Şablonlar</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8 }}
+                  >
+                    {QUICK_TEMPLATES.map((tpl) => (
+                      <TouchableOpacity
+                        key={tpl.label}
+                        onPress={() => applyTemplate(tpl)}
+                        style={[
+                          styles.templateChip,
+                          {
+                            backgroundColor: palette.surfaceSubtle,
+                            borderColor: palette.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 14 }}>{tpl.emoji}</Text>
+                        <Text style={[styles.templateText, { color: palette.text }]}>
+                          {tpl.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+              ) : null}
+
+              {/* Title */}
+              <View style={styles.fieldBlock}>
+                <Text style={[styles.fieldLabel, { color: palette.muted }]}>Etkinlik Başlığı</Text>
                 <TextInput
-                  placeholder="Örn: Diş Hekimi Randevusu"
                   value={formTitle}
                   onChangeText={setFormTitle}
-                  style={styles.formInput}
-                  placeholderTextColor="#94a3b8"
+                  placeholder="Örn: Aile Yemeği, Doğum Günü..."
+                  placeholderTextColor={palette.subtle}
+                  style={[
+                    styles.inputBox,
+                    {
+                      backgroundColor: palette.surfaceSubtle,
+                      color: palette.text,
+                      borderColor: palette.border,
+                    },
+                  ]}
                 />
               </View>
 
-              {/* Recurrence Types */}
-              <View className="mb-4">
-                <Text style={styles.formLabel}>Tekrarlanma</Text>
-                <View className="flex-row bg-slate-100 p-1 rounded-xl">
-                  {(['one-time', 'monthly', 'yearly'] as const).map((rec) => (
-                    <TouchableOpacity
-                      key={rec}
-                      onPress={() => setFormRecurrence(rec)}
-                      style={[
-                        styles.recurrenceBtn,
-                        formRecurrence === rec && { backgroundColor: 'white' }
-                      ]}
-                    >
-                      <Text 
-                        className="text-xxs font-extrabold"
-                        style={{ color: formRecurrence === rec ? THEME.textMain : THEME.textMuted }}
+              {/* Recurrence */}
+              <View style={styles.fieldBlock}>
+                <Text style={[styles.fieldLabel, { color: palette.muted }]}>Tekrar Sıklığı</Text>
+                <View style={styles.recurrenceRow}>
+                  {[
+                    { id: 'one-time' as const, label: 'Tek Seferlik' },
+                    { id: 'monthly' as const, label: 'Her Ay' },
+                    { id: 'yearly' as const, label: 'Her Yıl' },
+                  ].map((opt) => {
+                    const active = formRecurrence === opt.id;
+                    return (
+                      <TouchableOpacity
+                        key={opt.id}
+                        onPress={() => setFormRecurrence(opt.id)}
+                        style={[
+                          styles.recurrenceBtn,
+                          {
+                            backgroundColor: active ? palette.accent : palette.surfaceSubtle,
+                            borderColor: active ? palette.accent : palette.border,
+                          },
+                        ]}
                       >
-                        {rec === 'one-time' ? 'Tek Seferlik' : rec === 'monthly' ? 'Her Ay' : 'Her Yıl'}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                        <Text
+                          style={[
+                            styles.recurrenceText,
+                            { color: active ? '#FFFFFF' : palette.muted },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               </View>
 
-              {/* Date & Time Ranges */}
-              <View className="mb-4">
-                <Text style={styles.formLabel}>Başlangıç</Text>
-                <View className="flex-row items-center gap-2">
-                  <TouchableOpacity 
-                    onPress={() => setShowStartDatePicker(true)}
-                    style={[styles.formInput, { flex: 2, justifyContent: 'center' }]}
+              {/* Start Date & Time */}
+              <View style={styles.fieldBlock}>
+                <Text style={[styles.fieldLabel, { color: palette.muted }]}>
+                  Başlangıç Tarihi ve Saati
+                </Text>
+                <View style={styles.pickerRow}>
+                  <TouchableOpacity
+                    onPress={() => setActivePicker('startDate')}
+                    style={[
+                      styles.pickerBtn,
+                      {
+                        flex: 1.4,
+                        backgroundColor: palette.surfaceSubtle,
+                        borderColor: palette.border,
+                      },
+                    ]}
                   >
-                    <Text className="text-slate-700 font-semibold">{formStartDate}</Text>
-                  </TouchableOpacity>
-                  
-                  <TouchableOpacity 
-                    onPress={() => setShowStartTimePicker(true)}
-                    style={[styles.formInput, { flex: 1, justifyContent: 'center', alignItems: 'center' }]}
-                  >
-                    <Text className={formStartTime ? "text-slate-700 font-semibold" : "text-slate-400 font-semibold"}>
-                      {formStartTime || 'Saat'}
+                    <CalendarIcon size={16} color={palette.accentText} />
+                    <Text style={[styles.pickerBtnText, { color: palette.text }]}>
+                      {(() => {
+                        const d = safeParseISO(formStartDate);
+                        return d ? format(d, 'd MMM yyyy', { locale: tr }) : formStartDate;
+                      })()}
                     </Text>
                   </TouchableOpacity>
-                  
-                  {formStartTime ? (
-                    <TouchableOpacity 
-                      onPress={() => setFormStartTime('')}
-                      className="bg-rose-100 px-3 py-3.5 rounded-xl active:bg-rose-200 justify-center"
+
+                  <TouchableOpacity
+                    onPress={() => setActivePicker('startTime')}
+                    style={[
+                      styles.pickerBtn,
+                      {
+                        flex: 1,
+                        backgroundColor: palette.surfaceSubtle,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Clock size={16} color={formStartTime ? palette.accentText : palette.muted} />
+                    <Text
+                      style={[
+                        styles.pickerBtnText,
+                        { color: formStartTime ? palette.text : palette.muted },
+                      ]}
                     >
-                      <Text className="text-xxs font-extrabold text-rose-700">Sil</Text>
+                      {formStartTime || 'Saat Ekle'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {formStartTime ? (
+                    <TouchableOpacity
+                      onPress={() => setFormStartTime('')}
+                      style={[styles.clearChip, { backgroundColor: palette.dangerBg }]}
+                    >
+                      <X size={14} color={palette.danger} />
                     </TouchableOpacity>
                   ) : null}
-
-                  {showStartDatePicker && (
-                    <DateTimePicker
-                      value={formStartDate ? new Date(formStartDate) : new Date()}
-                      mode="date"
-                      display="default"
-                      onChange={(event, selectedDate) => {
-                        setShowStartDatePicker(false);
-                        if (selectedDate) {
-                          setFormStartDate(format(selectedDate, 'yyyy-MM-dd'));
-                        }
-                      }}
-                    />
-                  )}
-
-                  {showStartTimePicker && (
-                    <DateTimePicker
-                      value={formStartTime ? (
-                        (() => { const d = new Date(); const [h,m] = formStartTime.split(':'); d.setHours(Number(h), Number(m)); return d; })()
-                      ) : new Date()}
-                      mode="time"
-                      display="default"
-                      onChange={(event, selectedDate) => {
-                        setShowStartTimePicker(false);
-                        if (selectedDate) {
-                          setFormStartTime(format(selectedDate, 'HH:mm'));
-                        }
-                      }}
-                    />
-                  )}
                 </View>
               </View>
 
-              {formRecurrence === 'one-time' && (
-                <View className="mb-4">
-                  <Text style={styles.formLabel}>Bitiş (Opsiyonel)</Text>
-                  <View className="flex-row items-center gap-2">
-                    <TouchableOpacity 
-                      onPress={() => setShowEndDatePicker(true)}
-                      style={[styles.formInput, { flex: 2, justifyContent: 'center' }]}
+              {/* Optional End Date & Time (one-time) */}
+              {formRecurrence === 'one-time' ? (
+                <View style={styles.fieldBlock}>
+                  <Text style={[styles.fieldLabel, { color: palette.muted }]}>
+                    Bitiş (İsteğe Bağlı)
+                  </Text>
+                  <View style={styles.pickerRow}>
+                    <TouchableOpacity
+                      onPress={() => setActivePicker('endDate')}
+                      style={[
+                        styles.pickerBtn,
+                        {
+                          flex: 1.4,
+                          backgroundColor: palette.surfaceSubtle,
+                          borderColor: palette.border,
+                        },
+                      ]}
                     >
-                      <Text className={formEndDate ? "text-slate-700 font-semibold" : "text-slate-400 font-semibold"}>
-                        {formEndDate ? formEndDate : 'Tarih seçin...'}
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity 
-                      onPress={() => setShowEndTimePicker(true)}
-                      style={[styles.formInput, { flex: 1, justifyContent: 'center', alignItems: 'center' }]}
-                    >
-                      <Text className={formEndTime ? "text-slate-700 font-semibold" : "text-slate-400 font-semibold"}>
-                        {formEndTime || 'Saat'}
-                      </Text>
-                    </TouchableOpacity>
-
-                    {(formEndDate || formEndTime) ? (
-                      <TouchableOpacity 
-                        onPress={() => { setFormEndDate(''); setFormEndTime(''); }}
-                        className="bg-rose-100 px-3 py-3.5 rounded-xl active:bg-rose-200 justify-center"
+                      <CalendarIcon size={16} color={formEndDate ? palette.accentText : palette.muted} />
+                      <Text
+                        style={[
+                          styles.pickerBtnText,
+                          { color: formEndDate ? palette.text : palette.muted },
+                        ]}
                       >
-                        <Text className="text-xxs font-extrabold text-rose-700">Sil</Text>
+                        {formEndDate
+                          ? format(safeParseISO(formEndDate) || new Date(), 'd MMM yyyy', {
+                              locale: tr,
+                            })
+                          : 'Bitiş Günü'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => setActivePicker('endTime')}
+                      style={[
+                        styles.pickerBtn,
+                        {
+                          flex: 1,
+                          backgroundColor: palette.surfaceSubtle,
+                          borderColor: palette.border,
+                        },
+                      ]}
+                    >
+                      <Clock size={16} color={formEndTime ? palette.accentText : palette.muted} />
+                      <Text
+                        style={[
+                          styles.pickerBtnText,
+                          { color: formEndTime ? palette.text : palette.muted },
+                        ]}
+                      >
+                        {formEndTime || 'Bitiş Saati'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    {formEndDate || formEndTime ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          setFormEndDate('');
+                          setFormEndTime('');
+                        }}
+                        style={[styles.clearChip, { backgroundColor: palette.dangerBg }]}
+                      >
+                        <X size={14} color={palette.danger} />
                       </TouchableOpacity>
                     ) : null}
                   </View>
-
-                  {showEndDatePicker && (
-                    <DateTimePicker
-                      value={formEndDate ? new Date(formEndDate) : (formStartDate ? new Date(formStartDate) : new Date())}
-                      mode="date"
-                      display="default"
-                      onChange={(event, selectedDate) => {
-                        setShowEndDatePicker(false);
-                        if (selectedDate) {
-                          setFormEndDate(format(selectedDate, 'yyyy-MM-dd'));
-                        }
-                      }}
-                    />
-                  )}
-
-                  {showEndTimePicker && (
-                    <DateTimePicker
-                      value={formEndTime ? (
-                        (() => { const d = new Date(); const [h,m] = formEndTime.split(':'); d.setHours(Number(h), Number(m)); return d; })()
-                      ) : new Date()}
-                      mode="time"
-                      display="default"
-                      onChange={(event, selectedDate) => {
-                        setShowEndTimePicker(false);
-                        if (selectedDate) {
-                          setFormEndTime(format(selectedDate, 'HH:mm'));
-                        }
-                      }}
-                    />
-                  )}
                 </View>
-              )}
+              ) : null}
 
-              {/* Categories */}
-              <View className="mb-4">
-                <Text style={styles.formLabel}>Kategori</Text>
-                <View className="flex-row flex-wrap gap-2">
+              {/* Location */}
+              <View style={styles.fieldBlock}>
+                <Text style={[styles.fieldLabel, { color: palette.muted }]}>
+                  Konum (İsteğe Bağlı)
+                </Text>
+                <View
+                  style={[
+                    styles.inputWithIcon,
+                    {
+                      backgroundColor: palette.surfaceSubtle,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                >
+                  <MapPin size={16} color={palette.muted} />
+                  <TextInput
+                    value={formLocation}
+                    onChangeText={setFormLocation}
+                    placeholder="Örn: Ev, Sahil Parkı, Hastane..."
+                    placeholderTextColor={palette.subtle}
+                    style={[styles.inputInner, { color: palette.text }]}
+                  />
+                </View>
+              </View>
+
+              {/* Category Picker */}
+              <View style={styles.fieldBlock}>
+                <Text style={[styles.fieldLabel, { color: palette.muted }]}>Kategori & Renk</Text>
+                <View style={styles.catGrid}>
                   {CATEGORIES.map((cat) => {
-                    const isSelected = formCategory === cat.name;
+                    const selected = formCategory === cat.name;
                     return (
                       <TouchableOpacity
                         key={cat.name}
@@ -1113,14 +1712,23 @@ export default function CalendarScreen() {
                           setFormColor(`${cat.colorClass} text-white`);
                         }}
                         style={[
-                          styles.categorySelectorBtn,
-                          { borderColor: cat.hex },
-                          isSelected && { backgroundColor: cat.hex }
+                          styles.catPill,
+                          {
+                            backgroundColor: selected
+                              ? cat.hex
+                              : isDark
+                              ? cat.softBgDark
+                              : cat.softBgLight,
+                            borderColor: selected ? cat.hex : 'transparent',
+                          },
                         ]}
                       >
-                        <Text 
-                          className="text-xxs font-extrabold"
-                          style={{ color: isSelected ? 'white' : cat.hex }}
+                        {renderCategoryIcon(cat.icon, selected ? '#FFFFFF' : cat.hex, 14)}
+                        <Text
+                          style={[
+                            styles.catPillText,
+                            { color: selected ? '#FFFFFF' : cat.hex },
+                          ]}
                         >
                           {cat.name}
                         </Text>
@@ -1130,30 +1738,32 @@ export default function CalendarScreen() {
                 </View>
               </View>
 
-              {/* Reminders */}
-              <View className="mb-4">
-                <Text style={styles.formLabel}>Hatırlatıcı Bildirim</Text>
-                <View className="flex-row flex-wrap gap-2">
-                  {([
-                    { label: 'Yok', value: 0 },
-                    { label: '15 Dk Önce', value: 15 },
-                    { label: '1 Saat Önce', value: 60 },
-                    { label: '1 Gün Önce', value: 1440 }
-                  ]).map((rem) => {
-                    const isSelected = formReminder === rem.value;
+              {/* Reminder Picker */}
+              <View style={styles.fieldBlock}>
+                <Text style={[styles.fieldLabel, { color: palette.muted }]}>
+                  Bildirim Hatırlatıcısı
+                </Text>
+                <View style={styles.catGrid}>
+                  {REMINDER_OPTIONS.map((rem) => {
+                    const selected = formReminder === rem.value;
                     return (
                       <TouchableOpacity
                         key={rem.value}
                         onPress={() => setFormReminder(rem.value)}
                         style={[
-                          styles.categorySelectorBtn,
-                          { borderColor: THEME.primary },
-                          isSelected && { backgroundColor: THEME.primary }
+                          styles.reminderChip,
+                          {
+                            backgroundColor: selected ? palette.accent : palette.surfaceSubtle,
+                            borderColor: selected ? palette.accent : palette.border,
+                          },
                         ]}
                       >
-                        <Text 
-                          className="text-xxs font-extrabold"
-                          style={{ color: isSelected ? 'white' : THEME.primary }}
+                        <Bell size={12} color={selected ? '#FFFFFF' : palette.muted} />
+                        <Text
+                          style={[
+                            styles.reminderText,
+                            { color: selected ? '#FFFFFF' : palette.text },
+                          ]}
                         >
                           {rem.label}
                         </Text>
@@ -1163,208 +1773,673 @@ export default function CalendarScreen() {
                 </View>
               </View>
 
-              {/* Location */}
-              <View className="mb-6">
-                <Text style={styles.formLabel}>Konum / Yer (Opsiyonel)</Text>
-                <TextInput
-                  placeholder="Örn: Merkez Kütüphane veya Zoom"
-                  value={formLocation}
-                  onChangeText={setFormLocation}
-                  style={styles.formInput}
-                  placeholderTextColor="#94a3b8"
+              {/* Native DateTimePicker */}
+              {activePicker === 'startDate' ? (
+                <DateTimePicker
+                  value={safeParseISO(formStartDate) || new Date()}
+                  mode="date"
+                  display="default"
+                  onChange={(_, date) => {
+                    setActivePicker(null);
+                    if (date) setFormStartDate(format(date, 'yyyy-MM-dd'));
+                  }}
                 />
+              ) : null}
+
+              {activePicker === 'startTime' ? (
+                <DateTimePicker
+                  value={safeParseTime(formStartTime)}
+                  mode="time"
+                  display="default"
+                  onChange={(_, date) => {
+                    setActivePicker(null);
+                    if (date) setFormStartTime(format(date, 'HH:mm'));
+                  }}
+                />
+              ) : null}
+
+              {activePicker === 'endDate' ? (
+                <DateTimePicker
+                  value={safeParseISO(formEndDate) || safeParseISO(formStartDate) || new Date()}
+                  mode="date"
+                  display="default"
+                  onChange={(_, date) => {
+                    setActivePicker(null);
+                    if (date) setFormEndDate(format(date, 'yyyy-MM-dd'));
+                  }}
+                />
+              ) : null}
+
+              {activePicker === 'endTime' ? (
+                <DateTimePicker
+                  value={safeParseTime(formEndTime || formStartTime)}
+                  mode="time"
+                  display="default"
+                  onChange={(_, date) => {
+                    setActivePicker(null);
+                    if (date) setFormEndTime(format(date, 'HH:mm'));
+                  }}
+                />
+              ) : null}
+
+              {/* Modal Footer Buttons */}
+              <View style={styles.modalActions}>
+                {editingEvent ? (
+                  <TouchableOpacity
+                    onPress={() => confirmDeleteEvent(editingEvent)}
+                    style={[styles.deleteModalBtn, { backgroundColor: palette.dangerBg }]}
+                  >
+                    <Trash2 size={18} color={palette.danger} />
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity
+                  onPress={handleSaveEvent}
+                  disabled={saving}
+                  activeOpacity={0.85}
+                  style={[
+                    styles.saveModalBtn,
+                    { backgroundColor: palette.accent, opacity: saving ? 0.65 : 1 },
+                  ]}
+                >
+                  {saving ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Check size={18} color="#FFFFFF" />
+                      <Text style={styles.saveModalText}>
+                        {editingEvent ? 'Değişiklikleri Kaydet' : 'Takvime Ekle'}
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
               </View>
-
             </ScrollView>
-
-            {/* Modal Form Footer */}
-            <View className="flex-row border-t border-slate-100 p-4 gap-3 bg-white">
-              <TouchableOpacity 
-                onPress={() => setIsModalOpen(false)}
-                className="flex-1 bg-slate-100 py-3.5 rounded-2xl items-center justify-center active:scale-95"
-              >
-                <Text className="text-xs font-extrabold text-slate-700">İptal</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                onPress={handleSaveEvent}
-                style={{ backgroundColor: THEME.secondary }}
-                className="flex-1 py-3.5 rounded-2xl items-center justify-center active:scale-95"
-              >
-                <Text className="text-xs font-extrabold text-white">Kaydet</Text>
-              </TouchableOpacity>
-            </View>
-
-          </SafeAreaView>
-        </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
-  
-      </SafeAreaView>
-    </LinearGradient>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  // Month view Grid cell
+  safe: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 12,
+    gap: 10,
+  },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  headerSub: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  addBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    height: 40,
+    borderRadius: 14,
+  },
+  addBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  searchWrap: {
+    paddingHorizontal: 18,
+    paddingBottom: 10,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 44,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  loaderWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  loaderText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingBottom: 42,
+    gap: 14,
+  },
+  heroCard: {
+    borderRadius: 24,
+    padding: 18,
+    gap: 12,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  heroBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  heroCountdown: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  heroCountdownText: {
+    color: '#5B21B6',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  heroTitle: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  heroMeta: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  heroStatsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  heroStatPill: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderRadius: 14,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  heroStatValue: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  heroStatLabel: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  segmentWrap: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  segmentText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  filterStrip: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  calendarCard: {
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 14,
+  },
+  calendarNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  navArrowBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  navTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    textTransform: 'capitalize',
+  },
+  todayPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  todayPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  weekHeaderRow: {
+    flexDirection: 'row',
+    marginBottom: 6,
+  },
+  weekHeaderText: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  weekRow: {
+    flexDirection: 'row',
+    marginBottom: 4,
+  },
   dayCell: {
     flex: 1,
-    aspectRatio: 1,
+    height: 44,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 2,
-    borderWidth: 1,
-    borderColor: 'transparent'
+    marginHorizontal: 1.5,
   },
-  dayText: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: '#334155'
+  dayNumber: {
+    fontSize: 13,
+    fontWeight: '700',
   },
-  // Week view Horizontal buttons
-  weekDayButton: {
-    flex: 1,
-    aspectRatio: 0.8,
-    borderRadius: 14,
-    backgroundColor: '#f8fafc',
-    borderWidth: 1,
-    borderColor: '#f1f5f9',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginHorizontal: 2,
-    paddingVertical: 4
-  },
-  weekIndicatorBar: {
-    width: 12,
-    height: 3,
-    borderRadius: 1.5,
-    marginTop: 4
-  },
-  // Card
-  eventCard: {
-    backgroundColor: THEME.cardBg,
-    borderRadius: 20,
-    marginBottom: 12,
+  dotRow: {
     flexDirection: 'row',
-    overflow: 'hidden',
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.02,
-    shadowRadius: 2,
-    elevation: 1
-  },
-  eventCardAnchor: {
-    width: 52,
+    gap: 3,
+    marginTop: 3,
+    height: 5,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12
   },
-  daysLeftBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6
+  eventDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 99,
   },
-  daysLeftBadgeText: {
-    fontSize: 9,
-    fontWeight: 'bold',
-    textTransform: 'uppercase'
-  },
-  // Filters tab
-  filterTabButton: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 999,
+  sectionHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'space-between',
+    marginTop: 4,
   },
-  filterTabButtonActive: {
-    backgroundColor: '#ffffff',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    textTransform: 'capitalize',
   },
-  filterTabText: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: '#64748b'
-  },
-  filterTabTextActive: {
-    color: '#0f172a'
-  },
-  // View selector tab
-  viewTabButton: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  // FAB
-  fab: {
-    position: 'absolute',
-    bottom: 30,
-    right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 20,
-    backgroundColor: THEME.secondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 5,
-    elevation: 5,
-    zIndex: 99
-  },
-  // Custom Modal Styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end'
-  },
-  modalContainer: {
-    backgroundColor: 'white',
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
-    maxHeight: '90%',
-    paddingTop: 10
-  },
-  formLabel: {
-    fontSize: 10,
-    fontWeight: 'bold',
-    color: '#64748b',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 6,
-    paddingLeft: 2
-  },
-  formInput: {
-    backgroundColor: '#f8fafc',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 14,
-    height: 48,
-    paddingHorizontal: 14,
+  sectionSub: {
     fontSize: 12,
-    color: '#0f172a',
-    fontWeight: 'bold'
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  inlineAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 99,
+  },
+  inlineAddText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  eventsList: {
+    gap: 10,
+  },
+  eventCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 13,
+    gap: 12,
+    overflow: 'hidden',
+  },
+  eventAccentBar: {
+    position: 'absolute',
+    left: 0,
+    top: 10,
+    bottom: 10,
+    width: 4,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+  },
+  eventIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 4,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  eventTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  countdownPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  countdownText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  metaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    maxWidth: '100%',
+  },
+  metaChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  emptyCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  emptySub: {
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  sheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  actionSheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderWidth: 1,
+    padding: 20,
+    paddingBottom: 30,
+    gap: 10,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 99,
+    backgroundColor: 'rgba(148,163,184,0.4)',
+    alignSelf: 'center',
+    marginBottom: 6,
+  },
+  actionSheetTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 4,
+    textAlign: 'center',
+  },
+  actionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 15,
+  },
+  actionItemText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.52)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    maxHeight: '90%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  closeCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBody: {
+    padding: 20,
+    paddingBottom: 34,
+    gap: 16,
+  },
+  fieldBlock: {
+    gap: 8,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
+  templateChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  templateText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  inputBox: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 46,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  inputWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 46,
+  },
+  inputInner: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  recurrenceRow: {
+    flexDirection: 'row',
+    gap: 8,
   },
   recurrenceBtn: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  categorySelectorBtn: {
-    borderWidth: 1,
+    paddingVertical: 10,
     borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  recurrenceText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    height: 44,
+  },
+  pickerBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  clearChip: {
+    width: 36,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  catPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  catPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  reminderChip: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center'
-  }
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 11,
+    borderWidth: 1,
+  },
+  reminderText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6,
+  },
+  deleteModalBtn: {
+    width: 50,
+    height: 50,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveModalBtn: {
+    flex: 1,
+    height: 50,
+    borderRadius: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  saveModalText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
 });

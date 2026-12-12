@@ -1,17 +1,15 @@
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Image, TextInput, Modal, KeyboardAvoidingView, Platform, Switch, Alert, Dimensions, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, FlatList, TouchableOpacity, ActivityIndicator, Image, TextInput, Modal, KeyboardAvoidingView, Platform, Switch, Alert, Dimensions, StyleSheet } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useEffect, useState, useMemo } from 'react';
 import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, Search, Plus, Filter, X, Star, BookOpen, Edit, Check, ImagePlus, Play, Trash2 } from 'lucide-react-native';
+import { ChevronLeft, Search, Plus, Filter, X, Star, BookOpen, Edit, Check, Play, Trash2 } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as ImagePicker from 'expo-image-picker';
 
 import { useAuth } from '../context/auth-context';
 import { 
   onBooksUpdate, 
   onTagsUpdate, 
-  updateBook, 
   updateTags, 
   addBookToMemberLibrary, 
   onUserLibrariesUpdate,
@@ -20,23 +18,8 @@ import {
 } from '../lib/dataService';
 import { Book, UserLibrary } from '../lib/data';
 import NewBookForm from '../components/NewBookForm';
-
-const DEFAULT_LIBRARY_SHELVES = [
-  "Roman",
-  "Klasikler",
-  "Tarih & İnceleme",
-  "Felsefe & Düşünce",
-  "Kişisel Gelişim",
-  "Bilim & Teknoloji",
-  "Psikoloji",
-  "Şiir & Tiyatro",
-  "Biyografi & Otobiyografi",
-  "Fantastik & Bilim Kurgu",
-  "Polisiye & Macera",
-  "Dini & Manevi",
-  "Çocuk Kitapları",
-  "Sanat & Tasarım"
-];
+import BookCoverImage, { normalizeBookCoverUri } from '../components/BookCoverImage';
+import EditBookModal from '../components/EditBookModal';
 
 const { width } = Dimensions.get('window');
 
@@ -52,8 +35,12 @@ export default function LibraryAllScreen() {
   const router = useRouter();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const { familyId } = useAuth();
+  const { familyId, familyMembers } = useAuth();
   const { memberId } = useLocalSearchParams(); // Active member passed from dashboard
+  const activeMember = useMemo(
+    () => familyMembers.find((m) => m.id === memberId),
+    [familyMembers, memberId]
+  );
 
   // Data State
   const [books, setBooks] = useState<Book[]>([]);
@@ -73,16 +60,7 @@ export default function LibraryAllScreen() {
 
   // Selected book for viewing / editing
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
-
-  // Edit Book Form State
-  const [editTitle, setEditTitle] = useState("");
-  const [editAuthor, setEditAuthor] = useState("");
-  const [editPageCount, setEditPageCount] = useState("");
-  const [editImage, setEditImage] = useState("");
-  const [editDescription, setEditDescription] = useState("");
-  const [editIsForChildren, setEditIsForChildren] = useState(false);
-  const [editTags, setEditTags] = useState<string[]>([]);
-  const [editTagInput, setEditTagInput] = useState("");
+  const [editingBook, setEditingBook] = useState<Book | null>(null);
 
   useEffect(() => {
     let unsubscribeBooks = () => {};
@@ -139,7 +117,9 @@ export default function LibraryAllScreen() {
   }, [books, searchTerm, showOnlyChildrenBooks, selectedTags]);
 
   const displayTags = useMemo(() => {
-    return Array.from(new Set([...DEFAULT_LIBRARY_SHELVES, ...allTags]));
+    return Array.from(new Set(allTags.map((t) => String(t).trim()).filter(Boolean))).sort((a, b) =>
+      a.localeCompare(b, 'tr')
+    );
   }, [allTags]);
 
   const booksByShelf = useMemo(() => {
@@ -216,92 +196,44 @@ export default function LibraryAllScreen() {
   };
 
   const handleOpenEdit = (book: Book) => {
-    setSelectedBook(book);
-    setEditTitle(book.title);
-    setEditAuthor(book.author || "");
-    setEditPageCount(book.pageCount ? String(book.pageCount) : "");
-    setEditImage(book.image || "");
-    setEditDescription(book.description || "");
-    setEditIsForChildren(!!book.isForChildren);
-    setEditTags(book.tags || []);
-    setEditTagInput("");
-    
-    setIsDetailModalOpen(false);
-    setTimeout(() => {
+    setEditingBook(book);
+    if (isDetailModalOpen) {
+      setIsDetailModalOpen(false);
+      setTimeout(() => {
+        setIsEditModalOpen(true);
+      }, 220);
+    } else {
       setIsEditModalOpen(true);
-    }, 250);
-  };
-
-  const pickEditImage = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [2, 3],
-        quality: 0.5,
-        base64: true,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        const base64Image = `data:image/jpeg;base64,${asset.base64}`;
-        setEditImage(base64Image);
-      }
-    } catch (error) {
-      Alert.alert("Hata", "Resim seçilirken bir hata oluştu.");
-    }
-  };
-
-  const handleSaveEdit = async () => {
-    if (!selectedBook) return;
-    if (!editTitle.trim()) {
-      Alert.alert("Hata", "Lütfen kitap adını boş bırakmayın.");
-      return;
-    }
-
-    try {
-      const updateData = {
-        title: editTitle,
-        author: editAuthor,
-        pageCount: Number(editPageCount) || 0,
-        image: editImage || 'https://placehold.co/300x450.png',
-        description: editDescription,
-        isForChildren: editIsForChildren,
-        tags: editTags
-      };
-
-      await updateBook(selectedBook.id, updateData);
-
-      if (editTags.length > 0) {
-        const uniqueTags = Array.from(new Set([...allTags, ...editTags]));
-        await updateTags("libraryTags", uniqueTags);
-      }
-
-      setIsEditModalOpen(false);
-      setSelectedBook(null);
-      Alert.alert("Başarılı", "Kitap başarıyla güncellendi.");
-    } catch (e) {
-      Alert.alert("Hata", "Kitap güncellenirken hata oluştu.");
     }
   };
 
   const handleAddNewBook = async (formData: any) => {
     try {
+      const { addToMemberLibrary: assignToMember, ...restFields } = formData;
       const newBook = {
-        ...formData,
+        ...restFields,
         type: "Kitap",
         rating: 0,
-        image: formData.image || 'https://placehold.co/300x450.png',
+        image: restFields.image || 'https://placehold.co/300x450.png',
       };
-      await addBook(newBook);
+      const createdRef = await addBook(newBook);
 
-      if (formData.tags && formData.tags.length > 0) {
-        const uniqueTags = Array.from(new Set([...allTags, ...formData.tags]));
+      if (assignToMember && familyId && memberId && createdRef?.id) {
+        await addBookToMemberLibrary(familyId, memberId as string, createdRef.id).catch(() => {});
+      }
+
+      if (restFields.tags && restFields.tags.length > 0) {
+        const uniqueTags = Array.from(new Set([...allTags, ...restFields.tags]));
         await updateTags("libraryTags", uniqueTags);
       }
 
       setIsAddModalOpen(false);
-      Alert.alert("Başarılı", `"${formData.title}" başarıyla veritabanına eklendi.`);
+      Alert.alert(
+        "Başarılı",
+        assignToMember && activeMember
+          ? `"${restFields.title}" eklendi ve ${activeMember.name} kütüphanesine atandı.`
+          : `"${restFields.title}" başarıyla veritabanına eklendi.`
+      );
     } catch (e) {
       Alert.alert("Hata", "Yeni kitap eklenirken hata oluştu.");
     }
@@ -443,50 +375,70 @@ export default function LibraryAllScreen() {
       </View>
 
       {/* BOOKS LIST */}
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
-         {loading ? (
-           <ActivityIndicator size="large" color="#16a085" className="mt-12" />
-         ) : filteredBooks.length === 0 ? (
-           <View className="items-center justify-center py-20">
-              <View className="w-20 h-20 rounded-full items-center justify-center mb-4 shadow-sm border"
-                    style={{
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.65)',
-                      borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)',
-                      borderWidth: 1
-                    }}
-              >
-                 <BookOpen size={36} color={isDark ? '#94a3b8' : '#64748b'} style={{ opacity: 0.5 }} />
+      {loading ? (
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+          <ActivityIndicator size="large" color="#16a085" className="mt-12" />
+        </ScrollView>
+      ) : filteredBooks.length === 0 ? (
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+          <View className="items-center justify-center py-20">
+             <View className="w-20 h-20 rounded-full items-center justify-center mb-4 shadow-sm border"
+                   style={{
+                     backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.65)',
+                     borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)',
+                     borderWidth: 1
+                   }}
+             >
+                <BookOpen size={36} color={isDark ? '#94a3b8' : '#64748b'} style={{ opacity: 0.5 }} />
+             </View>
+             <Text className="text-slate-500 dark:text-slate-400 font-bold text-sm">Filtrelere uygun kitap bulunamadı.</Text>
+          </View>
+        </ScrollView>
+      ) : (selectedTags.length > 0 || searchTerm.length > 0) ? (
+        <FlatList
+          key="catalog-grid"
+          data={filteredBooks}
+          numColumns={3}
+          keyExtractor={(item) => item.id}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ padding: 16, paddingTop: 18, paddingBottom: 100 }}
+          columnWrapperStyle={{ justifyContent: 'space-between' }}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          renderItem={({ item: book }) => (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => openBookDetail(book)}
+              onLongPress={() => handleOpenEdit(book)}
+              className="w-[31%] mb-4"
+            >
+              <View className="aspect-[2/3] w-full bg-slate-200 dark:bg-slate-800 rounded-xl overflow-hidden shadow-sm relative">
+                <BookCoverImage
+                  uri={book.image}
+                  title={book.title}
+                  author={book.author}
+                  style={{ width: '100%', height: '100%' }}
+                  compact
+                />
+                <View
+                  className="absolute inset-0 rounded-xl pointer-events-none border"
+                  style={{ borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)', borderWidth: 1 }}
+                />
               </View>
-              <Text className="text-slate-500 dark:text-slate-400 font-bold text-sm">Filtrelere uygun kitap bulunamadı.</Text>
-           </View>
-         ) : (selectedTags.length > 0 || searchTerm.length > 0) ? (
-           <View className="flex-row flex-wrap justify-between pt-2">
-              {filteredBooks.map(book => (
-                <TouchableOpacity 
-                  key={book.id} 
-                  activeOpacity={0.7}
-                  onPress={() => openBookDetail(book)}
-                  className="w-[31%] mb-4"
-                >
-                   <View className="aspect-[2/3] w-full bg-slate-200 dark:bg-slate-800 rounded-xl overflow-hidden shadow-sm relative">
-                      <Image 
-                         source={{ uri: book.image || 'https://placehold.co/300x450.png' }} 
-                         className="w-full h-full object-cover"
-                      />
-                      <View className="absolute inset-0 rounded-xl pointer-events-none border"
-                            style={{ borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)', borderWidth: 1 }}
-                      />
-                   </View>
-                   <Text className="text-xs font-bold leading-tight mt-2 text-slate-800 dark:text-slate-100" numberOfLines={2}>
-                      {book.title}
-                   </Text>
-                   <Text className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5" numberOfLines={1}>
-                      {book.author || 'Bilinmeyen Yazar'}
-                   </Text>
-                </TouchableOpacity>
-              ))}
-           </View>
-         ) : (
+              <Text className="text-xs font-bold leading-tight mt-2 text-slate-800 dark:text-slate-100" numberOfLines={2}>
+                {book.title}
+              </Text>
+              <Text className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5" numberOfLines={1}>
+                {book.author || 'Bilinmeyen Yazar'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        />
+      ) : (
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+         {(
             <View className="gap-8 mt-4">
                {Array.from(booksByShelf.entries()).map(([shelfName, booksInShelf]) => {
                    if (booksInShelf.length === 0) return null;
@@ -506,12 +458,16 @@ export default function LibraryAllScreen() {
                                      key={`${book.id}-${index}`}
                                      activeOpacity={0.7}
                                      onPress={() => openBookDetail(book)}
+                                     onLongPress={() => handleOpenEdit(book)}
                                      className="w-[110px] mr-4"
                                    >
                                        <View className="aspect-[2/3] w-full bg-slate-200 dark:bg-slate-800 rounded-xl overflow-hidden shadow-sm relative mb-2">
-                                         <Image 
-                                            source={{ uri: book.image || 'https://placehold.co/300x450.png' }} 
-                                            className="w-full h-full object-cover"
+                                         <BookCoverImage
+                                            uri={book.image}
+                                            title={book.title}
+                                            author={book.author}
+                                            style={{ width: '100%', height: '100%' }}
+                                            compact
                                          />
                                          <View className="absolute inset-0 rounded-xl pointer-events-none border"
                                                style={{ borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)', borderWidth: 1 }}
@@ -532,6 +488,7 @@ export default function LibraryAllScreen() {
             </View>
          )}
       </ScrollView>
+      )}
 
       {/* FAB - ADD NEW BOOK */}
       <TouchableOpacity 
@@ -550,15 +507,17 @@ export default function LibraryAllScreen() {
                       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
                           {/* Blurred Cover Header */}
                           <View className="w-full h-[260px] relative items-center justify-end pb-6 bg-slate-100 dark:bg-slate-800">
-                              <Image 
-                                  source={{ uri: selectedBook.image || 'https://placehold.co/300x450.png' }} 
-                                  className="absolute inset-0 w-full h-full opacity-50"
-                                  blurRadius={20}
-                              />
+                              {normalizeBookCoverUri(selectedBook.image) ? (
+                                <Image 
+                                    source={{ uri: normalizeBookCoverUri(selectedBook.image) || 'https://placehold.co/300x450.png' }} 
+                                    className="absolute inset-0 w-full h-full opacity-50"
+                                    blurRadius={8}
+                                />
+                              ) : null}
                               <View className="absolute inset-0 bg-black/20" />
                               
                               <View className="relative z-10 w-32 h-48 rounded-md shadow-2xl overflow-hidden border border-white/20">
-                                  <Image source={{ uri: selectedBook.image || 'https://placehold.co/300x450.png' }} className="w-full h-full object-cover" />
+                                  <BookCoverImage uri={selectedBook.image} title={selectedBook.title} author={selectedBook.author} style={{ width: '100%', height: '100%' }} />
                               </View>
 
                               {/* Close Button */}
@@ -658,215 +617,55 @@ export default function LibraryAllScreen() {
       </Modal>
 
       {/* BOOK EDIT MODAL */}
-      <Modal visible={isEditModalOpen} transparent={true} animationType="slide">
-          <View className="flex-1 bg-black/50 justify-end">
-              <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsEditModalOpen(false)} />
-              <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-                <View 
-                   className="bg-white dark:bg-[#1C1C1E] p-6 rounded-t-[32px] border-t border-black/5 dark:border-white/5"
-                   style={{ height: '80%' }}
-                >
-                    <View className="flex-row justify-between items-center mb-4">
-                        <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">Kitabı Düzenle</Text>
-                        <TouchableOpacity onPress={() => setIsEditModalOpen(false)}>
-                            <X size={20} color={isDark ? '#94a3b8' : '#64748b'} />
-                        </TouchableOpacity>
-                    </View>
-
-                    <ScrollView showsVerticalScrollIndicator={false} className="flex-1 mb-4 gap-4">
-                          <View className="items-center mb-2">
-                             <TouchableOpacity 
-                               onPress={pickEditImage}
-                               activeOpacity={0.8}
-                               className="w-28 h-40 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] items-center justify-center overflow-hidden border border-black/5 dark:border-white/5 relative"
-                             >
-                                 {editImage && editImage !== 'https://placehold.co/300x450.png' ? (
-                                    <>
-                                      <Image source={{ uri: editImage }} className="w-full h-full" />
-                                      <View className="absolute inset-0 bg-black/30 items-center justify-center opacity-0">
-                                      </View>
-                                    </>
-                                 ) : (
-                                    <View className="items-center">
-                                       <ImagePlus size={28} color="#8E8E93" />
-                                       <Text className="text-[#8E8E93] text-[10px] font-bold mt-1">Görsel Ekle</Text>
-                                    </View>
-                                 )}
-                             </TouchableOpacity>
-                          </View>
-
-                        <View>
-                            <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Kitap Adı</Text>
-                            <TextInput 
-                              placeholder="Kitap adını girin..."
-                              placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                              value={editTitle}
-                              onChangeText={setEditTitle}
-                              className="h-11 bg-[#F2F2F7] dark:bg-black rounded-xl px-3 text-[#1C1C1E] dark:text-white font-medium"
-                            />
-                        </View>
-
-                        <View>
-                            <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Yazar</Text>
-                            <TextInput 
-                              placeholder="Yazarı girin..."
-                              placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                              value={editAuthor}
-                              onChangeText={setEditAuthor}
-                              className="h-11 bg-[#F2F2F7] dark:bg-black rounded-xl px-3 text-[#1C1C1E] dark:text-white font-medium"
-                            />
-                        </View>
-
-                        <View>
-                            <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Sayfa Sayısı</Text>
-                            <TextInput 
-                              placeholder="Örn: 240"
-                              placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                              keyboardType="number-pad"
-                              value={editPageCount}
-                              onChangeText={setEditPageCount}
-                              className="h-11 bg-[#F2F2F7] dark:bg-black rounded-xl px-3 text-[#1C1C1E] dark:text-white font-medium"
-                            />
-                        </View>
-
-                        <View>
-                            <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Kapak Resim Linki</Text>
-                            <TextInput 
-                              placeholder="Kapak resmi URL'si..."
-                              placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                              value={editImage}
-                              onChangeText={setEditImage}
-                              className="h-11 bg-[#F2F2F7] dark:bg-black rounded-xl px-3 text-[#1C1C1E] dark:text-white font-medium"
-                            />
-                        </View>
-
-                        <View className="flex-row items-center justify-between py-2">
-                            <Text className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">Bu bir çocuk kitabı mı?</Text>
-                            <Switch 
-                                value={editIsForChildren}
-                                onValueChange={setEditIsForChildren}
-                                trackColor={{ false: '#767577', true: '#16a085' }}
-                            />
-                        </View>
-
-                        <View className="mb-4">
-                              <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">Raflar / Etiketler</Text>
-                              
-                              {displayTags && displayTags.length > 0 && (
-                                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
-                                   {displayTags.map(tag => {
-                                     if (editTags.includes(tag)) return null;
-                                     return (
-                                       <TouchableOpacity 
-                                         key={tag} 
-                                         onPress={() => setEditTags([...editTags, tag])} 
-                                         className="bg-slate-200 dark:bg-[#3A3A3C] px-3 py-1.5 rounded-lg mr-2"
-                                       >
-                                         <Text className="text-slate-600 dark:text-slate-300 text-xs font-medium">+ {tag}</Text>
-                                       </TouchableOpacity>
-                                     );
-                                   })}
-                                </ScrollView>
-                              )}
-
-                              <View className="flex-row mb-3">
-                                  <TextInput
-                                    value={editTagInput}
-                                    onChangeText={setEditTagInput}
-                                    placeholder="Yeni raf (Örn: Fantastik)"
-                                    placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                                    className="flex-1 h-11 bg-[#F2F2F7] dark:bg-black rounded-xl px-3 text-[#1C1C1E] dark:text-white font-medium mr-2"
-                                  />
-                                  <TouchableOpacity 
-                                    onPress={() => {
-                                      if (editTagInput.trim() && !editTags.includes(editTagInput.trim())) {
-                                        setEditTags([...editTags, editTagInput.trim()]);
-                                        setEditTagInput("");
-                                      }
-                                    }} 
-                                    className="bg-[#16a085] h-11 w-16 items-center justify-center rounded-xl"
-                                  >
-                                      <Text className="text-white font-bold">Ekle</Text>
-                                  </TouchableOpacity>
-                              </View>
-
-                              <View className="flex-row flex-wrap gap-2">
-                                  {editTags.map(tag => (
-                                      <TouchableOpacity 
-                                        key={tag} 
-                                        onPress={() => setEditTags(editTags.filter(t => t !== tag))} 
-                                        className="bg-indigo-100 dark:bg-indigo-500/20 px-3 py-1.5 rounded-lg flex-row items-center"
-                                      >
-                                          <Text className="text-indigo-700 dark:text-indigo-300 font-medium mr-2">{tag}</Text>
-                                          <X size={14} color={isDark ? '#a5b4fc' : '#4338ca'} />
-                                      </TouchableOpacity>
-                                  ))}
-                              </View>
-                          </View>
-
-                        <View className="mb-4">
-                            <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Açıklama / Özet</Text>
-                            <TextInput 
-                              placeholder="Kitap özeti girin..."
-                              placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                              multiline
-                              numberOfLines={4}
-                              value={editDescription}
-                              onChangeText={setEditDescription}
-                              className="bg-[#F2F2F7] dark:bg-black rounded-xl p-3 text-[#1C1C1E] dark:text-white font-medium text-sm"
-                              style={{ textAlignVertical: 'top', height: 100 }}
-                            />
-                        </View>
-                    </ScrollView>
-
-                    <View className="flex-row gap-3">
-                        <TouchableOpacity 
-                            onPress={() => selectedBook && handleDeleteBook(selectedBook)}
-                            className="w-14 h-12 bg-red-100 dark:bg-red-950/40 rounded-xl items-center justify-center border border-red-200 dark:border-red-900/30 active:opacity-85"
-                        >
-                            <Trash2 size={20} color="#EF4444" />
-                        </TouchableOpacity>
-                        <TouchableOpacity 
-                            onPress={handleSaveEdit}
-                            className="flex-1 h-12 bg-[#16a085] rounded-xl items-center justify-center active:opacity-85 shadow-sm shadow-[#16a085]/25"
-                        >
-                            <Text className="text-white font-bold text-[15px]">Kaydet</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-              </KeyboardAvoidingView>
-          </View>
-      </Modal>
+      <EditBookModal
+        visible={isEditModalOpen}
+        book={editingBook}
+        allTags={displayTags}
+        onClose={() => setIsEditModalOpen(false)}
+        onSaved={(updated) => {
+          setSelectedBook((prev) =>
+            prev && prev.id === editingBook?.id ? { ...prev, ...updated } : prev
+          );
+          setEditingBook((prev) => (prev ? { ...prev, ...updated } : prev));
+        }}
+      />
 
       {/* BOOK ADD MODAL */}
-      <Modal visible={isAddModalOpen} transparent={true} animationType="slide">
+      <Modal visible={isAddModalOpen} transparent={true} animationType="slide" onRequestClose={() => setIsAddModalOpen(false)}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, justifyContent: 'flex-end' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <View className="flex-1 bg-black/50 justify-end">
               <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsAddModalOpen(false)} />
-              <KeyboardAvoidingView 
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                className="bg-white dark:bg-[#1C1C1E] rounded-t-[32px] border-t border-black/5 dark:border-white/5 h-[85vh]"
+              <View
+                className="bg-white dark:bg-[#131624] rounded-t-[28px] border-t border-black/5 dark:border-white/5 overflow-hidden"
+                style={{ height: '90%' }}
               >
-                  <View className="p-6 h-full flex-1">
-                      <View className="flex-row justify-between items-center mb-4">
-                          <View>
-                            <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">Yeni Kitap Ekle</Text>
-                            <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Kütüphane veritabanına yeni eser kaydedin.</Text>
-                          </View>
-                          <TouchableOpacity onPress={() => setIsAddModalOpen(false)}>
-                              <X size={20} color={isDark ? '#94a3b8' : '#64748b'} />
-                          </TouchableOpacity>
+                  <View className="flex-row justify-between items-center px-5 py-4 border-b border-black/5 dark:border-white/10">
+                      <View>
+                        <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">Yeni Kitap Ekle</Text>
+                        <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Kütüphane veritabanına yeni eser kaydedin.</Text>
                       </View>
-
-                      <ScrollView showsVerticalScrollIndicator={false} className="flex-1" keyboardShouldPersistTaps="handled">
-                          <NewBookForm 
-                              onSubmit={handleAddNewBook} 
-                              onCancel={() => setIsAddModalOpen(false)} 
-                              allTags={displayTags}
-                          />
-                      </ScrollView>
+                      <TouchableOpacity
+                        onPress={() => setIsAddModalOpen(false)}
+                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 items-center justify-center"
+                      >
+                          <X size={18} color={isDark ? '#94a3b8' : '#64748b'} />
+                      </TouchableOpacity>
                   </View>
-              </KeyboardAvoidingView>
+
+                  <NewBookForm 
+                      onSubmit={handleAddNewBook} 
+                      onCancel={() => setIsAddModalOpen(false)} 
+                      allTags={displayTags}
+                      books={books}
+                      memberName={activeMember?.name}
+                      defaultAddToMember={!!activeMember}
+                  />
+              </View>
           </View>
+        </KeyboardAvoidingView>
       </Modal>
 
     </View>

@@ -51,7 +51,7 @@ export default function NewSummaryScreen() {
         if (!title) setTitle(summary.title || "");
         if (!subject) setSubject(summary.subject || "");
         if (!topic) setTopic(summary.topic || "");
-        if (!htmlContent) setHtmlContent(summary.htmlContent || "");
+        if (!htmlContent) setHtmlContent((summary as any).htmlContent || (summary as any).content || "");
       }
       setInitialLoad(false);
     });

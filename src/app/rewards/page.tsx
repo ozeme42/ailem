@@ -17,12 +17,15 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { 
   FamilyMember, BehaviorRecord, FamilyRewardSettings, DEFAULT_REWARD_SETTINGS, 
-  DEFAULT_POSITIVE_BEHAVIORS, DEFAULT_NEGATIVE_BEHAVIORS, BehaviorOption, getLevelInfo 
+  DEFAULT_POSITIVE_BEHAVIORS, DEFAULT_NEGATIVE_BEHAVIORS, BehaviorOption, getLevelInfo,
+  RewardItem, RewardClaim
 } from '@/lib/data';
 import { 
   addBehaviorRecord, onBehaviorRecordsUpdate, onRewardSettingsUpdate, 
   saveFamilyRewardSettings, awardSticker, awardBigReward, removeSticker, 
-  addOrUpdateBehaviorOption, deleteBehaviorOption, saveMemberRewardTarget, deleteBehaviorRecord 
+  addOrUpdateBehaviorOption, deleteBehaviorOption, saveMemberRewardTarget, deleteBehaviorRecord,
+  onRewardItemsUpdate, addRewardItem, updateRewardItem, deleteRewardItem,
+  onRewardClaimsUpdate, claimReward, approveRewardClaim, rejectRewardClaim
 } from '@/lib/dataService';
 import { printRewardChartOnWeb } from '@/lib/printRewardChart';
 import { cn } from '@/lib/utils';
@@ -66,6 +69,9 @@ export default function RewardsPage() {
 
   const [settings, setSettings] = useState<FamilyRewardSettings>(DEFAULT_REWARD_SETTINGS);
   const [behaviorRecords, setBehaviorRecords] = useState<BehaviorRecord[]>([]);
+  const [rewardItems, setRewardItems] = useState<RewardItem[]>([]);
+  const [claims, setClaims] = useState<RewardClaim[]>([]);
+  const [activeTab, setActiveTab] = useState<'board' | 'market' | 'pending'>('board');
 
   // Modals
   const [showSettings, setShowSettings] = useState(false);
@@ -73,6 +79,15 @@ export default function RewardsPage() {
   const [showMemberTarget, setShowMemberTarget] = useState(false);
   const [showManageBehaviors, setShowManageBehaviors] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showAddReward, setShowAddReward] = useState(false);
+  const [editingReward, setEditingReward] = useState<RewardItem | null>(null);
+  const [rewardTitleInput, setRewardTitleInput] = useState('');
+  const [rewardCostInput, setRewardCostInput] = useState('10');
+  const [rewardEmojiInput, setRewardEmojiInput] = useState('🎁');
+  const [rewardDescInput, setRewardDescInput] = useState('');
+  const [showClaimModal, setShowClaimModal] = useState(false);
+  const [claimingReward, setClaimingReward] = useState<RewardItem | null>(null);
+  const [claimingMemberId, setClaimingMemberId] = useState('');
 
   // Selected State
   const [selectedMember, setSelectedMember] = useState<FamilyMember | null>(null);
@@ -111,11 +126,76 @@ export default function RewardsPage() {
     });
 
     const unsubRecords = onBehaviorRecordsUpdate(familyId, setBehaviorRecords);
+    const unsubItems = onRewardItemsUpdate(familyId, setRewardItems);
+    const unsubClaims = onRewardClaimsUpdate(familyId, setClaims);
     return () => {
       unsubSettings();
       unsubRecords();
+      unsubItems();
+      unsubClaims();
     };
   }, [familyId]);
+
+  const pendingClaims = useMemo(() => claims.filter((c) => c.status === 'pending'), [claims]);
+
+  const openAddRewardModal = (item?: RewardItem) => {
+    if (item) {
+      setEditingReward(item);
+      setRewardTitleInput(item.title);
+      setRewardCostInput(String(item.starCost));
+      setRewardEmojiInput(item.emoji);
+      setRewardDescInput(item.description || '');
+    } else {
+      setEditingReward(null);
+      setRewardTitleInput('');
+      setRewardCostInput('10');
+      setRewardEmojiInput('🎁');
+      setRewardDescInput('');
+    }
+    setShowAddReward(true);
+  };
+
+  const handleSaveRewardItem = async () => {
+    if (!familyId || !rewardTitleInput.trim()) return;
+    try {
+      const payload = {
+        familyId,
+        title: rewardTitleInput.trim(),
+        starCost: Math.max(1, parseInt(rewardCostInput) || 10),
+        emoji: rewardEmojiInput.trim() || '🎁',
+        description: rewardDescInput.trim() || undefined,
+        isActive: true,
+      };
+      if (editingReward) {
+        await updateRewardItem(editingReward.id, payload);
+        toast({ title: 'Ödül güncellendi ✅' });
+      } else {
+        await addRewardItem(payload);
+        toast({ title: 'Ödül markete eklendi! 🛍️' });
+      }
+      setShowAddReward(false);
+    } catch (err: any) {
+      toast({ title: 'Hata', description: err?.message, variant: 'destructive' });
+    }
+  };
+
+  const handleClaimSubmit = async () => {
+    if (!familyId || !claimingReward) return;
+    const member = childMembers.find((m) => m.id === claimingMemberId) || childMembers[0];
+    if (!member) return;
+    const balance = member.starBalance ?? 0;
+    if (balance < claimingReward.starCost) {
+      toast({ title: 'Yetersiz Yıldız ⭐', description: `${member.name} için ${claimingReward.starCost} ⭐ gerekiyor (Mevcut: ${balance} ⭐).`, variant: 'destructive' });
+      return;
+    }
+    try {
+      await claimReward(familyId, member.id, member.name, claimingReward);
+      setShowClaimModal(false);
+      toast({ title: '🎉 Talep Gönderildi!', description: `${member.name} için "${claimingReward.title}" talebi ebeveyn onayına sunuldu.` });
+    } catch (err: any) {
+      toast({ title: 'Hata', description: err?.message, variant: 'destructive' });
+    }
+  };
 
   const childMembers = useMemo(() => {
     const children = familyMembers.filter((m) => m.role.includes('Çocuk'));
@@ -282,7 +362,14 @@ export default function RewardsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="outline"
+              onClick={() => openAddRewardModal()}
+              className="rounded-xl border-emerald-200 dark:border-emerald-900 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+            >
+              <Plus className="w-4 h-4 mr-2" /> Ödül Ekle
+            </Button>
             <Button
               variant="outline"
               onClick={() => setShowManageBehaviors(true)}
@@ -307,8 +394,50 @@ export default function RewardsPage() {
           </div>
         </div>
 
+        {/* Navigation Tabs: Panosu / Market / Onay */}
+        <div className="flex flex-wrap gap-2 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 w-fit">
+          <button
+            onClick={() => setActiveTab('board')}
+            className={cn(
+              'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all',
+              activeTab === 'board'
+                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            )}
+          >
+            ⭐ Yıldız & Etiket Panosu
+          </button>
+          <button
+            onClick={() => setActiveTab('market')}
+            className={cn(
+              'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center gap-1.5',
+              activeTab === 'market'
+                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            )}
+          >
+            <ShoppingBag className="w-4 h-4" /> Ödül Marketi ({rewardItems.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('pending')}
+            className={cn(
+              'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center gap-1.5',
+              activeTab === 'pending'
+                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            )}
+          >
+            ⏳ Onay Bekleyenler
+            {pendingClaims.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
+                {pendingClaims.length}
+              </span>
+            )}
+          </button>
+        </div>
+
         {/* Children Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {activeTab === 'board' && <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {childMembers.map((member, index) => {
             const starBalance = member.starBalance ?? 0;
             const stickerBalance = member.stickerBalance ?? 0;
@@ -454,7 +583,141 @@ export default function RewardsPage() {
               </Card>
             );
           })}
-        </div>
+        </div>}
+
+        {/* REWARD MARKET TAB */}
+        {activeTab === 'market' && (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">🛍️ Ödül Marketi</h2>
+                <p className="text-xs text-slate-500 font-medium">Çocuklar biriktirdiği yıldızlarla aşağıdaki ödülleri talep edebilir.</p>
+              </div>
+              <Button onClick={() => openAddRewardModal()} className="rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold">
+                <Plus className="w-4 h-4 mr-1.5" /> Yeni Ödül Ekle
+              </Button>
+            </div>
+
+            {rewardItems.length === 0 ? (
+              <Card className="p-12 text-center border-dashed border-2">
+                <ShoppingBag className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <p className="font-bold text-slate-600 dark:text-slate-300">Markette henüz ödül bulunmuyor</p>
+                <p className="text-xs text-slate-400 mt-1 mb-4">Sinema, dondurma veya oyun süresi gibi ödüller ekleyebilirsiniz.</p>
+                <Button onClick={() => openAddRewardModal()} className="rounded-xl bg-purple-600 hover:bg-purple-700 text-white">
+                  İlk Ödülü Ekle
+                </Button>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {rewardItems.map((item, idx) => {
+                  const grad = MEMBER_GRADIENTS[idx % MEMBER_GRADIENTS.length];
+                  return (
+                    <Card key={item.id} className="overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-shadow flex flex-col">
+                      <div className={`bg-gradient-to-r ${grad} p-4 text-white flex items-center justify-between`}>
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-2xl bg-white/25 backdrop-blur-md flex items-center justify-center text-2xl">
+                            {item.emoji}
+                          </div>
+                          <div>
+                            <h3 className="font-extrabold text-base leading-tight">{item.title}</h3>
+                            <span className="text-xs font-black bg-black/20 px-2 py-0.5 rounded-full inline-block mt-1">
+                              {item.starCost} ⭐ Yıldız
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => openAddRewardModal(item)}
+                            className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30"
+                            title="Düzenle"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => deleteRewardItem(item.id)}
+                            className="p-1.5 rounded-lg bg-white/20 hover:bg-rose-500/80"
+                            title="Sil"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <CardContent className="p-4 flex-1 flex flex-col justify-between gap-4">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {item.description || 'Bu ödülü almak için yıldızlarını biriktir!'}
+                        </p>
+                        <Button
+                          onClick={() => {
+                            setClaimingReward(item);
+                            setClaimingMemberId(childMembers[0]?.id || '');
+                            setShowClaimModal(true);
+                          }}
+                          className="w-full rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold"
+                        >
+                          🎁 Ödülü Talep Et ({item.starCost} ⭐)
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* PENDING CLAIMS TAB */}
+        {activeTab === 'pending' && (
+          <div className="space-y-4">
+            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">⏳ Ödül Talepleri & Geçmiş</h2>
+            {claims.length === 0 ? (
+              <Card className="p-10 text-center">
+                <p className="font-bold text-slate-500">Henüz ödül talebi yok.</p>
+              </Card>
+            ) : (
+              <div className="space-y-3">
+                {claims.map((claim) => (
+                  <Card key={claim.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-500/20 flex items-center justify-center text-2xl">
+                        {claim.rewardEmoji}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-sm text-slate-900 dark:text-white">{claim.rewardTitle}</span>
+                          <Badge variant={claim.status === 'approved' ? 'default' : claim.status === 'rejected' ? 'destructive' : 'secondary'}>
+                            {claim.status === 'approved' ? 'Onaylandı' : claim.status === 'rejected' ? 'Reddedildi' : 'Bekliyor'}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-slate-500 font-medium">
+                          {claim.memberName} • {claim.starCost} ⭐ • {new Date(claim.claimedAt).toLocaleDateString('tr-TR')}
+                        </p>
+                      </div>
+                    </div>
+                    {claim.status === 'pending' && familyId && (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => approveRewardClaim(familyId, claim.id, claim.memberId, claim.starCost, user?.name || 'Ebeveyn')}
+                          className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                        >
+                          <CheckCircle2 className="w-4 h-4 mr-1" /> Onayla
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => rejectRewardClaim(claim.id, user?.name || 'Ebeveyn')}
+                          className="rounded-xl border-rose-200 text-rose-600 hover:bg-rose-50 font-bold"
+                        >
+                          <X className="w-4 h-4 mr-1" /> Reddet
+                        </Button>
+                      </div>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
       </div>
 
@@ -770,6 +1033,80 @@ export default function RewardsPage() {
               ))
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add / Edit Market Reward Modal */}
+      <Dialog open={showAddReward} onOpenChange={setShowAddReward}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>{editingReward ? 'Ödülü Düzenle' : '🛍️ Markete Yeni Ödül Ekle'}</DialogTitle>
+            <DialogDescription>Çocukların yıldız karşılığı alabileceği ödül tanımlayın.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <label className="text-xs font-bold block mb-1">Ödül Adı</label>
+              <Input value={rewardTitleInput} onChange={(e) => setRewardTitleInput(e.target.value)} placeholder="Örn: Sinema Gecesi" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-bold block mb-1">Emoji</label>
+                <Input value={rewardEmojiInput} onChange={(e) => setRewardEmojiInput(e.target.value)} className="text-center text-lg" />
+              </div>
+              <div>
+                <label className="text-xs font-bold block mb-1">Gereken Yıldız ⭐</label>
+                <Input type="number" value={rewardCostInput} onChange={(e) => setRewardCostInput(e.target.value)} min={1} />
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-bold block mb-1">Açıklama (Opsiyonel)</label>
+              <Input value={rewardDescInput} onChange={(e) => setRewardDescInput(e.target.value)} placeholder="Örn: Hafta sonu seçeceğin bir film" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowAddReward(false)}>İptal</Button>
+            <Button onClick={handleSaveRewardItem} className="bg-purple-600 hover:bg-purple-700 text-white font-bold">Kaydet</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Claim Reward Modal */}
+      <Dialog open={showClaimModal} onOpenChange={setShowClaimModal}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>{claimingReward?.emoji} {claimingReward?.title}</DialogTitle>
+            <DialogDescription>Bu ödül için {claimingReward?.starCost} ⭐ gerekir. Kim için talep edilsin?</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            {childMembers.map((m) => {
+              const balance = m.starBalance ?? 0;
+              const canAfford = claimingReward ? balance >= claimingReward.starCost : false;
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => setClaimingMemberId(m.id)}
+                  className={cn(
+                    'w-full p-3 rounded-xl border flex items-center justify-between transition-all',
+                    claimingMemberId === m.id
+                      ? 'border-purple-500 bg-purple-50 dark:bg-purple-950/30'
+                      : 'border-slate-200 dark:border-slate-800'
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-xl">{m.avatar || '🌟'}</span>
+                    <span className="font-bold text-sm">{m.name}</span>
+                  </div>
+                  <span className={cn('text-xs font-extrabold', canAfford ? 'text-emerald-600' : 'text-rose-500')}>
+                    {balance} ⭐
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowClaimModal(false)}>Vazgeç</Button>
+            <Button onClick={handleClaimSubmit} className="bg-amber-500 hover:bg-amber-600 text-white font-bold">Talebi Gönder</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

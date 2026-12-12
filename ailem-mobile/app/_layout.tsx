@@ -1,16 +1,23 @@
-// FORCE_RELOAD_TIMESTAMP=639189464631202487
-// FORCE_RELOAD_TIMESTAMP=639189457796044634
-// FORCE_RELOAD_TIMESTAMP=639189403304411124
-import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { StyleSheet as RNStyleSheet } from 'react-native';
-import 'react-native-reanimated';
+import { StyleSheet as RNStyleSheet, Appearance, Platform } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import * as Device from 'expo-device';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import './global.css';
+
+try {
+  configureReanimatedLogger({
+    level: ReanimatedLogLevel.warn,
+    strict: false,
+  });
+} catch (e) {}
 import { AuthProvider } from '../context/auth-context';
 import { useColorScheme } from '@/components/useColorScheme';
 import { registerForPushNotificationsAsync } from '../lib/notificationService';
+
 export {
   // Catch any errors thrown by the Layout component.
   ErrorBoundary,
@@ -21,81 +28,56 @@ export const unstable_settings = {
   initialRouteName: '(tabs)',
 };
 
-// Prevent the splash screen from auto-hiding before asset loading is complete.
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
-  });
-
-  // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
-    if (error) throw error;
-  }, [error]);
+    // Hide splash screen immediately on mount for zero-latency startup
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
 
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
-
-  if (!loaded) {
-    return null;
-  }
-
-  return <RootLayoutNav />;
-}
-
-import { Appearance } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import * as Device from 'expo-device';
-
-let ScreenOrientation: any;
-try {
-  ScreenOrientation = require('expo-screen-orientation');
-} catch (e) {
-  console.warn('ScreenOrientation module is not available');
+  return (
+    <AuthProvider>
+      <RootLayoutNav />
+    </AuthProvider>
+  );
 }
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
   
-  // Manage orientation: unlock for tablets so they can rotate, lock to portrait for phones
+  // Defer non-critical orientation & notification setup until after first frame
   useEffect(() => {
-    async function handleTabletOrientation() {
-      if (!ScreenOrientation || !ScreenOrientation.lockAsync) return;
-      try {
-        const deviceType = await Device.getDeviceTypeAsync();
-        if (deviceType === Device.DeviceType.TABLET) {
-          await ScreenOrientation.unlockAsync();
-        } else {
-          await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT);
+    const timer = setTimeout(() => {
+      (async () => {
+        try {
+          if (ScreenOrientation && ScreenOrientation.lockAsync) {
+            const deviceType = await Device.getDeviceTypeAsync();
+            if (deviceType === Device.DeviceType.TABLET) {
+              await ScreenOrientation.unlockAsync();
+            } else {
+              await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT);
+            }
+          }
+        } catch (err) {
+          console.warn('Error configuring orientation:', err);
         }
-      } catch (err) {
-        console.warn('Error configuring orientation:', err);
-      }
-    }
-    handleTabletOrientation();
-  }, []);
-
-  // Request notification permissions
-  useEffect(() => {
-    registerForPushNotificationsAsync();
+        registerForPushNotificationsAsync().catch(() => {});
+      })();
+    }, 120);
+    return () => clearTimeout(timer);
   }, []);
 
   return (
-    <AuthProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <StatusBar hidden />
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="login" options={{ headerShown: false }} />
-          <Stack.Screen name="signup" options={{ headerShown: false }} />
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="budget-main" options={{ headerShown: false }} />
-          <Stack.Screen name="modal" options={{ presentation: 'modal', headerShown: true }} />
-        </Stack>
-      </ThemeProvider>
-    </AuthProvider>
+    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+      <Stack screenOptions={{ headerShown: false, freezeOnBlur: true }}>
+        <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="signup" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="budget-main" options={{ headerShown: false }} />
+        <Stack.Screen name="modal" options={{ presentation: 'modal', headerShown: true }} />
+      </Stack>
+    </ThemeProvider>
   );
 }

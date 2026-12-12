@@ -3,16 +3,48 @@ import { collection, getDocs, doc, getDoc, addDoc, updateDoc, deleteDoc, setDoc,
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import type { Book, Task, CalendarEvent, ShoppingList, ShoppingItem, Test, PracticeExam, MealPlan, Recipe, User, FamilyMember, UserLibrary, UserLibraryBook, BookReadingStatus, Mistake, StudyPlan, StudyAssignment, Goal, GoalSection, ReadingSession, AmbientSound, MemorizationItem, MemorizationProgress, Notebook, Note, PrayerProgress, Video, CalorieLog, DailyTracking, BankQuestion, TrackedBook, TrackedBookTest, BudgetCategory, PomodoroProject, PomodoroSession, Summary, PerformanceGoal, Bill, TransactionTemplate, Transaction, Account, QuickTestQuestion, Deck, Flashcard, BehaviorRecord, RewardItem, RewardClaim, FamilyRewardSettings, StickerRecord, BehaviorOption, MemberRewardTarget } from './data';
 import { DEFAULT_REWARD_SETTINGS, DEFAULT_POSITIVE_BEHAVIORS, DEFAULT_NEGATIVE_BEHAVIORS } from './data';
-import { syncLocalNotifications } from './notificationService';
+import { syncLocalNotifications, syncBillNotifications, cancelBillNotification } from './notificationService';
 import { isPast, parseISO, isSameDay, subDays, format, startOfWeek, endOfWeek, subWeeks, isWithinInterval, differenceInDays, startOfMonth, endOfMonth, isFuture, subMonths, addMonths, parse } from 'date-fns';
 import { tr } from 'date-fns/locale';
+
+let cachedFamilyEntry: { uid: string; familyId: string | null } | null = null;
+const inFlightFamilyIdFetches = new Map<string, Promise<string | null>>();
+
+export const setCachedFamilyId = (uid: string | null, familyId: string | null) => {
+    if (!uid) {
+        cachedFamilyEntry = null;
+        return;
+    }
+    cachedFamilyEntry = { uid, familyId };
+};
+
+const getFamilyIdForUid = async (uid: string): Promise<string | null> => {
+    if (cachedFamilyEntry && cachedFamilyEntry.uid === uid && cachedFamilyEntry.familyId) {
+        return cachedFamilyEntry.familyId;
+    }
+    const existing = inFlightFamilyIdFetches.get(uid);
+    if (existing) return existing;
+
+    const promise = getDoc(doc(db, 'users', uid))
+        .then((userDoc) => {
+            const fid = userDoc.exists() ? (userDoc.data()?.familyId || null) : null;
+            cachedFamilyEntry = { uid, familyId: fid };
+            return fid;
+        })
+        .catch(() => null)
+        .finally(() => {
+            inFlightFamilyIdFetches.delete(uid);
+        });
+
+    inFlightFamilyIdFetches.set(uid, promise);
+    return promise;
+};
 
 const getCurrentFamilyId = async (): Promise<string | null> => {
     const auth = getAuth();
     const user = auth.currentUser;
     if (!user) return null;
-    const userDoc = await getDoc(doc(db, 'users', user.uid));
-    return userDoc.data()?.familyId || null;
+    return getFamilyIdForUid(user.uid);
 }
 
 export function safeParseDate(dateStr: any): Date {
@@ -85,33 +117,52 @@ const onFamilyDataUpdate = <T>(
     callback: (data: T[]) => void,
     runOnce = false,
     orderByField?: string,
-    orderByDirection?: 'desc' | 'asc'
+    orderByDirection?: 'desc' | 'asc',
+    explicitFamilyId?: string | null
 ): (() => void) => {
+    if (explicitFamilyId) {
+        let q = query(collection(db, collectionName), where("familyId", "==", explicitFamilyId));
+        if (orderByField) q = query(q, orderBy(orderByField, orderByDirection || 'asc'));
+        if (runOnce) {
+            getDocs(q).then(snapshot => callback(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T)))).catch(() => callback([]));
+            return () => {};
+        } else {
+            return onSnapshot(q, (snapshot) => {
+                callback(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T)));
+            }, () => callback([]));
+        }
+    }
+
     const auth = getAuth();
     let unsubscribe: Unsubscribe | null = null;
+    let isActive = true;
     
     const authUnsubscribe = onAuthStateChanged(auth, async (user) => {
         if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+        if (!isActive) return;
         if (user) {
             try {
-                const userDoc = await getDoc(doc(db, 'users', user.uid));
-                const familyId = userDoc.exists() ? userDoc.data().familyId : null;
+                const familyId = await getFamilyIdForUid(user.uid);
+                if (!isActive) return;
                 if (familyId) {
                     let q = query(collection(db, collectionName), where("familyId", "==", familyId));
                     if (orderByField) q = query(q, orderBy(orderByField, orderByDirection || 'asc'));
                     if (runOnce) {
                         const snapshot = await getDocs(q);
-                        callback(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T)));
+                        if (isActive) callback(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T)));
                     } else {
                         unsubscribe = onSnapshot(q, (snapshot) => {
-                            callback(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T)));
+                            if (isActive) callback(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as T)));
+                        }, (error) => {
+                            console.warn(`Firestore snapshot error for ${collectionName}:`, error);
+                            if (isActive) callback([]);
                         });
                     }
                 } else callback([]);
-            } catch (error) { callback([]); }
+            } catch (error) { if (isActive) callback([]); }
         } else callback([]);
     });
-    return () => { authUnsubscribe(); if (unsubscribe) unsubscribe(); };
+    return () => { isActive = false; authUnsubscribe(); if (unsubscribe) unsubscribe(); };
 };
 
 // --- FAMILY MEMBERS ---
@@ -144,14 +195,27 @@ export const updatePerformanceGoal = (id: string, data: Partial<PerformanceGoal>
 export const deletePerformanceGoal = (id: string) => deleteDoc(doc(db, "performanceGoals", id));
 
 // --- BILLS ---
-export const onBillsUpdate = (callback: (bills: Bill[]) => void, runOnce = false) => onFamilyDataUpdate<Bill>('bills', callback, runOnce);
+export const onBillsUpdate = (callback: (bills: Bill[]) => void, runOnce = false, familyId?: string | null) => {
+  return onFamilyDataUpdate<Bill>('bills', (bills) => {
+    syncBillNotifications(bills).catch(e => console.warn("Bill notification sync error:", e));
+    callback(bills);
+  }, runOnce, undefined, undefined, familyId);
+};
 export const addBill = async (data: Omit<Bill, 'id' | 'familyId'>) => {
     const familyId = await getCurrentFamilyId();
     if (!familyId) throw new Error("User not in a family");
     return addDoc(collection(db, 'bills'), { ...removeUndefined(data), familyId });
 };
-export const updateBill = (id: string, data: Partial<Bill>) => updateDoc(doc(db, 'bills', id), removeUndefined(data));
-export const deleteBill = (id: string) => deleteDoc(doc(db, "bills", id));
+export const updateBill = (id: string, data: Partial<Bill>) => {
+  if (data.isPaid) {
+    cancelBillNotification(id).catch(e => console.warn(e));
+  }
+  return updateDoc(doc(db, 'bills', id), removeUndefined(data));
+};
+export const deleteBill = (id: string) => {
+  cancelBillNotification(id).catch(e => console.warn(e));
+  return deleteDoc(doc(db, "bills", id));
+};
 
 // --- TRANSACTION TEMPLATES ---
 export const onTransactionTemplatesUpdate = (callback: (templates: TransactionTemplate[]) => void, runOnce = false) => onFamilyDataUpdate<TransactionTemplate>('transactionTemplates', callback, runOnce);
@@ -165,7 +229,7 @@ export const deleteTransactionTemplate = (id: string) => deleteDoc(doc(db, "tran
 
 
 // --- BOOKS & LIBRARY ---
-export const onBooksUpdate = (callback: (books: Book[]) => void, runOnce = false) => onFamilyDataUpdate<Book>('mediaItems', callback, runOnce);
+export const onBooksUpdate = (callback: (books: Book[]) => void, runOnce = false, familyId?: string | null) => onFamilyDataUpdate<Book>('mediaItems', callback, runOnce, undefined, undefined, familyId);
 export const addBook = async (data: Omit<Book, 'id' | 'familyId' | 'createdAt'>) => {
     const familyId = await getCurrentFamilyId();
     if (!familyId) throw new Error("User not in a family");
@@ -174,7 +238,11 @@ export const addBook = async (data: Omit<Book, 'id' | 'familyId' | 'createdAt'>)
 export const updateBook = async (id: string, data: Partial<Omit<Book, 'id' | 'familyId' | 'createdAt'>>) => updateDoc(doc(db, 'mediaItems', id), removeUndefined(data));
 export const deleteBook = async (id: string) => {
     try {
-        const libsSnap = await getDocs(collection(db, 'userLibraries'));
+        const familyId = await getCurrentFamilyId();
+        const q = familyId 
+            ? query(collection(db, 'userLibraries'), where("familyId", "==", familyId))
+            : collection(db, 'userLibraries');
+        const libsSnap = await getDocs(q);
         for (const libDoc of libsSnap.docs) {
             const libData = libDoc.data() as UserLibrary;
             if (libData.books && libData.books.some(b => b.bookId === id)) {
@@ -362,7 +430,7 @@ export const deleteFileFromStorage = async (fileUrl: string): Promise<void> => {
 };
 
 // --- VIDEOS ---
-export const onVideosUpdate = (callback: (videos: Video[]) => void, runOnce = false) => onFamilyDataUpdate<Video>('videos', callback, runOnce);
+export const onVideosUpdate = (callback: (videos: Video[]) => void, runOnce = false, familyId?: string | null) => onFamilyDataUpdate<Video>('videos', callback, runOnce, undefined, undefined, familyId);
 export const addVideo = async (data: Omit<Video, 'id' | 'familyId' | 'createdAt'>) => {
     const familyId = await getCurrentFamilyId();
     if (!familyId) throw new Error("User not in a family");
@@ -372,7 +440,7 @@ export const updateVideo = (id: string, data: Partial<Omit<Video, 'id' | 'family
 export const deleteVideo = (id: string) => deleteDoc(doc(db, "videos", id));
 
 // --- TASKS ---
-export const onTasksUpdate = (callback: (tasks: Task[]) => void) => onFamilyDataUpdate<Task>('tasks', callback);
+export const onTasksUpdate = (callback: (tasks: Task[]) => void, familyId?: string | null) => onFamilyDataUpdate<Task>('tasks', callback, false, undefined, undefined, familyId);
 export const addTask = async (data: Omit<Task, 'id' | 'familyId' | 'createdAt'>) => {
     const familyId = await getCurrentFamilyId();
     if (!familyId) throw new Error("User not in a family");
@@ -382,11 +450,12 @@ export const updateTask = async (id: string, data: Partial<Task>) => updateDoc(d
 export const deleteTask = (id: string) => deleteDoc(doc(db, "tasks", id));
 
 // --- CALENDAR ---
-export const onCalendarEventsUpdate = (callback: (events: CalendarEvent[]) => void) => {
+export const onCalendarEventsUpdate = (callback: (events: CalendarEvent[]) => void, familyId?: string | null) => {
   return onFamilyDataUpdate<CalendarEvent>('calendarEvents', (events) => {
-    syncLocalNotifications(events).catch(e => console.error("Notification sync error:", e));
-    callback(events);
-  });
+    const sorted = [...events].sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+    syncLocalNotifications(sorted).catch(e => console.error("Notification sync error:", e));
+    callback(sorted);
+  }, false, undefined, undefined, familyId);
 };
 export const addCalendarEvent = async (data: Omit<CalendarEvent, 'id' | 'familyId'>) => {
     const familyId = await getCurrentFamilyId();
@@ -412,12 +481,12 @@ export const addTest = async (data: Omit<Test, 'id' | 'familyId' | 'questions'>,
         questionsForSubcollection.forEach((q, idx) => {
             const qRef = doc(collection(testDocRef, 'questions'));
             batch.set(qRef, { 
-                questionId: 'id' in q ? q.id : ('questionId' in q ? q.questionId : ''), 
+                questionId: 'id' in q ? (q as any).id : ('questionId' in q ? (q as any).questionId : ''), 
                 questionNumber: idx + 1, 
-                imageUrl: q.imageUrl || '',
-                correctAnswer: q.correctAnswer || '',
-                options: q.options || {},
-                type: q.type || 'mcq'
+                imageUrl: (q as any).imageUrl || '',
+                correctAnswer: (q as any).correctAnswer || '',
+                options: (q as any).options || {},
+                type: (q as any).type || 'mcq'
             });
         });
         await batch.commit();
@@ -438,7 +507,7 @@ export const deleteTest = async (id: string, fileUrl?: string) => {
 };
 
 // --- GOALS ---
-export const onGoalsUpdate = (callback: (goals: Goal[]) => void) => onFamilyDataUpdate<Goal>('goals', callback);
+export const onGoalsUpdate = (callback: (goals: Goal[]) => void, familyId?: string | null) => onFamilyDataUpdate<Goal>('goals', callback, false, undefined, undefined, familyId);
 export const getGoal = async (goalId: string): Promise<Goal | null> => {
     const snap = await getDoc(doc(db, 'goals', goalId));
     return snap.exists() ? { id: snap.id, ...snap.data() } as Goal : null;
@@ -631,8 +700,19 @@ export const setDailyTrackingStatus = async (mid: string, item: any, d: Date, ch
 // --- NOTES ---
 export const onNotesUpdate = (cb: (n: Note[]) => void) => onFamilyDataUpdate<Note>('notes', cb);
 export const onNotebooksUpdate = (cb: (n: Notebook[]) => void) => onFamilyDataUpdate<Notebook>('notebooks', cb);
-export const addNotebook = async (data: any) => { const familyId = await getCurrentFamilyId(); const user = getAuth().currentUser; return addDoc(collection(db, 'notebooks'), { ...data, familyId, ownerId: user?.uid, createdAt: new Date().toISOString() }); };
-export const updateNotebook = (id: string, data: any) => updateDoc(doc(db, 'notebooks', id), data);
+const cleanDocData = (data: any) => {
+  if (!data || typeof data !== 'object') return data;
+  const cleaned: any = {};
+  for (const key of Object.keys(data)) {
+    if (data[key] !== undefined) {
+      cleaned[key] = data[key];
+    }
+  }
+  return cleaned;
+};
+
+export const addNotebook = async (data: any) => { const familyId = await getCurrentFamilyId(); const user = getAuth().currentUser; return addDoc(collection(db, 'notebooks'), cleanDocData({ ...data, familyId, ownerId: user?.uid, createdAt: new Date().toISOString() })); };
+export const updateNotebook = (id: string, data: any) => updateDoc(doc(db, 'notebooks', id), cleanDocData(data));
 export const deleteNotebook = async (id: string) => {
     try {
         const notesSnap = await getDocs(query(collection(db, 'notes'), where('notebookId', '==', id)));
@@ -644,8 +724,8 @@ export const deleteNotebook = async (id: string) => {
     }
     return deleteDoc(doc(db, 'notebooks', id));
 };
-export const addNoteToSection = async (fid: string, nbid: string, sid: string, data: any) => addDoc(collection(db, 'notes'), { ...data, familyId: fid, notebookId: nbid, sectionId: sid, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-export const updateNoteInSection = (nbid: string, nid: string, data: any) => updateDoc(doc(db, 'notes', nid), { ...data, updatedAt: new Date().toISOString() });
+export const addNoteToSection = async (fid: string, nbid: string, sid: string, data: any) => addDoc(collection(db, 'notes'), cleanDocData({ ...data, familyId: fid, notebookId: nbid, sectionId: sid, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }));
+export const updateNoteInSection = (nbid: string, nid: string, data: any) => updateDoc(doc(db, 'notes', nid), cleanDocData({ ...data, updatedAt: new Date().toISOString() }));
 export const deleteNoteFromSection = (nid: string) => deleteDoc(doc(db, 'notes', nid));
 
 // --- HABITS & RECURRENCE ---
@@ -666,49 +746,86 @@ export const updateHabitCompletion = async (taskId: string, day: Date, isComplet
     await updateDoc(taskRef, { completedDates, streak, bestStreak: Math.max(taskData.bestStreak || 0, streak) });
 };
 
-// --- SUBJECTS & TOPICS ---
-export const onSubjectsUpdate = (callback: (subjects: string[]) => void) => {
+// --- SHARED FAMILY MANAGEMENT SUBSCRIPTION ---
+const onFamilyManagementFieldUpdate = <T>(
+    fieldName: string,
+    fallbackValue: T,
+    callback: (value: T) => void
+): Unsubscribe => {
     const auth = getAuth();
-    return onAuthStateChanged(auth, (user) => {
-        if (!user) return callback([]);
-        return onSnapshot(doc(db, 'users', user.uid), async (userDoc) => {
-            const familyId = userDoc.data()?.familyId;
-            if (familyId) return onSnapshot(doc(db, 'familyManagement', familyId), (doc) => callback(doc.exists() ? doc.data().educationSubjects || [] : []));
-            else callback([]);
+    let active = true;
+    let userUnsub: Unsubscribe | null = null;
+    let mgmtUnsub: Unsubscribe | null = null;
+
+    const subscribeToFamilyMgmt = (fid: string) => {
+        if (mgmtUnsub) { mgmtUnsub(); mgmtUnsub = null; }
+        mgmtUnsub = onSnapshot(
+            doc(db, 'familyManagement', fid),
+            (mgmtSnap) => {
+                if (!active) return;
+                callback(mgmtSnap.exists() ? ((mgmtSnap.data()?.[fieldName] as T) ?? fallbackValue) : fallbackValue);
+            },
+            () => {
+                if (active) callback(fallbackValue);
+            }
+        );
+    };
+
+    const authUnsub = onAuthStateChanged(auth, (user) => {
+        if (userUnsub) { userUnsub(); userUnsub = null; }
+        if (mgmtUnsub) { mgmtUnsub(); mgmtUnsub = null; }
+        if (!active) return;
+
+        if (!user) {
+            callback(fallbackValue);
+            return;
+        }
+
+        if (cachedFamilyEntry && cachedFamilyEntry.uid === user.uid && cachedFamilyEntry.familyId) {
+            subscribeToFamilyMgmt(cachedFamilyEntry.familyId);
+            return;
+        }
+
+        let subscribedFid: string | null = null;
+        userUnsub = onSnapshot(doc(db, 'users', user.uid), (userDoc) => {
+            if (!active) return;
+            const fid = userDoc.data()?.familyId || null;
+            if (fid) cachedFamilyEntry = { uid: user.uid, familyId: fid };
+            if (fid && fid !== subscribedFid) {
+                subscribedFid = fid;
+                subscribeToFamilyMgmt(fid);
+            } else if (!fid) {
+                if (mgmtUnsub) { mgmtUnsub(); mgmtUnsub = null; }
+                subscribedFid = null;
+                callback(fallbackValue);
+            }
         });
     });
+
+    return () => {
+        active = false;
+        authUnsub();
+        if (userUnsub) userUnsub();
+        if (mgmtUnsub) mgmtUnsub();
+    };
 };
+
+// --- SUBJECTS & TOPICS ---
+export const onSubjectsUpdate = (callback: (subjects: string[]) => void) =>
+    onFamilyManagementFieldUpdate<string[]>('educationSubjects', [], callback);
 export const updateSubjects = async (subjects: string[]) => {
     const familyId = await getCurrentFamilyId();
     if (familyId) await setDoc(doc(db, 'familyManagement', familyId), { educationSubjects: subjects }, { merge: true });
 };
-export const onTopicsUpdate = (callback: (topics: string[]) => void) => {
-    const auth = getAuth();
-    return onAuthStateChanged(auth, (user) => {
-        if (!user) return callback([]);
-        return onSnapshot(doc(db, 'users', user.uid), async (userDoc) => {
-            const familyId = userDoc.data()?.familyId;
-            if (familyId) return onSnapshot(doc(db, 'familyManagement', familyId), (doc) => callback(doc.exists() ? doc.data().educationTopics || [] : []));
-            else callback([]);
-        });
-    });
-};
+export const onTopicsUpdate = (callback: (topics: string[]) => void) =>
+    onFamilyManagementFieldUpdate<string[]>('educationTopics', [], callback);
 export const updateTopics = async (topics: string[]) => {
     const familyId = await getCurrentFamilyId();
     if (familyId) await setDoc(doc(db, 'familyManagement', familyId), { educationTopics: topics }, { merge: true });
 };
 
-export const onCurriculumMapUpdate = (callback: (map: Record<string, string[]>) => void) => {
-    const auth = getAuth();
-    return onAuthStateChanged(auth, (user) => {
-        if (!user) return callback({});
-        return onSnapshot(doc(db, 'users', user.uid), async (userDoc) => {
-            const familyId = userDoc.data()?.familyId;
-            if (familyId) return onSnapshot(doc(db, 'familyManagement', familyId), (doc) => callback(doc.exists() ? doc.data().educationCurriculumMap || {} : {}));
-            else callback({});
-        });
-    });
-};
+export const onCurriculumMapUpdate = (callback: (map: Record<string, string[]>) => void) =>
+    onFamilyManagementFieldUpdate<Record<string, string[]>>('educationCurriculumMap', {}, callback);
 
 export const updateCurriculumMap = async (map: Record<string, string[]>) => {
     const familyId = await getCurrentFamilyId();
@@ -716,15 +833,29 @@ export const updateCurriculumMap = async (map: Record<string, string[]>) => {
 };
 
 // --- MEMORIZATION ---
-export const onMemorizationItemsUpdate = (cb: (s: MemorizationItem[]) => void) => onFamilyDataUpdate<MemorizationItem>('memorizationItems', cb);
-export const onMemorizationProgressUpdate = (cb: (s: MemorizationProgress[]) => void) => onFamilyDataUpdate<MemorizationProgress>('memorizationProgress', cb);
+export const onMemorizationItemsUpdate = (cb: (s: MemorizationItem[]) => void, familyId?: string | null) => onFamilyDataUpdate<MemorizationItem>('memorizationItems', cb, false, undefined, undefined, familyId);
+export const onMemorizationProgressUpdate = (cb: (s: MemorizationProgress[]) => void, familyId?: string | null) => onFamilyDataUpdate<MemorizationProgress>('memorizationProgress', cb, false, undefined, undefined, familyId);
 export const addMemorizationItem = async (data: any) => { const familyId = await getCurrentFamilyId(); return addDoc(collection(db, 'memorizationItems'), { ...data, familyId }); };
 export const updateMemorizationItem = (id: string, data: any) => updateDoc(doc(db, 'memorizationItems', id), data);
 export const deleteMemorizationItem = (id: string) => deleteDoc(doc(db, 'memorizationItems', id));
 export const updateMemorizationProgress = async (itemId: string, memberId: string, completed: boolean) => {
     const familyId = await getCurrentFamilyId();
     const id = `${memberId}_${itemId}`;
-    await setDoc(doc(db, 'memorizationProgress', id), { familyId, memberId, itemId, completed, completedAt: completed ? new Date().toISOString() : null }, { merge: true });
+    const completedAt = completed ? new Date().toISOString() : null;
+    await setDoc(doc(db, 'memorizationProgress', id), { familyId, memberId, itemId, completed, completedAt }, { merge: true });
+    // Also update any legacy auto-ID documents for the same member & item so queries stay consistent
+    if (familyId) {
+        const snap = await getDocs(query(collection(db, 'memorizationProgress'), where('familyId', '==', familyId), where('memberId', '==', memberId), where('itemId', '==', itemId)));
+        const batch = writeBatch(db);
+        let hasExtra = false;
+        snap.docs.forEach((d) => {
+            if (d.id !== id) {
+                batch.update(d.ref, { completed, completedAt });
+                hasExtra = true;
+            }
+        });
+        if (hasExtra) await batch.commit();
+    }
 };
 export const removeMemorizationProgress = async (itemId: string, memberId: string) => {
     const familyId = await getCurrentFamilyId();
@@ -754,23 +885,23 @@ export const deleteAllMemorizationItems = async () => {
 
 // --- PRAYER ---
 export const onSinglePrayerProgressUpdate = (mid: string, cb: (p: PrayerProgress | null) => void) => onSnapshot(doc(db, 'prayerProgress', mid), d => cb(d.exists() ? {id:d.id, ...d.data()} as any : null));
-export const onPrayerProgressUpdate = (cb: (p: PrayerProgress[]) => void) => onFamilyDataUpdate<PrayerProgress>('prayerProgress', cb);
+export const onPrayerProgressUpdate = (cb: (p: PrayerProgress[]) => void, familyId?: string | null) => onFamilyDataUpdate<PrayerProgress>('prayerProgress', cb, false, undefined, undefined, familyId);
 export const updatePrayerProgress = async (memberId: string, completions: any) => {
     const familyId = await getCurrentFamilyId();
     await setDoc(doc(db, 'prayerProgress', memberId), { familyId, memberId, completions }, { merge: true });
 };
 
 // --- MEAL PLAN & RECIPES ---
-export const onMealPlanUpdate = (cb: (m: MealPlan) => void) => onFamilyDataUpdate<any>('mealPlans', (docs) => {
+export const onMealPlanUpdate = (cb: (m: MealPlan) => void, familyId?: string | null) => onFamilyDataUpdate<any>('mealPlans', (docs) => {
     const plan: MealPlan = {};
     docs.forEach(d => { plan[d.id] = d; });
     cb(plan);
-});
+}, false, undefined, undefined, familyId);
 export const updateMealPlan = async (date: string, plan: any) => {
     const familyId = await getCurrentFamilyId();
     await setDoc(doc(db, 'mealPlans', date), { ...plan, familyId });
 };
-export const onRecipesUpdate = (cb: (r: Recipe[]) => void) => onFamilyDataUpdate<Recipe>('recipes', cb);
+export const onRecipesUpdate = (cb: (r: Recipe[]) => void, familyId?: string | null) => onFamilyDataUpdate<Recipe>('recipes', cb, false, undefined, undefined, familyId);
 export const addRecipe = async (data: any) => { 
     const familyId = await getCurrentFamilyId(); 
     const ref = await addDoc(collection(db, 'recipes'), { ...data, familyId });
@@ -780,14 +911,14 @@ export const updateRecipe = (id: string, data: any) => updateDoc(doc(db, 'recipe
 export const deleteRecipe = (id: string) => deleteDoc(doc(db, 'recipes', id));
 
 // --- CALORIE LOGS ---
-export const onCalorieLogsUpdate = (cb: (l: CalorieLog[]) => void) => onFamilyDataUpdate<CalorieLog>('calorieLogs', cb);
+export const onCalorieLogsUpdate = (cb: (l: CalorieLog[]) => void, familyId?: string | null) => onFamilyDataUpdate<CalorieLog>('calorieLogs', cb, false, undefined, undefined, familyId);
 export const upsertCalorieLog = async (data: any) => {
     const familyId = await getCurrentFamilyId();
     await setDoc(doc(db, 'calorieLogs', data.id), { ...data, familyId }, { merge: true });
 };
 
 // --- SHOPPING LISTS ---
-export const onShoppingListsUpdate = (cb: (l: ShoppingList[]) => void) => onFamilyDataUpdate<ShoppingList>('shoppingLists', cb);
+export const onShoppingListsUpdate = (cb: (l: ShoppingList[]) => void, familyId?: string | null) => onFamilyDataUpdate<ShoppingList>('shoppingLists', cb, false, undefined, undefined, familyId);
 export const addShoppingList = async (name: string, icon: string, colorId?: string) => {
     const familyId = await getCurrentFamilyId();
     return addDoc(collection(db, 'shoppingLists'), { name, icon, colorId: colorId || 'ocean', items: [], boughtItems: [], familyId, createdAt: new Date().toISOString() });
@@ -796,7 +927,25 @@ export const updateShoppingList = (id: string, data: any) => updateDoc(doc(db, '
 export const deleteShoppingList = (id: string) => deleteDoc(doc(db, 'shoppingLists', id));
 export const addShoppingListItemToList = async (listId: string, item: any) => {
     const listRef = doc(db, 'shoppingLists', listId);
-    await updateDoc(listRef, { items: arrayUnion({ ...item, id: Date.now().toString(), isBought: false, createdAt: new Date().toISOString() }) });
+    const payload = {
+        ...item,
+        id: item?.id || `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        isBought: false,
+        createdAt: item?.createdAt || new Date().toISOString(),
+    };
+    await updateDoc(listRef, { items: arrayUnion(payload) });
+};
+export const addShoppingListItemsToList = async (listId: string, items: any[]) => {
+    if (!items || items.length === 0) return;
+    const listRef = doc(db, 'shoppingLists', listId);
+    const now = Date.now();
+    const payloads = items.map((item, idx) => ({
+        ...item,
+        id: item?.id || `${now}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        isBought: false,
+        createdAt: item?.createdAt || new Date(now + idx).toISOString(),
+    }));
+    await updateDoc(listRef, { items: arrayUnion(...payloads) });
 };
 export const toggleShoppingListItemStatusInList = async (listId: string, itemId: string, isBought: boolean) => {
     const listRef = doc(db, 'shoppingLists', listId);
@@ -844,19 +993,39 @@ export const deleteShoppingListItemFromList = async (listId: string, itemId: str
     const item = items.find((i: any) => i.id === itemId);
     if (item) await updateDoc(listRef, { [field]: arrayRemove(item) });
 };
-
-// --- TAGS ---
-export const onTagsUpdate = (collectionName: string, callback: (tags: string[]) => void) => {
-    const auth = getAuth();
-    return onAuthStateChanged(auth, (user) => {
-        if (!user) return callback([]);
-        return onSnapshot(doc(db, 'users', user.uid), async (userDoc) => {
-            const familyId = userDoc.data()?.familyId;
-            if (familyId) return onSnapshot(doc(db, 'familyManagement', familyId), (doc) => callback(doc.exists() ? doc.data()[collectionName] || [] : []));
-            else callback([]);
-        });
+export const deleteMultipleShoppingListItemsFromList = async (listId: string, itemIds: string[], fromBought: boolean) => {
+    const listRef = doc(db, 'shoppingLists', listId);
+    const snap = await getDoc(listRef);
+    if (!snap.exists()) return;
+    const field = fromBought ? 'boughtItems' : 'items';
+    const items = snap.data()[field] || [];
+    const idSet = new Set(itemIds);
+    const remaining = items.filter((i: any) => !idSet.has(i.id));
+    await updateDoc(listRef, { [field]: remaining });
+};
+export const moveMultipleShoppingListItemsToBought = async (listId: string, itemIds: string[]) => {
+    const listRef = doc(db, 'shoppingLists', listId);
+    const snap = await getDoc(listRef);
+    if (!snap.exists()) return;
+    const items = snap.data().items || [];
+    const boughtItems = snap.data().boughtItems || [];
+    const idSet = new Set(itemIds);
+    const moving = items.filter((i: any) => idSet.has(i.id)).map((i: any) => ({ ...i, isBought: true, boughtAt: new Date().toISOString() }));
+    const remaining = items.filter((i: any) => !idSet.has(i.id));
+    await updateDoc(listRef, {
+        items: remaining,
+        boughtItems: [...moving, ...boughtItems],
     });
 };
+export const clearBoughtItemsFromList = async (listId: string) => {
+    const listRef = doc(db, 'shoppingLists', listId);
+    await updateDoc(listRef, { boughtItems: [] });
+};
+
+// --- TAGS & LIBRARY CATEGORIES ---
+
+export const onTagsUpdate = (collectionName: string, callback: (tags: string[]) => void) =>
+    onFamilyManagementFieldUpdate<string[]>(collectionName, [], callback);
 export const updateTags = async (collectionName: string, tags: string[]) => {
     const familyId = await getCurrentFamilyId();
     if (familyId) await setDoc(doc(db, 'familyManagement', familyId), { [collectionName]: tags }, { merge: true });
@@ -870,6 +1039,127 @@ export const deleteTag = async (collectionName: string, tag: string, type: strin
         const currentTags = snap.data()[collectionName] || [];
         await updateDoc(docRef, { [collectionName]: currentTags.filter((t: string) => t !== tag) });
     }
+};
+
+const commitBookTagUpdates = async (updates: Array<{ ref: any; tags: string[] }>) => {
+    for (let i = 0; i < updates.length; i += 400) {
+        const chunk = updates.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach((item) => batch.update(item.ref, { tags: item.tags }));
+        await batch.commit();
+    }
+};
+
+export const addLibraryCategory = async (categoryName: string): Promise<string | null> => {
+    const clean = categoryName.trim();
+    if (!clean) return null;
+    const familyId = await getCurrentFamilyId();
+    if (!familyId) return null;
+    const docRef = doc(db, 'familyManagement', familyId);
+    const snap = await getDoc(docRef);
+    const currentTags: string[] = snap.exists() ? (snap.data()?.libraryTags || []) : [];
+    const existing = currentTags.find((t) => t.toLowerCase() === clean.toLowerCase());
+    if (existing) return existing;
+    await setDoc(docRef, { libraryTags: [...currentTags, clean] }, { merge: true });
+    return clean;
+};
+
+export const renameLibraryCategory = async (oldName: string, newName: string): Promise<{ updatedBooks: number }> => {
+    const cleanOld = oldName.trim();
+    const cleanNew = newName.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) {
+        return { updatedBooks: 0 };
+    }
+    const familyId = await getCurrentFamilyId();
+    if (!familyId) return { updatedBooks: 0 };
+
+    const mgmtRef = doc(db, 'familyManagement', familyId);
+    const mgmtSnap = await getDoc(mgmtRef);
+    const currentTags: string[] = mgmtSnap.exists() ? (mgmtSnap.data()?.libraryTags || []) : [];
+    const nextTags = Array.from(
+        new Set(
+            (currentTags.includes(cleanOld)
+                ? currentTags.map((t) => (t === cleanOld ? cleanNew : t))
+                : [...currentTags, cleanNew]
+            ).filter(Boolean)
+        )
+    );
+    await setDoc(mgmtRef, { libraryTags: nextTags }, { merge: true });
+
+    const booksSnap = await getDocs(query(collection(db, 'mediaItems'), where('familyId', '==', familyId)));
+    const updates: Array<{ ref: any; tags: string[] }> = [];
+    booksSnap.docs.forEach((bookDoc) => {
+        const data = bookDoc.data() as any;
+        if (Array.isArray(data.tags) && data.tags.includes(cleanOld)) {
+            const nextBookTags = Array.from(
+                new Set<string>((data.tags as string[]).map((t: string) => (t === cleanOld ? cleanNew : t)).filter(Boolean))
+            );
+            updates.push({ ref: bookDoc.ref, tags: nextBookTags });
+        }
+    });
+    if (updates.length > 0) {
+        await commitBookTagUpdates(updates);
+    }
+    return { updatedBooks: updates.length };
+};
+
+export const deleteLibraryCategory = async (tagName: string, removeFromBooks = true): Promise<{ updatedBooks: number }> => {
+    const clean = tagName.trim();
+    if (!clean) return { updatedBooks: 0 };
+    const familyId = await getCurrentFamilyId();
+    if (!familyId) return { updatedBooks: 0 };
+
+    const mgmtRef = doc(db, 'familyManagement', familyId);
+    const mgmtSnap = await getDoc(mgmtRef);
+    if (mgmtSnap.exists()) {
+        const currentTags: string[] = mgmtSnap.data()?.libraryTags || [];
+        await setDoc(
+            mgmtRef,
+            { libraryTags: currentTags.filter((t) => String(t).trim() !== clean) },
+            { merge: true }
+        );
+    }
+
+    if (!removeFromBooks) return { updatedBooks: 0 };
+
+    const booksSnap = await getDocs(query(collection(db, 'mediaItems'), where('familyId', '==', familyId)));
+    const updates: Array<{ ref: any; tags: string[] }> = [];
+    booksSnap.docs.forEach((bookDoc) => {
+        const data = bookDoc.data() as any;
+        if (Array.isArray(data.tags) && data.tags.some((t: string) => String(t).trim() === clean)) {
+            updates.push({
+                ref: bookDoc.ref,
+                tags: data.tags.filter((t: string) => String(t).trim() !== clean),
+            });
+        }
+    });
+    if (updates.length > 0) {
+        await commitBookTagUpdates(updates);
+    }
+    return { updatedBooks: updates.length };
+};
+
+export const clearAllLibraryCategories = async (removeFromBooks = true): Promise<{ updatedBooks: number }> => {
+    const familyId = await getCurrentFamilyId();
+    if (!familyId) return { updatedBooks: 0 };
+
+    const mgmtRef = doc(db, 'familyManagement', familyId);
+    await setDoc(mgmtRef, { libraryTags: [] }, { merge: true });
+
+    if (!removeFromBooks) return { updatedBooks: 0 };
+
+    const booksSnap = await getDocs(query(collection(db, 'mediaItems'), where('familyId', '==', familyId)));
+    const updates: Array<{ ref: any; tags: string[] }> = [];
+    booksSnap.docs.forEach((bookDoc) => {
+        const data = bookDoc.data() as any;
+        if (Array.isArray(data.tags) && data.tags.length > 0) {
+            updates.push({ ref: bookDoc.ref, tags: [] });
+        }
+    });
+    if (updates.length > 0) {
+        await commitBookTagUpdates(updates);
+    }
+    return { updatedBooks: updates.length };
 };
 
 // --- BADGES & SYSTEM ---
@@ -904,6 +1194,12 @@ export const deleteReadingSession = async (sessionId: string) => {
 };
 
 export const onAmbientSoundsUpdate = (cb: (s: AmbientSound[]) => void) => onFamilyDataUpdate<AmbientSound>('ambientSounds', cb);
+export const addAmbientSound = async (data: any) => {
+    const familyId = await getCurrentFamilyId();
+    if (familyId) return addDoc(collection(db, 'ambientSounds'), { ...data, familyId, createdAt: new Date().getTime() });
+};
+export const updateAmbientSound = (id: string, data: any) => updateDoc(doc(db, 'ambientSounds', id), removeUndefined(data));
+export const deleteAmbientSound = (id: string) => deleteDoc(doc(db, 'ambientSounds', id));
 
 // --- EZBERLER / FLASHCARDS ---
 export const onDecksUpdate = (cb: (data: Deck[]) => void) => onFamilyDataUpdate<Deck>('decks', cb);
@@ -942,35 +1238,45 @@ export const addBehaviorRecord = async (familyId: string, memberId: string, data
     createdBy: string;
     memberName: string;
 }) => {
-    // Save the record
-    const record: any = {
-        familyId,
-        memberId,
-        type: data.type,
-        title: data.title,
-        stars: data.stars,
-        createdBy: data.createdBy || 'Ebeveyn',
-        memberName: data.memberName,
-        createdAt: new Date().toISOString(),
-    };
-    if (data.note) record.note = data.note;
-    await addDoc(collection(db, 'behaviorRecords'), record);
+    const starsNum = Math.max(1, Number(data.stars) || 1);
 
-    // Update the member's star balance
+    // 1. Update the member's star balance in family document
     const familyRef = doc(db, 'families', familyId);
     const familySnap = await getDoc(familyRef);
     if (familySnap.exists()) {
         const members = familySnap.data().members || [];
-        const idx = members.findIndex((m: any) => m.id === memberId);
+        const idx = members.findIndex((m: any) => 
+            String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId))
+        );
         if (idx > -1) {
-            const currentBalance = members[idx].starBalance ?? 0;
-            const currentTotal = members[idx].totalStarsEarned ?? 0;
-            const delta = data.type === 'positive' ? data.stars : -data.stars;
+            const currentBalance = Number(members[idx].starBalance) || 0;
+            const currentTotal = Number(members[idx].totalStarsEarned) || 0;
+            const delta = data.type === 'positive' ? starsNum : -starsNum;
             const newBalance = Math.max(0, currentBalance + delta);
-            const newTotal = data.type === 'positive' ? currentTotal + data.stars : currentTotal;
+            const newTotal = data.type === 'positive' ? currentTotal + starsNum : currentTotal;
             members[idx] = { ...members[idx], starBalance: newBalance, totalStarsEarned: newTotal };
             await updateDoc(familyRef, { members });
         }
+    }
+
+    // 2. Save the record in behaviorRecords collection for history logging
+    try {
+        const record: any = {
+            familyId,
+            memberId,
+            type: data.type,
+            title: data.title,
+            stars: starsNum,
+            createdBy: data.createdBy || 'Ebeveyn',
+            memberName: data.memberName,
+            createdAt: new Date().toISOString(),
+        };
+        if (data.note) record.note = data.note;
+        const ref = await addDoc(collection(db, 'behaviorRecords'), record);
+        return ref.id;
+    } catch (recordErr) {
+        console.warn('Could not log behavior record:', recordErr);
+        return null;
     }
 };
 
@@ -988,7 +1294,7 @@ export const deleteBehaviorRecord = async (familyId: string, recordId: string) =
     const familySnap = await getDoc(familyRef);
     if (familySnap.exists()) {
         const members = familySnap.data().members || [];
-        const idx = members.findIndex((m: any) => m.id === memberId);
+        const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
         if (idx > -1) {
             const currentBalance = members[idx].starBalance ?? 0;
             const currentTotal = members[idx].totalStarsEarned ?? 0;
@@ -1056,7 +1362,7 @@ export const approveRewardClaim = async (familyId: string, claimId: string, memb
     const familySnap = await getDoc(familyRef);
     if (familySnap.exists()) {
         const members = familySnap.data().members || [];
-        const idx = members.findIndex((m: any) => m.id === memberId);
+        const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
         if (idx > -1) {
             const currentBalance = members[idx].starBalance ?? 0;
             members[idx] = { ...members[idx], starBalance: Math.max(0, currentBalance - starCost) };
@@ -1077,14 +1383,14 @@ export const rejectRewardClaim = async (claimId: string, resolvedBy: string) => 
 export const getFamilyRewardSettings = async (familyId: string): Promise<FamilyRewardSettings> => {
     const ref = doc(db, 'rewardSettings', familyId);
     const snap = await getDoc(ref);
-    if (snap.exists()) return { familyId, ...snap.data() } as FamilyRewardSettings;
+    if (snap.exists()) return { familyId, ...DEFAULT_REWARD_SETTINGS, ...snap.data() } as FamilyRewardSettings;
     return { familyId, ...DEFAULT_REWARD_SETTINGS };
 };
 
 export const onRewardSettingsUpdate = (familyId: string, callback: (s: FamilyRewardSettings) => void) => {
     const ref = doc(db, 'rewardSettings', familyId);
     return onSnapshot(ref, (snap) => {
-        if (snap.exists()) callback({ familyId, ...snap.data() } as FamilyRewardSettings);
+        if (snap.exists()) callback({ familyId, ...DEFAULT_REWARD_SETTINGS, ...snap.data() } as FamilyRewardSettings);
         else callback({ familyId, ...DEFAULT_REWARD_SETTINGS });
     });
 };
@@ -1135,7 +1441,7 @@ export const awardSticker = async (
     const familySnap = await getDoc(familyRef);
     if (familySnap.exists()) {
         const members = familySnap.data().members || [];
-        const idx = members.findIndex((m: any) => m.id === memberId);
+        const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
         if (idx > -1) {
             const currentStarBalance = Number(members[idx].starBalance) || 0;
             const currentStickerBalance = Number(members[idx].stickerBalance) || 0;
@@ -1181,7 +1487,7 @@ export const awardBigReward = async (
     const familySnap = await getDoc(familyRef);
     if (familySnap.exists()) {
         const members = familySnap.data().members || [];
-        const idx = members.findIndex((m: any) => m.id === memberId);
+        const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
         if (idx > -1) {
             const currentStickerBalance = Number(members[idx].stickerBalance) || 0;
             const currentTotalBigRewards = Number(members[idx].totalBigRewardsEarned) || 0;
@@ -1214,7 +1520,7 @@ export const removeSticker = async (
     const familySnap = await getDoc(familyRef);
     if (familySnap.exists()) {
         const members = familySnap.data().members || [];
-        const idx = members.findIndex((m: any) => m.id === memberId);
+        const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
         if (idx > -1) {
             const stickerBalance = Math.max(0, (members[idx].stickerBalance ?? 0) - count);
             members[idx] = { ...members[idx], stickerBalance };

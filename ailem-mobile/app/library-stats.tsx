@@ -9,7 +9,7 @@ import type { UserLibrary, ReadingSession, Book } from '../lib/data';
 
 export default function LibraryStatsScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, familyId } = useAuth();
 
   const [userLibrary, setUserLibrary] = useState<UserLibrary | null>(null);
   const [readingSessions, setReadingSessions] = useState<ReadingSession[]>([]);
@@ -25,7 +25,7 @@ export default function LibraryStatsScreen() {
 
     const setup = async () => {
        unsubLib = onSingleUserLibraryUpdate(user.uid, setUserLibrary);
-       unsubSessions = onReadingSessionsUpdate(setReadingSessions);
+       if (familyId) unsubSessions = onReadingSessionsUpdate(familyId, setReadingSessions);
        unsubBooks = onBooksUpdate(setBooks);
        setTimeout(() => setIsLoading(false), 500);
     };

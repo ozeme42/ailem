@@ -1,21 +1,25 @@
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { 
-  Target, Notebook, Timer, Heart, 
+  Notebook, Heart, 
   Settings, LogOut, ChevronRight, UserCircle,
-  BookOpen, Wallet, CheckSquare, Calendar as CalendarIcon, 
-  ShoppingCart, GraduationCap, Sparkles, BookMarked
+  Wallet, CheckSquare, Calendar as CalendarIcon, 
+  Sparkles, BookMarked, Flame, Star,
+  Headphones, Activity, PlaySquare,
+  Bot, PackagePlus, ListChecks, Timer
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../context/auth-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useColorScheme } from 'nativewind';
+import { useAppTheme } from '../../constants/theme';
 
 export default function MoreScreen() {
   const router = useRouter();
   const { logout, user } = useAuth();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const { theme } = useAppTheme();
 
   const { width: winWidth, height: winHeight } = useWindowDimensions();
   const isTablet = Math.min(winWidth, winHeight) >= 600;
@@ -31,52 +35,61 @@ export default function MoreScreen() {
 
   // Theme tokens
   const t = {
-    bg: isDark ? '#0f172a' : '#f1f5f9',
-    headerBg: isDark ? ['#1e293b', '#0f172a'] as [string, string] : ['#ffffff', '#f1f5f9'] as [string, string],
-    titleColor: isDark ? '#f1f5f9' : '#0f172a',
-    subtitleColor: isDark ? '#64748b' : '#94a3b8',
-    sectionTitleColor: isDark ? '#94a3b8' : '#64748b',
-    settingsBg: isDark ? '#1e293b' : '#ffffff',
-    settingsBorder: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)',
-    settingsTitle: isDark ? '#e2e8f0' : '#1e293b',
-    settingsDesc: isDark ? '#64748b' : '#94a3b8',
-    divider: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)',
-    chevronColor: isDark ? '#475569' : '#cbd5e1',
-    sectionLabelColor: isDark ? '#64748b' : '#94a3b8',
+    bg: theme.bg,
+    headerBg: isDark ? ['#0d131f', '#090d16'] as [string, string] : ['#ffffff', '#f8fafc'] as [string, string],
+    titleColor: theme.textPrimary,
+    subtitleColor: theme.textMuted,
+    sectionTitleColor: theme.textSecondary,
+    settingsBg: theme.card,
+    settingsBorder: theme.cardBorder,
+    settingsTitle: theme.textPrimary,
+    settingsDesc: theme.textMuted,
+    divider: theme.cardBorderSubtle,
+    chevronColor: theme.textMuted,
+    sectionLabelColor: theme.textMuted,
   };
 
-  // Grouped features with gradient color pairs
+  // Grouped features with gradient color pairs (consolidated without redundant tabs/pages)
   const sections = [
     {
-      title: 'Planlama & Organizasyon',
+      title: 'Planlama & Görevler',
       items: [
-        { name: 'Takvim', desc: 'Etkinlikler & Programlar', icon: CalendarIcon, gradient: ['#f59e0b', '#f97316'] as [string, string], route: '/calendar' },
-        { name: 'Görevler', desc: 'Ev İşleri & Atamalar', icon: CheckSquare, gradient: ['#92400e', '#b45309'] as [string, string], route: '/tasks' },
-        { name: 'Hedefler', desc: 'Aile Hedefleri', icon: Target, gradient: ['#eab308', '#f59e0b'] as [string, string], route: '/goals' },
+        { name: 'Takvim', desc: 'Etkinlikler & Hatırlatıcılar', icon: CalendarIcon, gradient: ['#f59e0b', '#f97316'] as [string, string], route: '/calendar' },
+        { name: 'Görevler', desc: 'Ev İşleri & Aile Görevleri', icon: CheckSquare, gradient: ['#6366f1', '#4f46e5'] as [string, string], route: '/tasks' },
+        { name: 'Alışkanlıklar & Hedefler', desc: 'Günlük Zincirler & Hedefler', icon: Flame, gradient: ['#ea580c', '#f97316'] as [string, string], route: '/habits' },
+        { name: 'Takip Tablosu', desc: 'Rutinler & Günlük İlerleme', icon: ListChecks, gradient: ['#0284c7', '#0369a1'] as [string, string], route: '/tracking' },
       ],
     },
     {
-      title: 'Eğitim & Gelişim',
+      title: 'Finans & Yaşam',
       items: [
-        { name: 'Eğitim Paneli', desc: 'Dersler & Sınavlar', icon: GraduationCap, gradient: ['#7c3aed', '#8b5cf6'] as [string, string], route: '/education' },
-        { name: 'Kitaplık', desc: 'Okunan Kitaplar', icon: BookOpen, gradient: ['#0d9488', '#14b8a6'] as [string, string], route: '/library' },
-        { name: 'Notlar', desc: 'Defterler & Notlar', icon: Notebook, gradient: ['#d97706', '#f59e0b'] as [string, string], route: '/notes' },
+        { name: 'Bütçe & Faturalar', desc: 'Gelir, Gider & Fatura Yönetimi', icon: Wallet, gradient: ['#9333ea', '#a855f7'] as [string, string], route: '/budget-main' },
+        { name: 'Yemek & Menü', desc: 'Haftalık Aile Menüsü & Tarifler', icon: Heart, gradient: ['#0f766e', '#14b8a6'] as [string, string], route: '/meal-plan' },
+        { name: 'Kalori & Sağlık', desc: 'Günlük Besin & Kalori Takibi', icon: Activity, gradient: ['#e11d48', '#f43f5e'] as [string, string], route: '/calories' },
+        { name: 'İhtiyaç Listesi', desc: 'Acil & Gelecek İhtiyaçlar', icon: PackagePlus, gradient: ['#059669', '#047857'] as [string, string], route: '/needs' },
       ],
     },
     {
-      title: 'Maneviyat & İbadet',
+      title: 'Notlar & Odaklanma',
       items: [
-        { name: 'Ezberler', desc: 'Sure ve Dualar', icon: BookMarked, gradient: ['#0ea5e9', '#0284c7'] as [string, string], route: '/memorization' },
+        { name: 'Notlar & Defterler', desc: 'Kişisel & Ortak Defterler', icon: Notebook, gradient: ['#d97706', '#f59e0b'] as [string, string], route: '/notes' },
+        { name: 'Pomodoro Zamanlayıcı', desc: 'Odaklanma & Mola Sayaçları', icon: Timer, gradient: ['#ef4444', '#f97316'] as [string, string], route: '/pomodoro' },
+        { name: 'Yapay Zeka Asistanı', desc: 'Akıllı Aile Danışmanı & Fikirler', icon: Bot, gradient: ['#7c3aed', '#6d28d9'] as [string, string], route: '/ai-assistant' },
+        { name: 'Odak Sesleri', desc: 'Çalışma Ortamı & Doğa Sesleri', icon: Headphones, gradient: ['#0891b2', '#06b6d4'] as [string, string], route: '/ambient-sounds' },
       ],
     },
     {
-      title: 'Yaşam & Finans',
+      title: 'Çocuk & Maneviyat',
       items: [
-        { name: 'Alışveriş', desc: 'Haftalık Listeler', icon: ShoppingCart, gradient: ['#059669', '#10b981'] as [string, string], route: '/shopping' },
-        { name: 'Bütçe', desc: 'Gelir & Gider', icon: Wallet, gradient: ['#9333ea', '#a855f7'] as [string, string], route: '/budget-main' },
-        { name: 'Faturalar', desc: 'Fatura Takibi', icon: Timer, gradient: ['#16a34a', '#22c55e'] as [string, string], route: '/bills' },
-        { name: 'Yemek Tarifleri', desc: 'Aile Yemek Kitabı', icon: Heart, gradient: ['#0f766e', '#14b8a6'] as [string, string], route: '/yemek' },
-        { name: 'Odaklanma', desc: 'Pomodoro Sayacı', icon: Timer, gradient: ['#ea580c', '#f97316'] as [string, string], route: '/pomodoro' },
+        { name: 'Davranış & Ödül Marketi', desc: 'Yıldız Tablosu & Harcama Marketi', icon: Star, gradient: ['#f59e0b', '#f97316'] as [string, string], route: '/rewards' },
+        { name: 'Namaz Takibi', desc: 'Günlük Vakitler & Namaz Takibi', icon: Heart, gradient: ['#0d9488', '#14b8a6'] as [string, string], route: '/prayers' },
+        { name: 'Sure & Ezberler', desc: 'Kuran, Sure & Dua Ezberleri', icon: BookMarked, gradient: ['#0ea5e9', '#0284c7'] as [string, string], route: '/memorization' },
+      ],
+    },
+    {
+      title: 'Aile Medyası',
+      items: [
+        { name: 'Aile Videoları', desc: 'Özel Video Arşivi & Anılar', icon: PlaySquare, gradient: ['#e11d48', '#be185d'] as [string, string], route: '/videos' },
       ],
     },
   ];

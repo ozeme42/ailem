@@ -69,7 +69,7 @@ export default function TransactionTemplatesScreen() {
       Alert.alert('Hata', 'Şablon adı boş olamaz.');
       return;
     }
-    const amt = parseFloat(tempAmount) || 0;
+    const amt = parseFloat(tempAmount.replace(',', '.')) || 0;
     
     try {
       const dataToSave = { name: tempName.trim(), type: tempType, amount: amt, category: tempCategory, accountId: tempAccountId };

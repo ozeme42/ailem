@@ -9,6 +9,7 @@ export function cn(...inputs: ClassValue[]) {
 
 
 export function getEffectiveMonth(txDate: string, accountId: string | undefined, accounts: Account[]): string {
+  if (!txDate || typeof txDate !== 'string') return '';
   if (!accountId) return txDate.substring(0, 7);
   
   const account = accounts.find(a => a.id === accountId);
@@ -18,8 +19,13 @@ export function getEffectiveMonth(txDate: string, accountId: string | undefined,
 
   const txDay = parseInt(txDate.substring(8, 10), 10);
   if (txDay > account.statementDate) {
-    const nextMonth = addMonths(parseISO(txDate), 1);
-    return format(nextMonth, 'yyyy-MM');
+    try {
+      const parsed = parseISO(txDate);
+      if (!isNaN(parsed.getTime())) {
+        const nextMonth = addMonths(parsed, 1);
+        return format(nextMonth, 'yyyy-MM');
+      }
+    } catch {}
   }
   
   return txDate.substring(0, 7);
@@ -34,6 +40,7 @@ export function getTransactionsForMonth(
 
   // 1. Direct transactions in this effective month
   for (const tx of transactions) {
+    if (!tx.date || typeof tx.date !== 'string') continue;
     const effMonth = getEffectiveMonth(tx.date, tx.accountId, accounts);
     if (effMonth === monthStr) {
       result.push(tx);
@@ -42,9 +49,12 @@ export function getTransactionsForMonth(
 
   // 2. Recurring transactions from previous months
   for (const tx of transactions) {
-    if (!tx.isRecurring) continue;
+    if (!tx.isRecurring || !tx.date || typeof tx.date !== 'string') continue;
+    if (tx.skippedMonths && Array.isArray(tx.skippedMonths) && tx.skippedMonths.includes(monthStr)) {
+      continue;
+    }
     const startEffMonth = getEffectiveMonth(tx.date, tx.accountId, accounts);
-    if (startEffMonth < monthStr) {
+    if (startEffMonth && startEffMonth < monthStr) {
       const virtualId = `${tx.id}_rec_${monthStr}`;
       const alreadyHasDirect = transactions.some(
         other => other.id === virtualId || (other.installmentDetails?.originalTransactionId === tx.id && getEffectiveMonth(other.date, other.accountId, accounts) === monthStr)

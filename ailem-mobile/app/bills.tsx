@@ -49,7 +49,7 @@ export default function BillsScreen() {
            <ChevronLeft size={24} color="#64748b" />
         </TouchableOpacity>
         <Text className="text-2xl font-bold text-slate-900 dark:text-white">Faturalar</Text>
-        <TouchableOpacity className="bg-indigo-500 w-10 h-10 rounded-full items-center justify-center shadow-sm">
+        <TouchableOpacity onPress={() => router.push('/budget-main')} className="bg-indigo-500 w-10 h-10 rounded-full items-center justify-center shadow-sm">
           <Plus size={24} color="white" />
         </TouchableOpacity>
       </View>

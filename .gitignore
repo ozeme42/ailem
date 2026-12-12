@@ -46,6 +46,7 @@ firestore-debug.log
 .vercel
 .env*
 *.apk
+.c/
 scratch/
 temp_*.txt
 *.tmp

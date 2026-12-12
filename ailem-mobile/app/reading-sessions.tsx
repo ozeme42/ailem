@@ -2,6 +2,7 @@ import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Alert } fr
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
 import { onReadingSessionsUpdate, deleteReadingSession } from '../lib/dataService';
+import { useAuth } from '../context/auth-context';
 import { ReadingSession } from '../lib/data';
 import { BookOpenCheck, ChevronLeft, Clock, Trash2 } from 'lucide-react-native';
 import { useRouter, Stack } from 'expo-router';
@@ -12,8 +13,10 @@ export default function ReadingSessionsScreen() {
   const [sessions, setSessions] = useState<ReadingSession[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const { familyId } = useAuth();
 
   useEffect(() => {
+    if (!familyId) return;
     let unsubscribe: any;
     try {
       unsubscribe = onReadingSessionsUpdate(familyId, (data: ReadingSession[]) => {

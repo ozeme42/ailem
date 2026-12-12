@@ -8,7 +8,7 @@ import { tr } from 'date-fns/locale';
 import { LineChart } from 'react-native-chart-kit';
 
 import { onTransactionsUpdate, onAccountsUpdate } from '../lib/dataService';
-import { Account, Transaction, getEffectiveMonth } from '../lib/data';
+import { Account, Transaction, getTransactionsForMonth } from '../lib/data';
 
 const { width } = Dimensions.get('window');
 
@@ -56,19 +56,25 @@ export default function BudgetReportsScreen() {
   }, []);
 
   // Balance
-  const totalBalance = useMemo(() => accounts.reduce((sum, acc) => sum + acc.balance, 0), [accounts]);
+  const totalBalance = useMemo(() => {
+    const assets = accounts
+      .filter((a) => a.type === 'cash' || a.type === 'bank' || a.type === 'other')
+      .reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
+    const debts = accounts
+      .filter((a) => a.type === 'credit-card' || a.type === 'debt')
+      .reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
+    return assets - debts;
+  }, [accounts]);
 
-  // Generate last 6 months stats
+  // Generate last 6 months stats (including recurring transactions)
   const monthlyStats = useMemo(() => {
     const stats = [];
     for (let i = 5; i >= 0; i--) {
       const d = subMonths(new Date(), i);
-      const start = startOfMonth(d);
-      const end = endOfMonth(d);
       const monthStr = format(d, 'yyyy-MM');
-      const mtx = transactions.filter(tx => tx.isApplied && getEffectiveMonth(tx.date, tx.accountId, accounts) === monthStr);
-      const income = mtx.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-      const expense = mtx.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      const mtx = getTransactionsForMonth(transactions, monthStr, accounts);
+      const income = mtx.filter(t => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const expense = mtx.filter(t => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0);
       stats.push({
         month: format(d, 'MMM', { locale: tr }),
         income,
@@ -77,7 +83,7 @@ export default function BudgetReportsScreen() {
       });
     }
     return stats;
-  }, [transactions]);
+  }, [transactions, accounts]);
 
   const overallStats = useMemo(() => {
     const totalIncome = monthlyStats.reduce((sum, s) => sum + s.income, 0);

@@ -3,16 +3,14 @@ import { View, Text, TouchableOpacity, ScrollView, Image, Alert } from 'react-na
 import { LinearGradient } from 'expo-linear-gradient';
 import { format, isToday, parseISO, subDays } from 'date-fns';
 import { tr } from 'date-fns/locale';
-import { Clock, Flame, BrainCircuit, PlaySquare, BookOpen, ListChecks, Heart, Check, GraduationCap, ChevronRight } from 'lucide-react-native';
+import { Clock, Flame, BrainCircuit, PlaySquare, BookOpen, ListChecks, Heart, Check } from 'lucide-react-native';
 import { useAuth } from '../context/auth-context';
-import { FamilyMember, Task, Test, StudyAssignment, UserLibrary, MemorizationProgress, MemorizationItem, Book as BookType, PrayerProgress, Video } from '../lib/data';
+import { FamilyMember, Task, UserLibrary, MemorizationProgress, MemorizationItem, Book as BookType, PrayerProgress, Video } from '../lib/data';
 import { updateTask, updateHabitCompletion, updatePrayerProgress, updateFamilyMemberInFamily } from '../lib/dataService';
 
 interface MemberDashboardCardProps {
   member: FamilyMember;
   tasks: Task[];
-  tests: Test[];
-  studyAssignments: StudyAssignment[];
   userLibraries: UserLibrary[];
   books: BookType[];
   videos: Video[];
@@ -23,8 +21,8 @@ interface MemberDashboardCardProps {
   onNavigate: (route: string, params?: any) => void;
 }
 
-export default function MemberDashboardCard({
-  member, tasks, tests, studyAssignments, userLibraries, books, videos,
+function MemberDashboardCard({
+  member, tasks, userLibraries, books, videos,
   memorizationItems, memorizationProgress, prayerProgress, isDark, onNavigate
 }: MemberDashboardCardProps) {
   const { familyId } = useAuth();
@@ -35,7 +33,7 @@ export default function MemberDashboardCard({
   const border = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)';
 
   const {
-    habits, pendingTasks, pendingTests, pendingStudies, readingBooks, pendingVideos, pendingMemorization, todaysPrayers
+    habits, pendingTasks, readingBooks, pendingVideos, pendingMemorization, todaysPrayers
   } = useMemo(() => {
     const today = new Date();
     const todayKey = format(today, 'yyyy-MM-dd');
@@ -43,8 +41,6 @@ export default function MemberDashboardCard({
     
     const habits = memberTasks.filter(t => t.isRecurring);
     const otherTasks = memberTasks.filter(t => !t.isRecurring);
-    const memberTests = tests.filter(t => t.studentId === member.id && t.status === 'Atandı');
-    const memberStudies = studyAssignments.filter(s => s.studentId === member.id && s.status === 'assigned');
     
     const memberLib = userLibraries.find(l => l.memberId === member.id);
     const readingBooks = (memberLib?.books || []).filter(b => b.status === 'reading').map(b => {
@@ -67,8 +63,8 @@ export default function MemberDashboardCard({
       completed: todaysCompletions.includes(p)
     }));
 
-    return { habits, pendingTasks: otherTasks, pendingTests: memberTests, pendingStudies: memberStudies, readingBooks, pendingVideos, pendingMemorization, todaysPrayers };
-  }, [member.id, tasks, tests, studyAssignments, userLibraries, books, videos, memorizationItems, memorizationProgress, prayerProgress]);
+    return { habits, pendingTasks: otherTasks, readingBooks, pendingVideos, pendingMemorization, todaysPrayers };
+  }, [member.id, tasks, userLibraries, books, videos, memorizationItems, memorizationProgress, prayerProgress]);
 
   const lastSevenDays = Array.from({ length: 7 }).map((_, i) => subDays(new Date(), i)).reverse();
 
@@ -107,7 +103,7 @@ export default function MemberDashboardCard({
     } catch (e) { Alert.alert('Hata', 'Namaz kaydedilemedi'); }
   };
 
-  const isEmpty = habits.length === 0 && pendingTasks.length === 0 && pendingTests.length === 0 && pendingStudies.length === 0 && readingBooks.length === 0 && pendingVideos.length === 0 && pendingMemorization.length === 0 && todaysPrayers.filter(p => !p.completed).length === 0;
+  const isEmpty = habits.length === 0 && pendingTasks.length === 0 && readingBooks.length === 0 && pendingVideos.length === 0 && pendingMemorization.length === 0 && todaysPrayers.filter(p => !p.completed).length === 0;
 
   if (isEmpty) {
     return (
@@ -250,42 +246,13 @@ export default function MemberDashboardCard({
       )}
 
       {/* 6. YAPILACAKLAR */}
-      {(pendingTests.length > 0 || pendingStudies.length > 0 || pendingTasks.length > 0) && (
+      {pendingTasks.length > 0 && (
         <View style={{ padding: 16, borderRadius: 24, backgroundColor: isDark ? 'rgba(99,102,241,0.1)' : 'rgba(224,231,255,0.5)', borderWidth: 1, borderColor: isDark ? 'rgba(99,102,241,0.2)' : 'rgba(99,102,241,0.2)' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 }}>
             <ListChecks size={16} color="#4f46e5" />
             <Text style={{ color: '#4f46e5', fontWeight: '900', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1 }}>Yapılacaklar</Text>
           </View>
           <View style={{ gap: 10 }}>
-            {/* Tests & Studies */}
-            {pendingTests.map(t => (
-              <TouchableOpacity key={t.id} onPress={() => onNavigate('/education')} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: bgCard, borderRadius: 16, padding: 12, borderWidth: 1, borderColor: border }}>
-                <View style={{ width: 4, height: '100%', backgroundColor: '#8b5cf6', borderRadius: 2, position: 'absolute', left: 0 }} />
-                <View style={{ backgroundColor: isDark ? 'rgba(139,92,246,0.2)' : '#ede9fe', padding: 6, borderRadius: 8, marginLeft: 8 }}>
-                  <GraduationCap size={16} color="#8b5cf6" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: textMain, fontWeight: '800', fontSize: 13 }}>{t.title || `${t.subject} - Sınav`}</Text>
-                  <Text style={{ color: '#8b5cf6', fontSize: 9, fontWeight: '900', textTransform: 'uppercase', marginTop: 2 }}>{t.subject}</Text>
-                </View>
-                <ChevronRight size={16} color={textMuted} />
-              </TouchableOpacity>
-            ))}
-            
-            {pendingStudies.map(s => (
-              <TouchableOpacity key={s.id} onPress={() => onNavigate('/education')} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: bgCard, borderRadius: 16, padding: 12, borderWidth: 1, borderColor: border }}>
-                <View style={{ width: 4, height: '100%', backgroundColor: '#3b82f6', borderRadius: 2, position: 'absolute', left: 0 }} />
-                <View style={{ backgroundColor: isDark ? 'rgba(59,130,246,0.2)' : '#dbeafe', padding: 6, borderRadius: 8, marginLeft: 8 }}>
-                  <BookOpen size={16} color="#3b82f6" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: textMain, fontWeight: '800', fontSize: 13 }}>{s.topic}</Text>
-                  <Text style={{ color: '#3b82f6', fontSize: 9, fontWeight: '900', textTransform: 'uppercase', marginTop: 2 }}>{s.subject} • Çalışma</Text>
-                </View>
-                <ChevronRight size={16} color={textMuted} />
-              </TouchableOpacity>
-            ))}
-
             {/* Tasks */}
             {pendingTasks.map(t => (
               <TouchableOpacity key={t.id} onPress={() => handleTaskCompletion(t)} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: bgCard, borderRadius: 16, padding: 12, borderWidth: 1, borderColor: border }}>
@@ -307,3 +274,5 @@ export default function MemberDashboardCard({
     </View>
   );
 }
+
+export default React.memo(MemberDashboardCard);

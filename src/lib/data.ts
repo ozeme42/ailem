@@ -77,6 +77,32 @@ export interface BehaviorRecord {
   createdBy: string;
 }
 
+export interface RewardItem {
+  id: string;
+  familyId: string;
+  title: string;
+  starCost: number;
+  emoji: string;
+  description?: string;
+  isActive: boolean;
+  color?: string;
+}
+
+export interface RewardClaim {
+  id: string;
+  familyId: string;
+  memberId: string;
+  memberName: string;
+  rewardId: string;
+  rewardTitle: string;
+  rewardEmoji: string;
+  starCost: number;
+  status: 'pending' | 'approved' | 'rejected';
+  claimedAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
 export interface StickerRecord {
   id?: string;
   familyId: string;
@@ -136,9 +162,15 @@ export interface Task {
   title: string;
   assigneeId: string;
   points: number;
+  startDate?: string;
   dueDate: string;
   completed: boolean;
   category: 'Ev İşleri' | 'Okul' | 'Kişisel' | 'Aile' | 'Görev';
+  rewardStars?: number;
+  penaltyStars?: number;
+  streakBonusEvery?: number;
+  streakBonusStars?: number;
+  missedDates?: string[];
   subtasks?: Subtask[];
   notes?: string;
   photo?: string;
@@ -239,6 +271,17 @@ export type MealPlan = {
   }
 }
 
+export interface CalorieEntry {
+    id: string;
+    name: string;
+    type: 'food' | 'exercise';
+    calories: number;
+    protein?: number;
+    carbs?: number;
+    fat?: number;
+    memberId?: string;
+}
+
 export interface CalorieLog {
     id: string;
     familyId: string;
@@ -247,6 +290,7 @@ export interface CalorieLog {
     protein: number;
     carbs: number;
     fat: number;
+    entries?: CalorieEntry[];
 }
 
 // Goals / Roadmaps
@@ -354,6 +398,8 @@ export interface Note {
     username?: string;
     password?: string;
     passwordCategory?: string;
+    memberId?: string;
+    isShared?: boolean;
 }
 
 export interface NotebookSection {
@@ -374,6 +420,8 @@ export interface Notebook {
     color?: string;
     password?: string;
     parentId?: string; // NEW: For nested sub-folders
+    memberId?: string;
+    isShared?: boolean;
     sections: NotebookSection[];
     createdAt: string;
 }
@@ -682,6 +730,7 @@ export interface Transaction {
         total: number;
         originalTransactionId: string;
     };
+    skippedMonths?: string[];
 }
 
 export interface TransactionTemplate {
@@ -699,6 +748,7 @@ export interface BudgetCategory {
     familyId: string;
     name: string;
     icon: string;
+    color?: string;
     type: 'income' | 'expense';
     limit?: number;
 }

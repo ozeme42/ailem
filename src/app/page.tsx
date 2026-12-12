@@ -5,19 +5,19 @@ import {
   CheckSquare, Calendar, BookOpen, ShoppingCart, UtensilsCrossed, 
   PlusCircle, ListChecks, Check, Users, Target, User, Flame, 
   BarChart2, BookCheck, ChevronRight, LayoutDashboard, 
-  Settings2, Pencil, Sparkles, Trophy, Star, Bell, Menu, ArrowLeft, GraduationCap, Sun, Moon, PlaySquare 
+  Settings2, Pencil, Sparkles, Trophy, Star, Bell, Menu, ArrowLeft, Sun, Moon, PlaySquare 
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useAuth } from "@/components/auth-provider";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
-import { FamilyMember, ShoppingList, MealPlan, CalendarEvent, Task, UserLibrary, Book, Test, StudyAssignment, Goal, GoalSection, StudyPlan, MemorizationProgress, MemorizationItem, PrayerProgress, Video, ReadingSession, TrackedBook } from "@/lib/data";
+import { FamilyMember, ShoppingList, MealPlan, CalendarEvent, Task, UserLibrary, Book, Goal, GoalSection, MemorizationProgress, MemorizationItem, PrayerProgress, Video, ReadingSession } from "@/lib/data";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NewFamilyMemberForm } from "@/components/new-family-member-form";
 import { EditFamilyMemberForm } from "@/components/edit-family-member-form";
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { onShoppingListsUpdate, onMealPlanUpdate, onCalendarEventsUpdate, onTasksUpdate, onUserLibrariesUpdate, onBooksUpdate, onTestsUpdate, onStudyAssignmentsUpdate, onGoalsUpdate, updateGoal, onStudyPlansUpdate, addBookToMemberLibrary, onMemorizationItemsUpdate, onMemorizationProgressUpdate, onPrayerProgressUpdate, onVideosUpdate, onReadingSessionsUpdate, onTrackedBooksUpdate, updateBook, updateTags, onTagsUpdate } from "@/lib/dataService";
+import { onShoppingListsUpdate, onMealPlanUpdate, onCalendarEventsUpdate, onTasksUpdate, onUserLibrariesUpdate, onBooksUpdate, onGoalsUpdate, updateGoal, addBookToMemberLibrary, onMemorizationItemsUpdate, onMemorizationProgressUpdate, onPrayerProgressUpdate, onVideosUpdate, onReadingSessionsUpdate, updateBook, updateTags, onTagsUpdate } from "@/lib/dataService";
 import { format, isWithinInterval, startOfMonth, endOfMonth, parseISO, compareAsc, isFuture, differenceInDays, isToday, startOfWeek, endOfWeek, addDays, subMonths, addMonths } from "date-fns";
 import Link from "next/link";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { tr } from 'date-fns/locale';
 import Image from "next/image";
 import { BookDetailDialog } from "@/components/book-detail-dialog";
+import { BookCoverImage } from "@/components/book-cover-image";
 import { useToast } from "@/hooks/use-toast";
 import { Progress } from "@/components/ui/progress";
 import { useForm } from 'react-hook-form';
@@ -84,9 +85,6 @@ export default function Home() {
   const [mealPlan, setMealPlan] = React.useState<MealPlan>({});
   const [calendarEvents, setCalendarEvents] = React.useState<CalendarEvent[]>([]);
   const [tasks, setTasks] = React.useState<Task[]>([]);
-  const [tests, setTests] = React.useState<Test[]>([]);
-  const [studyAssignments, setStudyAssignments] = React.useState<StudyAssignment[]>([]);
-  const [studyPlans, setStudyPlans] = React.useState<StudyPlan[]>([]);
   const [userLibraries, setUserLibraries] = React.useState<UserLibrary[]>([]);
   const [books, setBooks] = React.useState<Book[]>([]);
   const [videos, setVideos] = React.useState<Video[]>([]);
@@ -95,7 +93,6 @@ export default function Home() {
   const [memorizationProgress, setMemorizationProgress] = React.useState<MemorizationProgress[]>([]);
   const [prayerProgress, setPrayerProgress] = React.useState<PrayerProgress[]>([]);
   const [readingSessions, setReadingSessions] = React.useState<ReadingSession[]>([]);
-  const [trackedBooks, setTrackedBooks] = React.useState<TrackedBook[]>([]);
 
   const [viewingBook, setViewingBook] = React.useState<Book | null>(null);
   const [isAddBookDialogOpen, setIsAddBookDialogOpen] = React.useState(false);
@@ -129,9 +126,6 @@ export default function Home() {
       const unsubMeal = onMealPlanUpdate(setMealPlan);
       const unsubCalendar = onCalendarEventsUpdate(setCalendarEvents);
       const unsubTasks = onTasksUpdate(setTasks);
-      const unsubTests = onTestsUpdate(setTests);
-      const unsubStudyAssignments = onStudyAssignmentsUpdate(setStudyAssignments);
-      const unsubStudyPlans = onStudyPlansUpdate(setStudyPlans);
       const unsubBooks = onBooksUpdate(setBooks);
       const unsubVideos = onVideosUpdate(setVideos);
       const unsubGoals = onGoalsUpdate(setGoals);
@@ -140,14 +134,13 @@ export default function Home() {
       const unsubPrayerProgress = onPrayerProgressUpdate(setPrayerProgress);
       const unsubSessions = onReadingSessionsUpdate(setReadingSessions);
       const unsubLibraries = onUserLibrariesUpdate(familyId, setUserLibraries);
-      const unsubTrackedBooks = onTrackedBooksUpdate(setTrackedBooks);
       const unsubTags = onTagsUpdate("libraryTags", setAllTags);
 
       return () => {
-          unsubShopping(); unsubMeal(); unsubCalendar(); unsubTasks(); unsubTests();
-          unsubStudyAssignments(); unsubStudyPlans(); unsubLibraries(); unsubBooks();
+          unsubShopping(); unsubMeal(); unsubCalendar(); unsubTasks();
+          unsubLibraries(); unsubBooks();
           unsubVideos(); unsubGoals(); unsubMemorizationItems(); unsubMemorizationProgress();
-          unsubPrayerProgress(); unsubSessions(); unsubTrackedBooks(); unsubTags();
+          unsubPrayerProgress(); unsubSessions(); unsubTags();
       };
   }, [familyId]);
 
@@ -249,7 +242,7 @@ export default function Home() {
           if (bookData.pageCount === undefined) delete bookData.pageCount;
           
           const newTags = new Set([...allTags, ...(bookData.tags || [])]);
-          await updateTags(Array.from(newTags));
+          await updateTags("libraryTags", Array.from(newTags));
           await updateBook(editingBook.id, bookData);
           
           toast({ title: "Başarılı", description: "Kitap güncellendi.", className: "bg-emerald-100 text-emerald-800" });
@@ -270,15 +263,6 @@ export default function Home() {
       } catch (e) { toast({ title: "Hata", variant: "destructive" }); }
   };
   
-  const { pendingTests, pendingStudyAssignments } = React.useMemo(() => {
-      if (!activeMember) return { pendingTests: [], pendingStudyAssignments: [] };
-      const memberId = activeMember.id;
-      const memberTests = tests.filter(t => t.studentId === memberId && t.status === 'Atandı');
-      const memberStudyAssignments = studyAssignments.filter(a => a.studentId === memberId && a.status === 'assigned');
-      return { pendingTests: memberTests, pendingStudyAssignments: memberStudyAssignments };
-  }, [activeMember, tests, studyAssignments]);
-
-
   if (loading) return <div className="p-8 flex items-center justify-center min-h-screen bg-slate-50 dark:bg-slate-950"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div></div>;
 
 return (
@@ -301,7 +285,7 @@ return (
                 <Menu className="w-5 h-5" />
               </SidebarTrigger>
               <SidebarTrigger className={cn("hidden md:flex p-2.5 rounded-xl text-white", "bg-gradient-to-br from-indigo-500 to-purple-600 shadow-md shadow-indigo-500/20")}>
-                <GraduationCap className="w-5 h-5" />
+                <Sparkles className="w-5 h-5" />
               </SidebarTrigger>
               <div className="flex flex-col ml-1 md:ml-0">
                 <h1 className="text-lg md:text-xl font-black tracking-tight text-slate-800 dark:text-slate-100 leading-none">Özgürdere</h1>
@@ -324,10 +308,9 @@ return (
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <Link href="/education">
-                <Button variant="ghost" size="icon" className="rounded-full h-9 w-9 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 relative">
-                  <GraduationCap className="h-5 w-5" />
-                  {(pendingTests.length + pendingStudyAssignments.length) > 0 && <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900" />}
+              <Link href="/ai-assistant">
+                <Button variant="ghost" size="icon" className="rounded-full h-9 w-9 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 relative" title="Yapay Zeka Asistanı">
+                  <Sparkles className="h-5 w-5" />
                 </Button>
               </Link>
 
@@ -377,7 +360,7 @@ return (
             <div className="relative z-10 grid grid-cols-2 gap-2 mt-4">
               {[
                 { label: "Bekleyen Görev", value: tasks.filter(t => !t.completed).length, emoji: "📋" },
-                { label: "Eğitim Ödevleri",value: pendingTests.length + pendingStudyAssignments.length, emoji: "🎯" },
+                { label: "Yol Haritası",   value: goals.length,                           emoji: "🎯" },
                 { label: "Alışveriş",      value: shoppingSummary.totalPending,            emoji: "🛒" },
                 { label: "Kütüphane",      value: books.length,                            emoji: "📚" },
               ].map((item) => (
@@ -533,7 +516,7 @@ return (
                 </div>
                 <div>
                   <h3 className={cn("font-black text-sm", themeClasses.TEXT_MAIN)}>Notlar</h3>
-                  <p className={cn("text-[10px] font-medium", themeClasses.TEXT_MUTED)}>Çalışma notları</p>
+                  <p className={cn("text-[10px] font-medium", themeClasses.TEXT_MUTED)}>Kişisel & ortak notlar</p>
                 </div>
               </div>
             </Link>
@@ -546,7 +529,7 @@ return (
                 </div>
                 <div>
                   <h3 className={cn("font-black text-sm", themeClasses.TEXT_MAIN)}>Videolar</h3>
-                  <p className={cn("text-[10px] font-medium", themeClasses.TEXT_MUTED)}>Eğitim videoları</p>
+                  <p className={cn("text-[10px] font-medium", themeClasses.TEXT_MUTED)}>Aile video arşivi</p>
                 </div>
               </div>
             </Link>
@@ -576,10 +559,7 @@ return (
               {latestBooks.map(book => (
                 <div key={book.id} onClick={() => setViewingBook(book)} className="snap-start shrink-0 w-[88px] cursor-pointer active:scale-95 transition-transform group/book">
                   <div className="relative aspect-[2/3] rounded-2xl overflow-hidden shadow-md ring-1 ring-slate-200 dark:ring-slate-700 group-hover/book:-translate-y-1 transition-transform duration-300">
-                    <Image src={book.image || `https://placehold.co/300x450.png`} alt={book.title} width={300} height={450} className="w-full h-full object-cover" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2">
-                      <p className="text-white text-[9px] font-bold line-clamp-2 leading-tight">{book.title}</p>
-                    </div>
+                    <BookCoverImage uri={book.image} title={book.title} author={book.author} compact />
                   </div>
                 </div>
               ))}
@@ -818,11 +798,10 @@ return (
                 <div className={cn("rounded-[2rem] overflow-hidden shadow-sm", themeClasses.CARD_BG)}>
                   <div className="p-4 md:p-6">
                     <MemberDashboardCard
-                      member={activeMember} tasks={tasks} tests={tests}
-                      studyAssignments={studyAssignments} studyPlans={studyPlans}
+                      member={activeMember} tasks={tasks}
                       userLibraries={userLibraries} books={books} videos={videos}
                       memorizationItems={memorizationItems} memorizationProgress={memorizationProgress}
-                      prayerProgress={prayerProgress} trackedBooks={trackedBooks}
+                      prayerProgress={prayerProgress}
                     />
                   </div>
                 </div>

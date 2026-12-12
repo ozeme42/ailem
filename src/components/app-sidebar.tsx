@@ -4,9 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { 
-  Home, ListTodo, CalendarDays, Library, ChevronsRight, GraduationCap, 
+  Home, ListTodo, CalendarDays, Library, ChevronsRight, 
   ShoppingCart, UtensilsCrossed, Target, User, LogOut, 
-  CheckCircle, Notebook, Youtube, Columns3, Wallet, Timer, PanelLeft, ScrollText, X, Star, Trophy 
+  CheckCircle, Notebook, Youtube, Columns3, Wallet, Timer, PanelLeft, X, Star,
+  Flame, Activity, Headphones, Bot, PackagePlus
 } from "lucide-react";
 import { 
   Sidebar, SidebarHeader, SidebarContent, SidebarMenu, SidebarMenuItem, 
@@ -67,22 +68,25 @@ export function AppSidebar() {
     { href: "/", label: "Ana Sayfa", icon: Home },
     { href: "/calendar", label: "Takvim", icon: CalendarDays },
     { href: "/tasks", label: "Görevler", icon: ListTodo },
+    { href: "/habits", label: "Alışkanlıklar", icon: Flame },
     { href: "/rewards", label: "Davranış & Ödüller", icon: Star },
     { section: "Yaşam & İbadet" },
     { href: "/prayers", label: "Namaz Takibi", icon: MosqueIcon },
     { href: "/memorization", label: "Ezber Takibi", icon: CheckCircle },
     { href: "/goals", label: "Yol Haritaları", icon: Target },
-    { section: "Organizasyon" },
+    { section: "Organizasyon & Sağlık" },
     { href: "/shopping", label: "Alışveriş", icon: ShoppingCart },
+    { href: "/needs", label: "İhtiyaç Listesi", icon: PackagePlus },
     { href: "/yemek", label: "Yemek Planı", icon: UtensilsCrossed },
+    { href: "/calories", label: "Kalori & Sağlık", icon: Activity },
     { href: "/budget", label: "Bütçe", icon: Wallet },
     { href: "/tracking", label: "Takip Tablosu", icon: Columns3 },
+    { section: "Notlar, Odak & Medya" },
+    { href: "/notes", label: "Notlar & Kasa", icon: Notebook },
     { href: "/pomodoro", label: "Pomodoro", icon: Timer },
-    { section: "Eğitim & Gelişim" },
-    { href: "/education", label: "Eğitim", icon: GraduationCap },
-    { href: "/education/summaries", label: "Özetler", icon: ScrollText },
-    { href: "/videos", label: "Video Dersler", icon: Youtube },
-    { href: "/notes", label: "Notlar", icon: Notebook },
+    { href: "/ambient-sounds", label: "Odak Sesleri", icon: Headphones },
+    { href: "/ai-assistant", label: "Yapay Zeka Asistanı", icon: Bot },
+    { href: "/videos", label: "Aile Videoları", icon: Youtube },
     { 
       href: "/library", 
       label: "Kütüphane", 

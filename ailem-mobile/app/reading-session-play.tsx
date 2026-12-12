@@ -288,8 +288,9 @@ const [timerMode, setTimerMode] = useState<'hourglass' | 'ring' | 'orb' | 'digit
     if (!familyId || !memberId || !bookId || !book) return;
 
     try {
+      const pageCount = book.pageCount || 100;
       const oldProgressPercent = await getUserBookProgress(memberId as string, bookId as string);
-      const oldPages = Math.round((oldProgressPercent / 100) * book.pageCount);
+      const oldPages = Math.round((oldProgressPercent / 100) * pageCount);
       
       let newPagesRead = pages;
       if (targetPage > oldPages && newPagesRead === 0) {
@@ -307,8 +308,8 @@ const [timerMode, setTimerMode] = useState<'hourglass' | 'ring' | 'orb' | 'digit
       });
 
       const newProgressPercent = targetPage > 0 
-        ? Math.min(100, Math.round((targetPage / book.pageCount) * 100))
-        : Math.min(100, Math.round(((oldPages + newPagesRead) / book.pageCount) * 100));
+        ? Math.min(100, Math.round((targetPage / pageCount) * 100))
+        : Math.min(100, Math.round(((oldPages + newPagesRead) / pageCount) * 100));
         
       const finalStatus = (newProgressPercent >= 100 && !book.isForChildren) ? 'finished' : 'reading';
 
@@ -366,7 +367,7 @@ const [timerMode, setTimerMode] = useState<'hourglass' | 'ring' | 'orb' | 'digit
 
       {/* ── IMMERSIVE BACKGROUND ── */}
       <View style={StyleSheet.absoluteFill}>
-        <Image source={{ uri: book.image }} style={styles.bgImage} blurRadius={Platform.OS === 'ios' ? 40 : 25} />
+        <Image source={{ uri: book.image }} style={styles.bgImage} blurRadius={Platform.OS === 'ios' ? 18 : 10} />
         <LinearGradient
           colors={['rgba(9, 9, 15, 0.4)', 'rgba(9, 9, 15, 0.9)', '#09090f']}
           locations={[0, 0.4, 1]}
@@ -1272,6 +1273,42 @@ const styles = StyleSheet.create({
   saveBtnText: {
     color: 'white',
     fontSize: 16,
+    fontWeight: '800',
+  },
+  settingGroup: {
+    marginBottom: 8,
+  },
+  modeCard: {
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modeCardActive: {
+    backgroundColor: 'rgba(52, 211, 153, 0.14)',
+    borderColor: '#34d399',
+  },
+  modeIconWrapper: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeIconWrapperActive: {
+    backgroundColor: 'rgba(52, 211, 153, 0.2)',
+  },
+  modeLabel: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  modeLabelActive: {
+    color: '#34d399',
     fontWeight: '800',
   },
 });

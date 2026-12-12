@@ -1,41 +1,110 @@
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Image, TextInput, Modal, StyleSheet, Dimensions, Animated, KeyboardAvoidingView, Platform, Alert, RefreshControl, useWindowDimensions, NativeModules } from 'react-native';
-import { useColorScheme } from 'nativewind';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useEffect, useState, useMemo, useRef } from 'react';
-import { useRouter } from 'expo-router';
-import { 
-  BookOpen, Star, Plus, Search, ChevronLeft, ChevronRight, BarChart2, Heart, X, 
-  Target, Clock, History, Calendar, Trash2, Edit, Play, CheckCircle, RotateCcw, Camera, Sparkles, BookOpenCheck, BookUp, Library, MoreVertical, Settings
-} from 'lucide-react-native';
+import {
+  addDays,
+  eachMonthOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  getYear,
+  isSameDay,
+  isValid,
+  isWithinInterval,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  subDays,
+} from 'date-fns';
+import { tr } from 'date-fns/locale';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
-
+import { useRouter } from 'expo-router';
+import {
+  BookOpen,
+  BookPlus,
+  BookUp,
+  Camera,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Edit3,
+  History,
+  ImagePlus,
+  Library,
+  MoreHorizontal,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Star,
+  Target,
+  Trash2,
+  X,
+} from 'lucide-react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  NativeModules,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import BookCoverImage, { normalizeBookCoverUri } from '../../components/BookCoverImage';
+import CoverSearchModal from '../../components/CoverSearchModal';
+import EditBookModal from '../../components/EditBookModal';
+import NewBookForm, { NewBookData } from '../../components/NewBookForm';
 import { useAuth } from '../../context/auth-context';
-import { 
-  onBooksUpdate, 
-  onUserLibrariesUpdate, 
-  updateUserBookStatus, 
-  removeBookFromMemberLibrary, 
-  addReadingSession, 
-  deleteReadingSession, 
+import { Book, FamilyMember, ReadingGoals, ReadingSession, UserLibrary } from '../../lib/data';
+import {
+  addBook,
+  addBookToMemberLibrary,
+  addReadingSession,
+  deleteReadingSession,
+  getReadingSessions,
+  onBooksUpdate,
   onReadingSessionsUpdate,
-  getReadingSessions, 
+  onTagsUpdate,
+  onUserLibrariesUpdate,
+  removeBookFromMemberLibrary,
+  updateBook,
   updateFamilyMemberInFamily,
-  uploadImageToStorage
+  updateTags,
+  updateUserBookStatus,
+  uploadImageToStorage,
 } from '../../lib/dataService';
-import { Book, UserLibrary, FamilyMember, ReadingGoals, ReadingSession } from '../../lib/data';
-import { format, parseISO, subDays, addDays, isSameDay, startOfWeek, endOfWeek, isWithinInterval, startOfMonth, endOfMonth, eachMonthOfInterval, getYear } from 'date-fns';
-import { tr } from 'date-fns/locale';
 
-const { width } = Dimensions.get('window');
+const FALLBACK_COVER = 'https://placehold.co/300x450/e2e8f0/64748b.png?text=Kitap';
 
-// CSS variables / Constants equivalent in React Native (Vibrant Glassmorphic Colors)
-const themeColors = {
-  PAGE_BG: 'bg-[#e8f8f5] dark:bg-[#0b1b18]',
-  CARD_BG: 'bg-white/60 dark:bg-white/5',
-  BORDER: 'border-white/80 dark:border-white/10',
-  TEXT_MAIN: 'text-slate-800 dark:text-slate-100',
-  TEXT_MUTED: 'text-slate-500 dark:text-slate-400',
+const safeParseSessionDate = (raw: any): Date | null => {
+  if (!raw) return null;
+  try {
+    if (typeof raw === 'string') {
+      const d = parseISO(raw);
+      return isValid(d) ? d : null;
+    }
+    if (typeof raw === 'object' && typeof raw.seconds === 'number') {
+      return new Date(raw.seconds * 1000);
+    }
+    if (raw instanceof Date && isValid(raw)) return raw;
+  } catch {
+    return null;
+  }
+  return null;
 };
 
 export default function LibraryScreen() {
@@ -44,21 +113,42 @@ export default function LibraryScreen() {
   const isLandscape = winWidth > winHeight;
   const isTabletLandscape = isTablet && isLandscape;
 
-  const [refreshing, setRefreshing] = useState(false);
-  const onRefresh = () => { setRefreshing(true); setTimeout(() => setRefreshing(false), 1200); };
   const router = useRouter();
-  const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = useColorScheme() === 'dark';
   const { familyId, familyMembers } = useAuth();
-  
-  // State
+
+  const palette = useMemo(
+    () => ({
+      bg: isDark ? '#090B12' : '#F4F5F9',
+      surface: isDark ? '#131624' : '#FFFFFF',
+      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
+      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
+      text: isDark ? '#F8FAFC' : '#0F172A',
+      muted: isDark ? '#94A3B8' : '#64748B',
+      subtle: isDark ? '#64748B' : '#94A3B8',
+      emerald: '#059669',
+      emeraldLight: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
+      emeraldText: isDark ? '#6EE7B7' : '#047857',
+      violet: '#6D28D9',
+      violetLight: isDark ? 'rgba(109, 40, 217, 0.24)' : '#EDE9FE',
+      violetText: isDark ? '#C4B5FD' : '#6D28D9',
+      amber: '#F59E0B',
+      amberLight: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
+      danger: '#E11D48',
+      dangerBg: isDark ? 'rgba(225, 29, 72, 0.18)' : '#FFE4E6',
+    }),
+    [isDark]
+  );
+
+  // Data state
   const [allBooks, setAllBooks] = useState<Book[]>([]);
   const [userLibraries, setUserLibraries] = useState<UserLibrary[]>([]);
   const [readingSessions, setReadingSessions] = useState<ReadingSession[]>([]);
   const [selectedMember, setSelectedMember] = useState<FamilyMember | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Modal Visibility
+  // Modals & sheets
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isProgressModalOpen, setIsProgressModalOpen] = useState(false);
@@ -66,334 +156,395 @@ export default function LibraryScreen() {
   const [isBookDetailModalOpen, setIsBookDetailModalOpen] = useState(false);
   const [isOptionsSheetOpen, setIsOptionsSheetOpen] = useState(false);
 
-  // Selected Items for Actions
   const [viewingBook, setViewingBook] = useState<any | null>(null);
   const [actionBook, setActionBook] = useState<any | null>(null);
   const [editingProgressForBook, setEditingProgressForBook] = useState<any | null>(null);
   const [childBookToFinish, setChildBookToFinish] = useState<any | null>(null);
-  
-  // Charts & Goals Period
+
+  // Charts & Period
   const [readingStatsPeriod, setReadingStatsPeriod] = useState<'weekly' | 'monthly'>('weekly');
   const [chartReferenceDate, setChartReferenceDate] = useState(new Date());
-  
-  // Progress Input
+
+  // Progress input
   const [progressInput, setProgressInput] = useState('');
   const [isUploadingSummary, setIsUploadingSummary] = useState(false);
+  const [isUpdatingCover, setIsUpdatingCover] = useState(false);
+  const [isCoverSearchOpen, setIsCoverSearchOpen] = useState(false);
+  const [allTags, setAllTags] = useState<string[]>([]);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isAddBookModalOpen, setIsAddBookModalOpen] = useState(false);
+  const [editingBook, setEditingBook] = useState<Book | null>(null);
   const [pendingSummaryImages, setPendingSummaryImages] = useState<string[]>([]);
   const [fullScreenImage, setFullScreenImage] = useState<string | null>(null);
 
-  // Goal Inputs
+  // Goal inputs
   const [dailyGoalPage, setDailyGoalPage] = useState('');
   const [weeklyGoalPage, setWeeklyGoalPage] = useState('');
   const [weeklyGoalBook, setWeeklyGoalBook] = useState('');
   const [monthlyGoalPage, setMonthlyGoalPage] = useState('');
   const [monthlyGoalBook, setMonthlyGoalBook] = useState('');
 
-  // 1. Initial Data Fetching
+  // Keep selectedMember synced cleanly with fresh familyMembers updates (e.g. goals changes)
   useEffect(() => {
-    if (familyMembers.length > 0 && !selectedMember) {
-      // Default to first member
+    if (familyMembers.length === 0) return;
+    if (!selectedMember) {
       setSelectedMember(familyMembers[0]);
+    } else {
+      const updated = familyMembers.find((m) => m.id === selectedMember.id);
+      if (updated && updated !== selectedMember) setSelectedMember(updated);
     }
-  }, [familyMembers, selectedMember]);
+  }, [familyMembers]);
 
   useEffect(() => {
-    let unsubscribeBooks = () => {};
-    let unsubscribeSessions = () => {};
-    let unsubscribeLibraries = () => {};
+    let unsubBooks = () => {};
+    let unsubTags = () => {};
+    let unsubSessions = () => {};
+    let unsubLibraries = () => {};
 
     try {
-      unsubscribeBooks = onBooksUpdate(setAllBooks);
+      unsubBooks = onBooksUpdate(setAllBooks);
+      unsubTags = onTagsUpdate('libraryTags', setAllTags);
       if (familyId) {
-        getReadingSessions(familyId).then(setReadingSessions).catch(console.error);
-        unsubscribeSessions = onReadingSessionsUpdate(familyId, setReadingSessions);
-        unsubscribeLibraries = onUserLibrariesUpdate(familyId, setUserLibraries);
+        getReadingSessions(familyId).then(setReadingSessions).catch(() => {});
+        unsubSessions = onReadingSessionsUpdate(familyId, setReadingSessions);
+        unsubLibraries = onUserLibrariesUpdate(familyId, setUserLibraries);
       }
       setLoading(false);
-    } catch (e) {
-      console.log('Error loading library data:', e);
+    } catch {
       setLoading(false);
     }
 
     return () => {
-      unsubscribeBooks();
-      unsubscribeSessions();
-      unsubscribeLibraries();
+      unsubBooks();
+      unsubTags();
+      unsubSessions();
+      unsubLibraries();
     };
   }, [familyId]);
 
-  // Sync book reading data to Android home screen widget
+  const openEditBookModal = (rawBook: any) => {
+    if (!rawBook?.id) return;
+    const canonical = allBooks.find((b) => b.id === rawBook.id) || (rawBook as Book);
+    setEditingBook(canonical);
+    if (isBookDetailModalOpen || isOptionsSheetOpen) {
+      setIsBookDetailModalOpen(false);
+      setIsOptionsSheetOpen(false);
+      setTimeout(() => {
+        setIsEditModalOpen(true);
+      }, 220);
+    } else {
+      setIsEditModalOpen(true);
+    }
+  };
+
+  const handleAddBookFromTab = async (formData: NewBookData) => {
+    try {
+      const { addToMemberLibrary: assignToMember, ...bookFields } = formData;
+      const createdRef = await addBook({
+        ...bookFields,
+        type: 'Kitap',
+        rating: 0,
+        image: bookFields.image || 'https://placehold.co/300x450.png',
+      });
+      if (bookFields.tags?.length) {
+        const merged = Array.from(new Set([...allTags, ...bookFields.tags]));
+        await updateTags('libraryTags', merged).catch(() => {});
+      }
+      if (assignToMember && familyId && selectedMember?.id && createdRef?.id) {
+        await addBookToMemberLibrary(familyId, selectedMember.id, createdRef.id).catch(() => {});
+      }
+      setIsAddBookModalOpen(false);
+      Alert.alert(
+        'Başarılı',
+        assignToMember && selectedMember
+          ? `"${bookFields.title}" eklendi ve ${selectedMember.name} listesine alındı.`
+          : `"${bookFields.title}" kütüphaneye eklendi.`
+      );
+    } catch {
+      Alert.alert('Hata', 'Kitap eklenirken bir sorun oluştu.');
+    }
+  };
+
+  const lastWidgetBookHashRef = useRef('');
+
+  // Sync reading progress to Android home screen widget
   useEffect(() => {
-    if (Platform.OS !== 'android' || !NativeModules.WidgetModule) return;
+    if (Platform.OS !== 'android' || typeof NativeModules.WidgetModule?.setBookData !== 'function') return;
     if (!familyMembers || allBooks.length === 0 || userLibraries.length === 0) return;
     try {
-      const widgetData = familyMembers.map(member => {
-        const lib = userLibraries.find(l => l.memberId === member.id);
-        const readingBooks = (lib?.books || [])
-          .filter(b => b.status === 'reading')
-          .slice(0, 3)
-          .map(b => {
-            const bookInfo = allBooks.find(bk => bk.id === b.bookId);
-            const totalPages = bookInfo?.pageCount || 0;
-            // progress is stored as 0-100 percentage
-            const progress = b.progress || 0;
-            const currentPage = totalPages > 0 ? Math.round((progress / 100) * totalPages) : 0;
-            return {
-              title: bookInfo?.title || 'Kitap',
-              author: bookInfo?.author || '',
-              imageUrl: bookInfo?.image || '',
-              progress,           // 0-100
-              currentPage,
-              totalPages
-            };
-          });
-        return { memberName: member.name, books: readingBooks };
-      }).filter(m => m.books.length > 0);
-      NativeModules.WidgetModule.setBookData(JSON.stringify(widgetData));
-    } catch (err) { console.log('Book widget sync error', err); }
+      const widgetData = familyMembers
+        .map((member) => {
+          const lib = userLibraries.find((l) => l.memberId === member.id);
+          const reading = (lib?.books || [])
+            .filter((b) => b.status === 'reading')
+            .slice(0, 3)
+            .map((b) => {
+              const info = allBooks.find((bk) => bk.id === b.bookId);
+              const totalPages = info?.pageCount || 0;
+              const progress = b.progress || 0;
+              const currentPage = totalPages > 0 ? Math.round((progress / 100) * totalPages) : 0;
+              return {
+                title: info?.title || 'Kitap',
+                author: info?.author || '',
+                imageUrl: normalizeBookCoverUri(info?.image) || '',
+                progress,
+                currentPage,
+                totalPages,
+              };
+            });
+          return { memberName: member.name, books: reading };
+        })
+        .filter((m) => m.books.length > 0);
+      const serialized = JSON.stringify(widgetData);
+      if (serialized !== lastWidgetBookHashRef.current) {
+        lastWidgetBookHashRef.current = serialized;
+        NativeModules.WidgetModule.setBookData(serialized);
+      }
+    } catch {}
   }, [allBooks, userLibraries, familyMembers]);
 
+  // Member book counts for pill badges
+  const memberBookCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    userLibraries.forEach((lib) => {
+      if (lib.memberId && lib.books) {
+        counts[lib.memberId] = lib.books.length;
+      }
+    });
+    return counts;
+  }, [userLibraries]);
 
-  // 2. Calculations (Exactly matching the web logic)
   const { readingBooks, toReadBooks, finishedBooks, stats } = useMemo(() => {
     if (!selectedMember) {
-      return { readingBooks: [], toReadBooks: [], finishedBooks: [], stats: { finished: 0, total: 0, reading: 0, toRead: 0 }};
+      return {
+        readingBooks: [],
+        toReadBooks: [],
+        finishedBooks: [],
+        stats: { finished: 0, total: 0, reading: 0, toRead: 0 },
+      };
     }
 
-    let allMemberBooks: any[] = [];
-    userLibraries.forEach(lib => {
+    let rawList: any[] = [];
+    userLibraries.forEach((lib) => {
       if (lib.memberId === selectedMember.id && lib.books) {
-        allMemberBooks = allMemberBooks.concat(lib.books);
+        rawList = rawList.concat(lib.books);
       }
     });
 
-    if (allMemberBooks.length === 0) {
-      return { readingBooks: [], toReadBooks: [], finishedBooks: [], stats: { finished: 0, total: 0, reading: 0, toRead: 0 }};
-    }
-
-    const uniqueBooks = new Map();
-    allMemberBooks.forEach(libBook => {
-      const bookDetail = allBooks.find(b => b.id === libBook.bookId);
-      if (bookDetail && !uniqueBooks.has(libBook.bookId)) {
-        uniqueBooks.set(libBook.bookId, { ...bookDetail, ...libBook });
+    const unique = new Map();
+    rawList.forEach((libBook) => {
+      const detail = allBooks.find((b) => b.id === libBook.bookId);
+      if (detail && !unique.has(libBook.bookId)) {
+        unique.set(libBook.bookId, { ...detail, ...libBook });
       }
     });
 
-    const myBookDetails = Array.from(uniqueBooks.values());
-
-    const reading = myBookDetails.filter((b: any) => b.status === 'reading')
+    const items = Array.from(unique.values());
+    const reading = items
+      .filter((b: any) => b.status === 'reading')
       .sort((a: any, b: any) => new Date(b.addedAt || 0).getTime() - new Date(a.addedAt || 0).getTime());
-    const toRead = myBookDetails.filter((b: any) => b.status === 'to-read')
+    const toRead = items
+      .filter((b: any) => b.status === 'to-read')
       .sort((a: any, b: any) => new Date(b.addedAt || 0).getTime() - new Date(a.addedAt || 0).getTime());
-    const finished = myBookDetails.filter((b: any) => b.status === 'finished')
-      .sort((a: any, b: any) => new Date(b.finishedAt || b.addedAt || 0).getTime() - new Date(a.finishedAt || a.addedAt || 0).getTime());
+    const finished = items
+      .filter((b: any) => b.status === 'finished')
+      .sort(
+        (a: any, b: any) =>
+          new Date(b.finishedAt || b.addedAt || 0).getTime() -
+          new Date(a.finishedAt || a.addedAt || 0).getTime()
+      );
 
-    const statistics = {
-      finished: finished.length,
-      reading: reading.length,
-      toRead: toRead.length,
-      total: myBookDetails.length,
+    return {
+      readingBooks: reading,
+      toReadBooks: toRead,
+      finishedBooks: finished,
+      stats: {
+        finished: finished.length,
+        reading: reading.length,
+        toRead: toRead.length,
+        total: items.length,
+      },
     };
-
-    return { readingBooks: reading, toReadBooks: toRead, finishedBooks: finished, stats: statistics };
   }, [selectedMember, userLibraries, allBooks]);
 
   const readingGoals = selectedMember?.readingGoals;
 
   const readingStatsByPeriod = useMemo(() => {
-    if (!selectedMember) return { weeklyChartData: [], monthlyPageData: [], weekLabel: "" };
+    if (!selectedMember) return { weeklyChartData: [], monthlyPageData: [], weekLabel: '' };
+    const memberSessions = readingSessions.filter((s) => s.memberId === selectedMember.id);
+    const weekStart = startOfWeek(chartReferenceDate, { weekStartsOn: 1 });
+    const weekEnd = endOfWeek(chartReferenceDate, { weekStartsOn: 1 });
 
-    const memberSessions = readingSessions.filter(s => s.memberId === selectedMember.id);
-    const today = chartReferenceDate; 
-
-    // Weekly calculation
-    const weekStart = startOfWeek(today, { weekStartsOn: 1 });
-    const weekEnd = endOfWeek(today, { weekStartsOn: 1 });
     const dailyPages = new Map<string, number>();
-    const weekDaysKeys = Array.from({ length: 7 }).map((_, i) => {
-      const day = addDays(weekStart, i);
-      const dayKey = format(day, 'yyyy-MM-dd');
-      dailyPages.set(dayKey, 0);
-      return dayKey;
+    const weekKeys = Array.from({ length: 7 }, (_, i) => {
+      const key = format(addDays(weekStart, i), 'yyyy-MM-dd');
+      dailyPages.set(key, 0);
+      return key;
     });
 
-    memberSessions.forEach(session => {
-      const sessionDate = parseISO(session.startTime);
-      if (isWithinInterval(sessionDate, { start: weekStart, end: weekEnd })) {
-        const dayKey = format(sessionDate, 'yyyy-MM-dd');
-        dailyPages.set(dayKey, (dailyPages.get(dayKey) || 0) + session.pagesRead);
+    memberSessions.forEach((session) => {
+      const sd = safeParseSessionDate(session.startTime);
+      if (sd && isWithinInterval(sd, { start: weekStart, end: weekEnd })) {
+        const key = format(sd, 'yyyy-MM-dd');
+        dailyPages.set(key, (dailyPages.get(key) || 0) + (session.pagesRead || 0));
       }
     });
 
-    const weeklyChartData = weekDaysKeys.map(dayKey => ({
-      day: format(parseISO(dayKey), 'EEE', { locale: tr }),
-      fullDate: format(parseISO(dayKey), 'd MMM', { locale: tr }),
-      pagesRead: dailyPages.get(dayKey) || 0,
+    const weeklyChartData = weekKeys.map((key) => ({
+      day: format(parseISO(key), 'EEE', { locale: tr }),
+      pagesRead: dailyPages.get(key) || 0,
       dailyGoal: readingGoals?.daily?.pages || 0,
     }));
 
-    // Monthly calculation
-    const currentYear = getYear(today);
-    const monthsOfYear = eachMonthOfInterval({
+    const currentYear = getYear(chartReferenceDate);
+    const months = eachMonthOfInterval({
       start: new Date(currentYear, 0, 1),
       end: new Date(currentYear, 11, 31),
     });
 
-    const monthlyPageData = monthsOfYear.map(month => {
-      const monthKey = format(month, 'MMM', { locale: tr });
-      const monthStart = startOfMonth(month);
-      const monthEnd = endOfMonth(month);
-
+    const monthlyPageData = months.map((m) => {
+      const mStart = startOfMonth(m);
+      const mEnd = endOfMonth(m);
       const pagesRead = memberSessions
-        .filter(s => {
-          const sessionDate = parseISO(s.startTime);
-          return isWithinInterval(sessionDate, { start: monthStart, end: monthEnd });
+        .filter((s) => {
+          const sd = safeParseSessionDate(s.startTime);
+          return sd ? isWithinInterval(sd, { start: mStart, end: mEnd }) : false;
         })
-        .reduce((sum, s) => sum + s.pagesRead, 0);
-      
-      return {
-        month: monthKey,
-        pagesRead,
-      };
+        .reduce((sum, s) => sum + (s.pagesRead || 0), 0);
+      return { month: format(m, 'MMM', { locale: tr }), pagesRead };
     });
 
-    const weekLabel = `${format(weekStart, 'd MMM', { locale: tr })} - ${format(weekEnd, 'd MMM', { locale: tr })}`;
+    const weekLabel = `${format(weekStart, 'd MMM', { locale: tr })} - ${format(
+      weekEnd,
+      'd MMM',
+      { locale: tr }
+    )}`;
 
     return { weeklyChartData, monthlyPageData, weekLabel };
   }, [readingSessions, selectedMember, chartReferenceDate, readingGoals]);
 
-  const monthlyGoalProgress = useMemo(() => {
-    if (!readingGoals?.monthly || !selectedMember) return { pages: 0, books: 0, pagesRead: 0, booksRead: 0 };
-    
-    const startOfMonthDate = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    const memberSessions = readingSessions.filter(s => s.memberId === selectedMember.id);
-    const monthlySessions = memberSessions.filter(s => parseISO(s.startTime) >= startOfMonthDate);
-    const pagesRead = monthlySessions.reduce((sum, s) => sum + s.pagesRead, 0);
-    
-    const finishedBookIds = new Set(
-      userLibraries.find(lib => lib.memberId === selectedMember.id)?.books
-        ?.filter(b => {
-          if (b.status !== 'finished' || !b.finishedAt) return false;
-          const finishedDate = parseISO(b.finishedAt);
-          return finishedDate >= startOfMonthDate;
-        })
-        .map(b => b.bookId) || []
-    );
-    const booksRead = finishedBookIds.size;
-
-    return {
-      pages: Math.min(100, (pagesRead / (readingGoals.monthly?.pages || 1)) * 100),
-      books: Math.min(100, (booksRead / (readingGoals.monthly?.books || 1)) * 100),
-      pagesRead,
-      booksRead
-    };
-  }, [readingGoals, readingSessions, userLibraries, selectedMember]);
-
   const weeklyGoalProgress = useMemo(() => {
-    if (!readingGoals?.weekly || !selectedMember) return { pages: 0, books: 0, pagesRead: 0, booksRead: 0 };
-    
-    const startOfWeekDate = startOfWeek(new Date(), { weekStartsOn: 1 });
-    const memberSessions = readingSessions.filter(s => s.memberId === selectedMember.id);
-    const weeklySessions = memberSessions.filter(s => parseISO(s.startTime) >= startOfWeekDate);
-    const pagesRead = weeklySessions.reduce((sum, s) => sum + s.pagesRead, 0);
-    
-    const finishedBookIds = new Set(
-      userLibraries.find(lib => lib.memberId === selectedMember.id)?.books
-        ?.filter(b => {
+    if (!readingGoals?.weekly || !selectedMember) {
+      return { pages: 0, books: 0, pagesRead: 0, booksRead: 0 };
+    }
+    const startW = startOfWeek(new Date(), { weekStartsOn: 1 });
+    const pagesRead = readingSessions
+      .filter((s) => {
+        if (s.memberId !== selectedMember.id) return false;
+        const sd = safeParseSessionDate(s.startTime);
+        return sd ? sd >= startW : false;
+      })
+      .reduce((sum, s) => sum + (s.pagesRead || 0), 0);
+
+    const finishedIds = new Set(
+      (userLibraries.find((l) => l.memberId === selectedMember.id)?.books || [])
+        .filter((b) => {
           if (b.status !== 'finished' || !b.finishedAt) return false;
-          const finishedDate = parseISO(b.finishedAt);
-          return finishedDate >= startOfWeekDate;
+          const fd = safeParseSessionDate(b.finishedAt);
+          return fd ? fd >= startW : false;
         })
-        .map(b => b.bookId) || []
+        .map((b) => b.bookId)
     );
-    const booksRead = finishedBookIds.size;
 
     return {
-      pages: Math.min(100, (pagesRead / (readingGoals.weekly?.pages || 1)) * 100),
-      books: Math.min(100, (booksRead / (readingGoals.weekly?.books || 1)) * 100),
+      pages: Math.min(100, (pagesRead / Math.max(1, readingGoals.weekly.pages || 1)) * 100),
+      books: Math.min(100, (finishedIds.size / Math.max(1, readingGoals.weekly.books || 1)) * 100),
       pagesRead,
-      booksRead
+      booksRead: finishedIds.size,
     };
   }, [readingGoals, readingSessions, userLibraries, selectedMember]);
 
-  // Helper: Record remaining unread pages as a reading session when finishing a book
+  const monthlyGoalProgress = useMemo(() => {
+    if (!readingGoals?.monthly || !selectedMember) {
+      return { pages: 0, books: 0, pagesRead: 0, booksRead: 0 };
+    }
+    const startM = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    const pagesRead = readingSessions
+      .filter((s) => {
+        if (s.memberId !== selectedMember.id) return false;
+        const sd = safeParseSessionDate(s.startTime);
+        return sd ? sd >= startM : false;
+      })
+      .reduce((sum, s) => sum + (s.pagesRead || 0), 0);
+
+    const finishedIds = new Set(
+      (userLibraries.find((l) => l.memberId === selectedMember.id)?.books || [])
+        .filter((b) => {
+          if (b.status !== 'finished' || !b.finishedAt) return false;
+          const fd = safeParseSessionDate(b.finishedAt);
+          return fd ? fd >= startM : false;
+        })
+        .map((b) => b.bookId)
+    );
+
+    return {
+      pages: Math.min(100, (pagesRead / Math.max(1, readingGoals.monthly.pages || 1)) * 100),
+      books: Math.min(100, (finishedIds.size / Math.max(1, readingGoals.monthly.books || 1)) * 100),
+      pagesRead,
+      booksRead: finishedIds.size,
+    };
+  }, [readingGoals, readingSessions, userLibraries, selectedMember]);
+
   const recordFinishBookSession = async (bookId: string) => {
     if (!selectedMember) return;
-    const bookDetail = allBooks.find(b => b.id === bookId);
-    if (!bookDetail) return;
+    const bookDetail = allBooks.find((b) => b.id === bookId);
+    if (!bookDetail || !bookDetail.pageCount) return;
 
-    const totalPages = bookDetail.pageCount || 0;
-    const sessionsForBook = readingSessions.filter(
-      s => s.memberId === selectedMember.id && s.bookId === bookId
-    );
-    const pagesRecordedInSessions = sessionsForBook.reduce(
-      (sum, s) => sum + (s.pagesRead || 0), 0
-    );
-
-    let unreadPages = 0;
-    if (totalPages > 0) {
-      unreadPages = Math.max(0, totalPages - pagesRecordedInSessions);
-    }
-
-    if (unreadPages > 0) {
-      try {
-        await addReadingSession({
-          memberId: selectedMember.id,
-          bookId: bookId,
-          startTime: new Date().toISOString(),
-          endTime: new Date().toISOString(),
-          durationSeconds: 0,
-          pagesRead: unreadPages,
-        });
-      } catch (e) {
-        console.log('Error adding reading session for remaining pages:', e);
-      }
+    const recorded = readingSessions
+      .filter((s) => s.memberId === selectedMember.id && s.bookId === bookId)
+      .reduce((sum, s) => sum + (s.pagesRead || 0), 0);
+    const unread = Math.max(0, bookDetail.pageCount - recorded);
+    if (unread > 0) {
+      await addReadingSession({
+        memberId: selectedMember.id,
+        bookId,
+        startTime: new Date().toISOString(),
+        endTime: new Date().toISOString(),
+        durationSeconds: 0,
+        pagesRead: unread,
+      }).catch(() => {});
     }
   };
 
-  // 3. Handlers
-  const handleUpdateStatus = async (bookId: string, newStatus: 'reading' | 'finished', progress?: number) => {
+  const handleUpdateStatus = async (
+    bookId: string,
+    newStatus: 'reading' | 'finished',
+    progress?: number
+  ) => {
     if (!familyId || !selectedMember) return;
-
     if (newStatus === 'finished') {
-      const bookDetail = allBooks.find(b => b.id === bookId);
-      if (bookDetail && bookDetail.isForChildren) {
-        setChildBookToFinish({ ...bookDetail, pendingProgress: progress });
+      const detail = allBooks.find((b) => b.id === bookId);
+      if (detail?.isForChildren) {
+        setChildBookToFinish({ ...detail, pendingProgress: progress });
         setIsFinishChildModalOpen(true);
         return;
       }
       await recordFinishBookSession(bookId);
     }
-
     try {
       await updateUserBookStatus(familyId, selectedMember.id, bookId, newStatus, progress ?? 100);
-      Alert.alert("Başarılı", "Durum başarıyla güncellendi.");
-    } catch (e) {
-      console.log('Error updating status:', e);
-      Alert.alert("Hata", "Durum güncellenirken bir sorun oluştu.");
+    } catch {
+      Alert.alert('Hata', 'Kitap durumu güncellenemedi.');
     }
   };
 
-  const handleRemoveFromLibrary = async (bookId: string) => {
+  const handleRemoveFromLibrary = (bookId: string) => {
     if (!familyId || !selectedMember) return;
-    Alert.alert(
-      "Kitabı Kaldır",
-      "Bu kitabı kütüphanenizden kaldırmak istediğinize emin misiniz?",
-      [
-        { text: "İptal", style: "cancel" },
-        { 
-          text: "Kaldır", 
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await removeBookFromMemberLibrary(familyId, selectedMember.id, bookId);
-            } catch(e) {
-              Alert.alert("Hata", "Kitap kaldırılırken sorun oluştu.");
-            }
+    Alert.alert('Kitabı Kaldır', 'Bu kitap kütüphanenizden kaldırılsın mı?', [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Kaldır',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await removeBookFromMemberLibrary(familyId, selectedMember.id, bookId);
+            setIsBookDetailModalOpen(false);
+          } catch {
+            Alert.alert('Hata', 'Kitap kaldırılamadı.');
           }
-        }
-      ]
-    );
+        },
+      },
+    ]);
   };
 
   const handleSaveGoals = async () => {
@@ -402,145 +553,130 @@ export default function LibraryScreen() {
       const newGoals: ReadingGoals = {
         daily: { pages: Number(dailyGoalPage) || 0 },
         weekly: { pages: Number(weeklyGoalPage) || 0, books: Number(weeklyGoalBook) || 0 },
-        monthly: { pages: Number(monthlyGoalPage) || 0, books: Number(monthlyGoalBook) || 0 }
+        monthly: { pages: Number(monthlyGoalPage) || 0, books: Number(monthlyGoalBook) || 0 },
       };
       await updateFamilyMemberInFamily(familyId, selectedMember.id, { readingGoals: newGoals });
       setIsGoalModalOpen(false);
-      Alert.alert("Başarılı", "Okuma hedefleri başarıyla güncellendi.");
-    } catch (e) {
-      Alert.alert("Hata", "Hedefler güncellenirken hata oluştu.");
+    } catch {
+      Alert.alert('Hata', 'Hedefler kaydedilemedi.');
     }
   };
 
   const handleSaveProgressSession = async () => {
     if (!familyId || !selectedMember || !editingProgressForBook) return;
     const targetPage = Number(progressInput);
-    
-    if (isNaN(targetPage) || targetPage < 0 || !editingProgressForBook.pageCount) {
-      Alert.alert("Hata", "Lütfen geçerli bir sayfa sayısı girin.");
+    const total = editingProgressForBook.pageCount || 0;
+    if (Number.isNaN(targetPage) || targetPage < 0 || !total) {
+      Alert.alert('Geçersiz Sayfa', 'Lütfen geçerli bir sayfa numarası girin.');
       return;
     }
 
-    const pagesReadCurrently = editingProgressForBook.pageCount && editingProgressForBook.progress 
-      ? Math.round((editingProgressForBook.progress / 100) * editingProgressForBook.pageCount) : 0;
-      
-    let newPagesRead = 0;
-    if (targetPage > pagesReadCurrently) {
-      newPagesRead = targetPage - pagesReadCurrently;
-    }
-
-    const newProgressPercentage = Math.round((targetPage / editingProgressForBook.pageCount) * 100);
+    const clampedTarget = Math.min(total, targetPage);
+    const prevPages = editingProgressForBook.progress
+      ? Math.round((editingProgressForBook.progress / 100) * total)
+      : 0;
+    const delta = Math.max(0, clampedTarget - prevPages);
+    const newPct = Math.min(100, Math.round((clampedTarget / total) * 100));
 
     try {
-      await addReadingSession({
-        memberId: selectedMember.id,
-        bookId: editingProgressForBook.id,
-        startTime: new Date().toISOString(),
-        endTime: new Date().toISOString(),
-        durationSeconds: 0,
-        pagesRead: newPagesRead,
-      });
-
-      const status = (newProgressPercentage >= 100 && !editingProgressForBook.isForChildren) ? 'finished' : 'reading';
-      await handleUpdateStatus(editingProgressForBook.id, status, newProgressPercentage);
-
+      if (delta > 0) {
+        await addReadingSession({
+          memberId: selectedMember.id,
+          bookId: editingProgressForBook.id,
+          startTime: new Date().toISOString(),
+          endTime: new Date().toISOString(),
+          durationSeconds: 0,
+          pagesRead: delta,
+        });
+      }
+      const nextStatus =
+        newPct >= 100 && !editingProgressForBook.isForChildren ? 'finished' : 'reading';
+      await handleUpdateStatus(editingProgressForBook.id, nextStatus, newPct);
       setIsProgressModalOpen(false);
       setProgressInput('');
       setEditingProgressForBook(null);
-      Alert.alert("Başarılı", `${newPagesRead} sayfa okuma oturumu kaydedildi!`);
-    } catch(e) {
-      Alert.alert("Hata", "İlerleme kaydedilirken hata oluştu.");
+    } catch {
+      Alert.alert('Hata', 'İlerleme kaydedilemedi.');
     }
   };
 
-  const handleDeleteSession = async (session: any) => {
-    Alert.alert(
-      "Kayıt Silinsin mi?",
-      "Bu okuma kaydını silmek istediğinize emin misiniz?",
-      [
-        { text: "İptal", style: "cancel" },
-        { 
-          text: "Sil", 
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteReadingSession(session.id);
-              
-              if (familyId && selectedMember && session.bookId && session.pagesRead) {
-                  const bookDetail = allBooks.find(b => b.id === session.bookId);
-                  const libBooks = userLibraries.find(l => l.memberId === selectedMember.id)?.books || [];
-                  const libBook = libBooks.find(b => b.bookId === session.bookId);
-                  
-                  if (bookDetail && libBook) {
-                      const currentProgress = libBook.progress || 0;
-                      const currentPages = Math.round((currentProgress / 100) * bookDetail.pageCount);
-                      const newPages = Math.max(0, currentPages - session.pagesRead);
-                      const newProgress = Math.round((newPages / bookDetail.pageCount) * 100);
-                      
-                      const newStatus = (newProgress >= 100 && !bookDetail.isForChildren) ? 'finished' : 'reading';
-                      await updateUserBookStatus(familyId, selectedMember.id, session.bookId, newStatus, newProgress);
-                  }
+  const handleDeleteSession = (session: any) => {
+    Alert.alert('Kaydı Sil', 'Bu okuma kaydı silinsin mi?', [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteReadingSession(session.id);
+            if (familyId && selectedMember && session.bookId && session.pagesRead) {
+              const detail = allBooks.find((b) => b.id === session.bookId);
+              const libBooks =
+                userLibraries.find((l) => l.memberId === selectedMember.id)?.books || [];
+              const libBook = libBooks.find((b) => b.bookId === session.bookId);
+              if (detail && libBook && detail.pageCount) {
+                const curPages = Math.round(((libBook.progress || 0) / 100) * detail.pageCount);
+                const nextPages = Math.max(0, curPages - session.pagesRead);
+                const nextPct = Math.round((nextPages / detail.pageCount) * 100);
+                const nextStatus =
+                  nextPct >= 100 && !detail.isForChildren ? 'finished' : 'reading';
+                await updateUserBookStatus(
+                  familyId,
+                  selectedMember.id,
+                  session.bookId,
+                  nextStatus,
+                  nextPct
+                );
               }
-            } catch(e) {
-              Alert.alert("Hata", "Kayıt silinirken sorun oluştu.");
             }
+          } catch {
+            Alert.alert('Hata', 'Kayıt silinemedi.');
           }
-        }
-      ]
-    );
+        },
+      },
+    ]);
   };
 
   const handleAddPhoto = async (fromCamera: boolean) => {
     try {
       if (fromCamera) {
-        const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
-        if (!permissionResult.granted) {
-          Alert.alert("Kamera İzni Gerekli", "Kitap özeti fotoğrafı çekebilmek için kameraya erişim izni vermelisiniz.");
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Kamera İzni', 'Özet fotoğrafı çekmek için kamera izni gerekiyor.');
           return;
         }
-        const result = await ImagePicker.launchCameraAsync({ quality: 0.8 });
-        if (!result.canceled && result.assets && result.assets.length > 0) {
-          setPendingSummaryImages(prev => [...prev, result.assets[0].uri]);
+        const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
+        if (!res.canceled && res.assets?.length) {
+          setPendingSummaryImages((p) => [...p, res.assets[0].uri]);
         }
       } else {
-        const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!permissionResult.granted) {
-          Alert.alert("Galeri İzni Gerekli", "Fotoğraf seçebilmek için galeriye erişim izni vermelisiniz.");
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Galeri İzni', 'Fotoğraf seçmek için galeri izni gerekiyor.');
           return;
         }
-        const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.8, allowsMultipleSelection: true });
-        if (!result.canceled && result.assets && result.assets.length > 0) {
-          const uris = result.assets.map(a => a.uri);
-          setPendingSummaryImages(prev => [...prev, ...uris]);
+        const res = await ImagePicker.launchImageLibraryAsync({
+          quality: 0.7,
+          allowsMultipleSelection: true,
+        });
+        if (!res.canceled && res.assets?.length) {
+          setPendingSummaryImages((p) => [...p, ...res.assets.map((a) => a.uri)]);
         }
       }
-    } catch (e) {
-      console.log('Error picking image:', e);
-    }
-  };
-
-  const handleRemovePendingPhoto = (indexToRemove: number) => {
-    setPendingSummaryImages(prev => prev.filter((_, idx) => idx !== indexToRemove));
+    } catch {}
   };
 
   const handleUploadAndFinish = async () => {
     if (!familyId || !selectedMember || !childBookToFinish) return;
-    
-    // Check if it's currently finished and already has images, if they just add more, we need to preserve existing?
-    // Wait, let's keep it simple: We upload the new ones and append to existing in updateUserBookStatus!
-    // Actually, childBookToFinish has summaryImageUrls if it already exists.
-    // If pendingSummaryImages is empty, we just mark as finished (or return if they were supposed to upload).
-
     try {
       setIsUploadingSummary(true);
       const newUrls: string[] = [];
 
-      // Helper: Android content:// URIs need XMLHttpRequest, not fetch()
       const uriToBlob = (uri: string): Promise<Blob> =>
         new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest();
           xhr.onload = () => resolve(xhr.response);
-          xhr.onerror = () => reject(new Error('URI okuma hatası: ' + uri));
+          xhr.onerror = () => reject(new Error('URI okuma hatası'));
           xhr.responseType = 'blob';
           xhr.open('GET', uri, true);
           xhr.send(null);
@@ -548,62 +684,106 @@ export default function LibraryScreen() {
 
       for (const uri of pendingSummaryImages) {
         const blob = await uriToBlob(uri);
-        const storagePath = `summaries/${familyId}/${selectedMember.id}/${childBookToFinish.id}_${Date.now()}_${Math.random().toString(36).substring(7)}`;
-        const url = await uploadImageToStorage(blob as any, storagePath);
+        const path = `summaries/${familyId}/${selectedMember.id}/${childBookToFinish.id}_${Date.now()}_${Math.random()
+          .toString(36)
+          .slice(2, 7)}`;
+        const url = await uploadImageToStorage(blob as any, path);
         newUrls.push(url);
       }
 
-      // Combine with existing images if any
-      const existingUrls = childBookToFinish.summaryImageUrls || (childBookToFinish.summaryImageUrl ? [childBookToFinish.summaryImageUrl] : []);
-      const finalUrls = [...existingUrls, ...newUrls];
+      const existing =
+        childBookToFinish.summaryImageUrls ||
+        (childBookToFinish.summaryImageUrl ? [childBookToFinish.summaryImageUrl] : []);
+      const finalUrls = [...existing, ...newUrls];
 
-      // Record remaining unread pages in reading sessions for stats!
       await recordFinishBookSession(childBookToFinish.id);
+      await updateUserBookStatus(
+        familyId,
+        selectedMember.id,
+        childBookToFinish.id,
+        'finished',
+        childBookToFinish.pendingProgress || 100,
+        finalUrls.length > 0 ? finalUrls : undefined
+      );
 
-      await updateUserBookStatus(familyId, selectedMember.id, childBookToFinish.id, 'finished', childBookToFinish.pendingProgress || 100, finalUrls.length > 0 ? finalUrls : undefined);
-      
       setIsFinishChildModalOpen(false);
       setChildBookToFinish(null);
       setPendingSummaryImages([]);
-      Alert.alert("Tebrikler! 🎉", "Kitap durumu ve özet fotoğrafları başarıyla güncellendi.");
-    } catch (e) {
-      console.log('Error finishing book with photo summary:', e);
-      Alert.alert("Hata", "Özet yüklenirken bir hata oluştu.");
+    } catch {
+      Alert.alert('Hata', 'Özet yüklenirken bir hata oluştu.');
     } finally {
       setIsUploadingSummary(false);
     }
   };
 
   const handleDeleteSummaryImage = async (urlToDelete: string) => {
-    if (!familyId || !selectedMember || !viewingBook) {
-      console.log('Missing data for deletion');
-      return;
-    }
-
+    if (!familyId || !selectedMember || !viewingBook) return;
     try {
-      const existingUrls = viewingBook.summaryImageUrls || (viewingBook.summaryImageUrl ? [viewingBook.summaryImageUrl] : []);
-      const newUrls = existingUrls.filter((u: string) => u !== urlToDelete);
-      
-      await updateUserBookStatus(familyId, selectedMember.id, viewingBook.id, viewingBook.status, viewingBook.progress, newUrls.length > 0 ? newUrls : []);
-      
-      // Update local viewing state
+      const existing =
+        viewingBook.summaryImageUrls ||
+        (viewingBook.summaryImageUrl ? [viewingBook.summaryImageUrl] : []);
+      const updated = existing.filter((u: string) => u !== urlToDelete);
+      await updateUserBookStatus(
+        familyId,
+        selectedMember.id,
+        viewingBook.id,
+        viewingBook.status,
+        viewingBook.progress,
+        updated
+      );
       setViewingBook((prev: any) => ({
         ...prev,
-        summaryImageUrls: newUrls,
-        summaryImageUrl: newUrls.length > 0 ? newUrls[0] : null
+        summaryImageUrls: updated,
+        summaryImageUrl: updated[0] || null,
       }));
-      
       setFullScreenImage(null);
-    } catch (e) {
-      console.log('Error deleting summary:', e);
-      Alert.alert("Hata", "Özet silinirken hata oluştu.");
+    } catch {
+      Alert.alert('Hata', 'Özet fotoğrafı silinemedi.');
     }
   };
 
-  // Navigations
-  const handlePrevWeek = () => setChartReferenceDate(prev => subDays(prev, 7));
-  const handleNextWeek = () => setChartReferenceDate(prev => addDays(prev, 7));
-  const handleResetDate = () => setChartReferenceDate(new Date());
+  const handleApplySelectedCover = async (newUri: string) => {
+    if (!viewingBook?.id || !newUri) return;
+    setIsUpdatingCover(true);
+    try {
+      await updateBook(viewingBook.id, { image: newUri });
+      setViewingBook((prev: any) =>
+        prev && prev.id === viewingBook.id ? { ...prev, image: newUri } : prev
+      );
+    } catch {
+      Alert.alert('Hata', 'Kapak görseli güncellenemedi.');
+    } finally {
+      setIsUpdatingCover(false);
+    }
+  };
+
+  const handlePickBookCover = async (book: any) => {
+    if (!book?.id) return;
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Galeri İzni', 'Kapak seçmek için galeri izni gerekiyor.');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [2, 3],
+        quality: 0.5,
+        base64: true,
+      });
+      if (res.canceled || !res.assets?.length) return;
+      setIsUpdatingCover(true);
+      const asset = res.assets[0];
+      const finalUri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+      await updateBook(book.id, { image: finalUri });
+      setViewingBook((prev: any) => (prev && prev.id === book.id ? { ...prev, image: finalUri } : prev));
+    } catch {
+      Alert.alert('Hata', 'Kapak fotoğrafı güncellenemedi.');
+    } finally {
+      setIsUpdatingCover(false);
+    }
+  };
 
   const openGoalModal = () => {
     setDailyGoalPage(String(readingGoals?.daily?.pages || ''));
@@ -616,1102 +796,1915 @@ export default function LibraryScreen() {
 
   const openProgressModal = (book: any) => {
     setEditingProgressForBook(book);
-    const currentPage = book.pageCount && book.progress ? Math.round((book.progress / 100) * book.pageCount) : 0;
-    setProgressInput(String(currentPage));
+    const cur =
+      book.pageCount && book.progress
+        ? Math.round((book.progress / 100) * book.pageCount)
+        : 0;
+    setProgressInput(String(cur));
     setIsProgressModalOpen(true);
   };
 
-  const openOptionsSheet = (book: any) => {
-    setActionBook(book);
-    setIsOptionsSheetOpen(true);
-  };
-
-  const openBookDetail = (book: any) => {
-    setViewingBook(book);
-    setIsBookDetailModalOpen(true);
-  };
-
-  if (loading) {
-    return (
-      <View className="flex-1 justify-center items-center bg-[#F2F2F7] dark:bg-black">
-        <ActivityIndicator size="large" color="#16a085" />
-      </View>
-    );
-  }
-
-  // --- RENDER HELPERS ---
-  const cardStyle = {
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.65)',
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)',
-    borderWidth: 1,
-  };
-
-  const orb1Style = {
-    position: 'absolute' as 'absolute',
-    top: -160,
-    right: -160,
-    width: 384,
-    height: 384,
-    borderRadius: 192,
-    backgroundColor: isDark ? 'rgba(22, 160, 133, 0.06)' : 'rgba(22, 160, 133, 0.15)',
-    transform: [{ scale: 2.0 }],
-    opacity: 0.8,
-  };
-
-  const orb2Style = {
-    position: 'absolute' as 'absolute',
-    bottom: -160,
-    left: -160,
-    width: 384,
-    height: 384,
-    borderRadius: 192,
-    backgroundColor: isDark ? 'rgba(46, 204, 113, 0.06)' : 'rgba(46, 204, 113, 0.15)',
-    transform: [{ scale: 2.0 }],
-    opacity: 0.8,
-  };
-
-  const orb3Style = {
-    position: 'absolute' as 'absolute',
-    top: '33%' as any,
-    left: '25%' as any,
-    width: 192,
-    height: 192,
-    borderRadius: 96,
-    backgroundColor: isDark ? 'rgba(52, 152, 219, 0.04)' : 'rgba(52, 152, 219, 0.12)',
-    transform: [{ scale: 2.5 }],
-    opacity: 0.6,
-  };
-
-  const summaryCardsStyle = {
-    reading: {
-      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(245, 158, 11, 0.12)',
-      borderColor: isDark ? 'rgba(245, 158, 11, 0.2)' : 'rgba(245, 158, 11, 0.35)',
-      borderWidth: 1,
-    },
-    finished: {
-      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.08)' : 'rgba(16, 185, 129, 0.12)',
-      borderColor: isDark ? 'rgba(16, 185, 129, 0.2)' : 'rgba(16, 185, 129, 0.35)',
-      borderWidth: 1,
-    },
-    toRead: {
-      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.08)' : 'rgba(59, 130, 246, 0.12)',
-      borderColor: isDark ? 'rgba(59, 130, 246, 0.2)' : 'rgba(59, 130, 246, 0.35)',
-      borderWidth: 1,
-    },
-    total: {
-      backgroundColor: isDark ? 'rgba(99, 102, 241, 0.08)' : 'rgba(99, 102, 241, 0.12)',
-      borderColor: isDark ? 'rgba(99, 102, 241, 0.2)' : 'rgba(99, 102, 241, 0.35)',
-      borderWidth: 1,
-    }
-  };
-
-  const maxVal = Math.max(
-    ...readingStatsByPeriod.weeklyChartData.map(d => d.pagesRead),
+  const maxWeeklyPages = Math.max(
+    ...readingStatsByPeriod.weeklyChartData.map((d) => d.pagesRead),
     readingGoals?.daily?.pages || 0,
     1
   );
 
+  const memberSessionsSorted = useMemo(() => {
+    return readingSessions
+      .filter((s) => s.memberId === selectedMember?.id)
+      .sort((a, b) => {
+        const da = safeParseSessionDate(a.startTime)?.getTime() || 0;
+        const db = safeParseSessionDate(b.startTime)?.getTime() || 0;
+        return db - da;
+      });
+  }, [readingSessions, selectedMember]);
 
-
-  const renderMemberSelector = () => {
+  if (loading) {
     return (
-      <View className="mt-4 px-4">
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row overflow-visible">
-          {familyMembers.map((member) => {
-              const isActive = selectedMember?.id === member.id;
-              return (
+      <SafeAreaView style={[styles.centerWrap, { backgroundColor: palette.bg }]}>
+        <ActivityIndicator size="large" color={palette.emerald} />
+        <Text style={[styles.loaderText, { color: palette.muted }]}>Kitaplık yükleniyor...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  const renderMemberStrip = () => (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.memberStrip}
+    >
+      {familyMembers.map((member) => {
+        const selected = selectedMember?.id === member.id;
+        const accent = member.color || palette.emerald;
+        const count = memberBookCounts[member.id] || 0;
+        return (
+          <TouchableOpacity
+            key={member.id}
+            activeOpacity={0.85}
+            onPress={() => {
+              setSelectedMember(member);
+              setChartReferenceDate(new Date());
+            }}
+            style={[
+              styles.memberPill,
+              {
+                backgroundColor: selected ? accent : palette.surface,
+                borderColor: selected ? accent : palette.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.memberAvatar,
+                { backgroundColor: selected ? 'rgba(255,255,255,0.22)' : `${accent}22` },
+              ]}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '800',
+                  color: selected ? '#FFFFFF' : accent,
+                }}
+              >
+                {member.avatar && member.avatar.length <= 4
+                  ? member.avatar
+                  : member.name.charAt(0).toUpperCase()}
+              </Text>
+            </View>
+            <Text
+              style={[styles.memberPillText, { color: selected ? '#FFFFFF' : palette.text }]}
+              numberOfLines={1}
+            >
+              {member.name} ({count})
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </ScrollView>
+  );
+
+  const renderHeroSummary = () => (
+    <LinearGradient
+      colors={['#047857', '#059669', '#0D9488']}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={styles.heroCard}
+    >
+      <View style={styles.heroTopRow}>
+        <View style={styles.heroBadge}>
+          <Sparkles size={13} color="#FDE68A" />
+          <Text style={styles.heroBadgeText}>
+            {(selectedMember?.name || 'KİTAPLIK').toUpperCase()} • KÜTÜPHANE
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          onPress={() =>
+            router.push({ pathname: '/library-all', params: { memberId: selectedMember?.id } })
+          }
+          style={styles.heroAddBtn}
+        >
+          <Plus size={14} color="#047857" />
+          <Text style={styles.heroAddText}>Kitap Ekle</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.heroStatsRow}>
+        <View style={styles.heroStatPill}>
+          <Text style={styles.heroStatValue}>{stats.reading}</Text>
+          <Text style={styles.heroStatLabel}>Okunuyor</Text>
+        </View>
+        <View style={styles.heroStatPill}>
+          <Text style={styles.heroStatValue}>{stats.finished}</Text>
+          <Text style={styles.heroStatLabel}>Bitti</Text>
+        </View>
+        <View style={styles.heroStatPill}>
+          <Text style={styles.heroStatValue}>{stats.toRead}</Text>
+          <Text style={styles.heroStatLabel}>Sırada</Text>
+        </View>
+        <View style={styles.heroStatPill}>
+          <Text style={styles.heroStatValue}>{stats.total}</Text>
+          <Text style={styles.heroStatLabel}>Toplam</Text>
+        </View>
+      </View>
+    </LinearGradient>
+  );
+
+  const renderReadingBooks = () => (
+    <View style={styles.sectionBlock}>
+      <View style={styles.sectionHeader}>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Şu An Okunanlar</Text>
+        {readingBooks.length > 0 ? (
+          <Text style={[styles.sectionCount, { color: palette.emeraldText }]}>
+            {readingBooks.length} kitap
+          </Text>
+        ) : null}
+      </View>
+
+      {readingBooks.length === 0 ? (
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() =>
+            router.push({ pathname: '/library-all', params: { memberId: selectedMember?.id } })
+          }
+          style={[
+            styles.emptyCard,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <BookOpen size={26} color={palette.emerald} />
+          <Text style={[styles.emptyTitle, { color: palette.text }]}>
+            Okunan kitap yok
+          </Text>
+          <Text style={[styles.emptySub, { color: palette.muted }]}>
+            Katalogdan bir kitap seçip okumaya başlayın
+          </Text>
+        </TouchableOpacity>
+      ) : (
+        <View style={styles.cardsColumn}>
+          {readingBooks.map((book: any) => {
+            const pagesRead = book.pageCount
+              ? Math.round(((book.progress || 0) / 100) * book.pageCount)
+              : 0;
+            return (
+              <View
+                key={book.id}
+                style={[
+                  styles.readingCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}
+              >
                 <TouchableOpacity
-                    key={member.id}
-                    className="flex-row items-center p-2 px-4 rounded-full mr-3 border"
-                    style={isActive 
-                      ? { backgroundColor: '#16a085', borderColor: '#16a085' }
-                      : { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.65)', borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)' }
-                    }
-                    onPress={() => {
-                      setSelectedMember(member);
-                      setChartReferenceDate(new Date());
-                    }}
+                  onPress={() => {
+                    setViewingBook(book);
+                    setIsBookDetailModalOpen(true);
+                  }}
                 >
-                     <View 
-                        className="w-6 h-6 rounded-full flex items-center justify-center mr-2 shadow-sm" 
-                        style={{ backgroundColor: isActive ? 'white' : member.color }}
-                     >
-                        <Text className="font-bold text-[11px]" style={{ color: isActive ? '#16a085' : 'white' }}>
-                           {member.name.charAt(0).toUpperCase()}
-                        </Text>
-                     </View>
-                    <Text className="font-bold text-[13px]" style={{ color: isActive ? 'white' : (isDark ? '#E2E8F0' : '#334155') }}>
-                       {member.name}
-                    </Text>
+                  <BookCoverImage
+                    uri={book.image}
+                    title={book.title}
+                    author={book.author}
+                    style={styles.readingCover}
+                    compact
+                  />
                 </TouchableOpacity>
-              );
+
+                <View style={styles.readingInfo}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setViewingBook(book);
+                      setIsBookDetailModalOpen(true);
+                    }}
+                  >
+                    <Text style={[styles.bookTitle, { color: palette.text }]} numberOfLines={2}>
+                      {book.title}
+                    </Text>
+                    <Text style={[styles.bookAuthor, { color: palette.muted }]} numberOfLines={1}>
+                      {book.author || 'Yazar belirtilmemiş'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <View style={styles.progressWrap}>
+                    <View style={styles.progressMetaRow}>
+                      <Text style={[styles.progressPct, { color: palette.emeraldText }]}>
+                        %{book.progress || 0}
+                      </Text>
+                      <Text style={[styles.progressPages, { color: palette.muted }]}>
+                        {pagesRead} / {book.pageCount || '?'} sf
+                      </Text>
+                    </View>
+                    <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
+                      <View
+                        style={[
+                          styles.progressFill,
+                          {
+                            width: `${Math.min(100, book.progress || 0)}%`,
+                            backgroundColor: palette.emerald,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+
+                  <View style={styles.readingActions}>
+                    <TouchableOpacity
+                      onPress={() =>
+                        router.push({
+                          pathname: '/reading-session-play',
+                          params: { bookId: book.id, memberId: selectedMember?.id },
+                        })
+                      }
+                      style={[styles.playBtn, { backgroundColor: palette.emerald }]}
+                    >
+                      <Play size={13} color="#FFFFFF" fill="#FFFFFF" />
+                      <Text style={styles.playBtnText}>Oku</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => openProgressModal(book)}
+                      style={[
+                        styles.smallIconBtn,
+                        { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                      ]}
+                    >
+                      <Edit3 size={15} color={palette.emeraldText} />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => {
+                        setActionBook(book);
+                        setIsOptionsSheetOpen(true);
+                      }}
+                      style={[
+                        styles.smallIconBtn,
+                        { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                      ]}
+                    >
+                      <MoreHorizontal size={16} color={palette.muted} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+
+  const renderToReadShelf = () => (
+    <View style={styles.sectionBlock}>
+      <View style={styles.sectionHeader}>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Sıradakiler</Text>
+        <TouchableOpacity
+          onPress={() =>
+            router.push({ pathname: '/library-all', params: { memberId: selectedMember?.id } })
+          }
+          style={[styles.pillLink, { backgroundColor: palette.emeraldLight }]}
+        >
+          <Plus size={13} color={palette.emeraldText} />
+          <Text style={[styles.pillLinkText, { color: palette.emeraldText }]}>Katalog</Text>
+        </TouchableOpacity>
+      </View>
+
+      {toReadBooks.length === 0 ? (
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() =>
+            router.push({ pathname: '/library-all', params: { memberId: selectedMember?.id } })
+          }
+          style={[
+            styles.emptyCard,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <BookUp size={24} color={palette.subtle} />
+          <Text style={[styles.emptyTitle, { color: palette.text }]}>Sırada kitap yok</Text>
+          <Text style={[styles.emptySub, { color: palette.muted }]}>
+            Aile kataloğundan sıraya kitap ekleyin
+          </Text>
+        </TouchableOpacity>
+      ) : (
+        <View style={styles.toReadGrid}>
+          {toReadBooks.map((book: any) => (
+            <View key={book.id} style={styles.toReadItem}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  setViewingBook(book);
+                  setIsBookDetailModalOpen(true);
+                }}
+                style={[styles.toReadCoverWrap, { borderColor: palette.border }]}
+              >
+                <BookCoverImage
+                  uri={book.image}
+                  title={book.title}
+                  author={book.author}
+                  style={styles.toReadCover}
+                  compact
+                />
+                <TouchableOpacity
+                  onPress={() => handleUpdateStatus(book.id, 'reading', 0)}
+                  style={[styles.startBadge, { backgroundColor: palette.emerald }]}
+                >
+                  <BookOpen size={10} color="#FFFFFF" />
+                  <Text style={styles.startBadgeText}>Başla</Text>
+                </TouchableOpacity>
+              </TouchableOpacity>
+              <Text style={[styles.toReadTitle, { color: palette.text }]} numberOfLines={1}>
+                {book.title}
+              </Text>
+              <Text style={[styles.toReadAuthor, { color: palette.muted }]} numberOfLines={1}>
+                {book.author || ''}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+
+  const renderFinishedShelf = () => {
+    if (finishedBooks.length === 0) return null;
+    return (
+      <View style={styles.sectionBlock}>
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>Bitirdiklerim</Text>
+          <Text style={[styles.sectionCount, { color: palette.muted }]}>
+            {finishedBooks.length} kitap
+          </Text>
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 12 }}
+        >
+          {finishedBooks.map((book: any) => {
+            const fd = safeParseSessionDate(book.finishedAt);
+            const dateLabel = fd ? format(fd, 'd MMM yyyy', { locale: tr }) : '';
+            return (
+              <TouchableOpacity
+                key={book.id}
+                onPress={() => {
+                  setViewingBook(book);
+                  setIsBookDetailModalOpen(true);
+                }}
+                style={styles.finishedItem}
+              >
+                <View style={[styles.finishedCoverWrap, { borderColor: palette.border }]}>
+                  <BookCoverImage
+                    uri={book.image}
+                    title={book.title}
+                    author={book.author}
+                    style={styles.toReadCover}
+                    compact
+                  />
+                  <View style={[styles.doneCheckCircle, { backgroundColor: palette.emerald }]}>
+                    <CheckCircle2 size={12} color="#FFFFFF" />
+                  </View>
+                </View>
+                <Text style={[styles.toReadTitle, { color: palette.text }]} numberOfLines={1}>
+                  {book.title}
+                </Text>
+                {dateLabel ? (
+                  <Text style={[styles.toReadAuthor, { color: palette.muted }]} numberOfLines={1}>
+                    {dateLabel}
+                  </Text>
+                ) : null}
+              </TouchableOpacity>
+            );
           })}
         </ScrollView>
       </View>
     );
   };
 
-  const renderSummaryGrid = () => {
-    return (
-      <View className="grid grid-cols-4 gap-2 px-4 mt-6 flex-row">
-          <View className="flex-1 p-3 rounded-2xl items-center" style={summaryCardsStyle.reading}>
-              <BookOpen size={20} color="#16a085" />
-              <Text className="text-xl font-extrabold mt-1 text-slate-800 dark:text-slate-100">{stats.reading}</Text>
-              <Text className="text-[9px] text-slate-500 dark:text-slate-400 font-bold uppercase mt-1">Okunuyor</Text>
-          </View>
-          <View className="flex-1 p-3 rounded-2xl items-center" style={summaryCardsStyle.finished}>
-              <CheckCircle size={20} color="#34C759" />
-              <Text className="text-xl font-extrabold mt-1 text-slate-800 dark:text-slate-100">{stats.finished}</Text>
-              <Text className="text-[9px] text-slate-500 dark:text-slate-400 font-bold uppercase mt-1">Bitti</Text>
-          </View>
-          <View className="flex-1 p-3 rounded-2xl items-center" style={summaryCardsStyle.toRead}>
-              <BookUp size={20} color="#007AFF" />
-              <Text className="text-xl font-extrabold mt-1 text-slate-800 dark:text-slate-100">{stats.toRead}</Text>
-              <Text className="text-[9px] text-slate-500 dark:text-slate-400 font-bold uppercase mt-1">Sırada</Text>
-          </View>
-          <View className="flex-1 p-3 rounded-2xl items-center" style={summaryCardsStyle.total}>
-              <Library size={20} color="#5856D6" />
-              <Text className="text-xl font-extrabold mt-1 text-slate-800 dark:text-slate-100">{stats.total}</Text>
-              <Text className="text-[9px] text-slate-500 dark:text-slate-400 font-bold uppercase mt-1">Toplam</Text>
-          </View>
-      </View>
-    );
-  };
-
-  const renderPerformanceCard = () => {
-    return (
-      <View className="mx-4 mt-6 p-4 rounded-3xl shadow-sm" style={cardStyle}>
-          <View className="flex-row justify-between items-center mb-4">
-              <Text className="text-[13px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Performans Özeti</Text>
-              
-              {/* Weekly/Monthly Select buttons */}
-              <View className="flex-row bg-slate-200/50 dark:bg-black/40 p-1 rounded-xl border border-slate-300/30 dark:border-white/5">
-                <TouchableOpacity 
-                  onPress={() => setReadingStatsPeriod('weekly')}
-                  className={readingStatsPeriod === 'weekly' ? "px-3 py-1.5 rounded-lg bg-white dark:bg-white/10 shadow-sm" : "px-3 py-1.5 rounded-lg"}
-                >
-                  <Text className={readingStatsPeriod === 'weekly' ? "text-xs font-bold text-slate-900 dark:text-white" : "text-xs font-bold text-slate-500 dark:text-slate-400"}>Haftalık</Text>
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  onPress={() => setReadingStatsPeriod('monthly')}
-                  className={readingStatsPeriod === 'monthly' ? "px-3 py-1.5 rounded-lg bg-white dark:bg-white/10 shadow-sm" : "px-3 py-1.5 rounded-lg"}
-                >
-                  <Text className={readingStatsPeriod === 'monthly' ? "text-xs font-bold text-slate-900 dark:text-white" : "text-xs font-bold text-slate-500 dark:text-slate-400"}>Aylık</Text>
-                </TouchableOpacity>
-              </View>
-          </View>
-
-          {/* Reading Goal Progress Bars */}
-          <View className="mb-4">
-              {readingStatsPeriod === 'weekly' && (readingGoals?.weekly?.pages || readingGoals?.weekly?.books) ? (
-                  <View className="gap-3">
-                      {readingGoals?.weekly?.pages ? (
-                          <View>
-                              <View className="flex-row justify-between text-[11px] font-bold mb-1">
-                                  <Text className="text-slate-500 dark:text-slate-400">Haftalık Sayfa Hedefi</Text>
-                                  <Text className="text-amber-600">{weeklyGoalProgress.pagesRead} / {readingGoals.weekly.pages}</Text>
-                              </View>
-                              <View className="h-2 bg-slate-200/60 dark:bg-black/50 rounded-full overflow-hidden">
-                                  <View className="h-full bg-amber-500 rounded-full" style={{ width: `${weeklyGoalProgress.pages}%` }} />
-                              </View>
-                          </View>
-                      ) : null}
-                      {readingGoals?.weekly?.books ? (
-                          <View>
-                              <View className="flex-row justify-between text-[11px] font-bold mb-1">
-                                  <Text className="text-slate-500 dark:text-slate-400">Haftalık Kitap Hedefi</Text>
-                                  <Text className="text-orange-600">{weeklyGoalProgress.booksRead} / {readingGoals.weekly.books}</Text>
-                              </View>
-                              <View className="h-2 bg-slate-200/60 dark:bg-black/50 rounded-full overflow-hidden">
-                                  <View className="h-full bg-orange-500 rounded-full" style={{ width: `${weeklyGoalProgress.books}%` }} />
-                              </View>
-                          </View>
-                      ) : null}
-                  </View>
-              ) : null}
-
-              {readingStatsPeriod === 'monthly' && (readingGoals?.monthly?.pages || readingGoals?.monthly?.books) ? (
-                  <View className="gap-3">
-                      {readingGoals?.monthly?.pages ? (
-                          <View>
-                              <View className="flex-row justify-between text-[11px] font-bold mb-1">
-                                  <Text className="text-slate-500 dark:text-slate-400">Aylık Sayfa Hedefi</Text>
-                                  <Text className="text-amber-600">{monthlyGoalProgress.pagesRead} / {readingGoals.monthly.pages}</Text>
-                              </View>
-                              <View className="h-2 bg-slate-200/60 dark:bg-black/50 rounded-full overflow-hidden">
-                                  <View className="h-full bg-amber-500 rounded-full" style={{ width: `${monthlyGoalProgress.pages}%` }} />
-                              </View>
-                          </View>
-                      ) : null}
-                      {readingGoals?.monthly?.books ? (
-                          <View>
-                              <View className="flex-row justify-between text-[11px] font-bold mb-1">
-                                  <Text className="text-slate-500 dark:text-slate-400">Aylık Kitap Hedefi</Text>
-                                  <Text className="text-orange-600">{monthlyGoalProgress.booksRead} / {readingGoals.monthly.books}</Text>
-                              </View>
-                              <View className="h-2 bg-slate-200/60 dark:bg-black/50 rounded-full overflow-hidden">
-                                  <View className="h-full bg-orange-500 rounded-full" style={{ width: `${monthlyGoalProgress.books}%` }} />
-                              </View>
-                          </View>
-                      ) : null}
-                  </View>
-              ) : null}
-          </View>
-
-          {/* Separator */}
-          <View className="h-[1px] bg-black/5 dark:bg-white/5 my-2" />
-
-          {/* Weekly Navigation Controls */}
-          {readingStatsPeriod === 'weekly' && (
-              <View className="flex-row items-center justify-between bg-white/40 dark:bg-black/20 rounded-xl p-1 px-2 border border-white/80 dark:border-white/10 mb-3 shadow-sm">
-                  <TouchableOpacity onPress={handlePrevWeek} className="p-1.5 rounded-full bg-white/80 dark:bg-white/10 active:opacity-50 border border-white dark:border-white/5">
-                      <ChevronLeft size={14} color={isDark ? '#94a3b8' : '#64748b'} />
-                  </TouchableOpacity>
-                  
-                  <TouchableOpacity onPress={handleResetDate} className="flex-row items-center gap-1">
-                      <Text className="text-xs font-bold text-slate-800 dark:text-slate-100">{readingStatsByPeriod.weekLabel}</Text>
-                      {!isSameDay(new Date(), chartReferenceDate) && (
-                          <View className="bg-amber-100 dark:bg-amber-950 px-2 py-0.5 rounded-full">
-                              <Text className="text-[8px] font-bold text-amber-700 dark:text-amber-400">Geri</Text>
-                          </View>
-                      )}
-                  </TouchableOpacity>
-
-                  <TouchableOpacity onPress={handleNextWeek} className="p-1.5 rounded-full bg-white/80 dark:bg-white/10 active:opacity-50 border border-white dark:border-white/5">
-                      <ChevronRight size={14} color={isDark ? '#94a3b8' : '#64748b'} />
-                  </TouchableOpacity>
-              </View>
-          )}
-
-          {/* Custom Bar Chart */}
-          <View className="h-36 flex-row items-end justify-between px-1 mt-4 relative">
-              
-              {/* Dotted Target Line */}
-              {readingStatsPeriod === 'weekly' && readingGoals?.daily?.pages && readingGoals.daily.pages > 0 ? (
-                (() => {
-                  const targetPercent = (readingGoals.daily.pages / maxVal) * 100;
-                  return (
-                    <View className="absolute left-0 right-0 z-10 border-t border-dashed border-emerald-500/80" style={{ bottom: `${targetPercent}%` }}>
-                      <Text className="absolute right-0 text-[8px] font-bold text-emerald-600 bg-white/80 dark:bg-black/80 px-1 rounded -top-3">
-                        Hedef: {readingGoals.daily.pages}
-                      </Text>
-                    </View>
-                  );
-                })()
-              ) : null}
-
-              {/* Bars Rendering */}
-              {readingStatsPeriod === 'weekly' ? (
-                readingStatsByPeriod.weeklyChartData.map((d, index) => {
-                  const heightPercent = (d.pagesRead / maxVal) * 100;
-                  const isGoalMet = d.dailyGoal > 0 && d.pagesRead >= d.dailyGoal;
-                  return (
-                    <View key={index} className="items-center flex-1">
-                      {d.pagesRead > 0 && (
-                        <Text className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 mb-1">{d.pagesRead}</Text>
-                      )}
-                      <View 
-                        style={{ height: `${Math.max(4, heightPercent)}%` }} 
-                        className={isGoalMet ? "w-6 rounded-t-lg bg-emerald-500" : d.pagesRead > 0 ? "w-6 rounded-t-lg bg-[#16a085]" : "w-6 rounded-t-lg bg-[#E5E5EA] dark:bg-[#2C2C2E]"} 
-                      />
-                      <Text className="text-slate-500 dark:text-slate-400 text-[9px] font-bold mt-2">{d.day}</Text>
-                    </View>
-                  );
-                })
-              ) : (
-                readingStatsByPeriod.monthlyPageData.map((d, index) => {
-                  const maxMonthlyVal = Math.max(...readingStatsByPeriod.monthlyPageData.map(m => m.pagesRead), 1);
-                  const heightPercent = (d.pagesRead / maxMonthlyVal) * 100;
-                  return (
-                    <View key={index} className="items-center flex-1">
-                      {d.pagesRead > 0 && (
-                        <Text className="text-[8px] font-semibold text-slate-500 dark:text-slate-400 mb-1">{d.pagesRead}</Text>
-                      )}
-                      <View 
-                        style={{ height: `${Math.max(4, heightPercent)}%` }} 
-                        className={d.pagesRead > 0 ? "w-4 rounded-t-sm bg-[#16a085]" : "w-4 rounded-t-sm bg-[#E5E5EA] dark:bg-[#2C2C2E]"} 
-                      />
-                      <Text className="text-slate-500 dark:text-slate-400 text-[8px] font-bold mt-2" numberOfLines={1}>{d.month}</Text>
-                    </View>
-                  );
-                })
-              )}
-          </View>
-      </View>
-    );
-  };
-
-  const renderCurrentlyReading = () => {
-    if (readingBooks.length === 0) return null;
-    return (
-      <View className="px-4 gap-4">
-          <Text className="text-[17px] font-bold flex-row items-center gap-2 text-slate-800 dark:text-slate-100">
-              📖 Şu An Okudukların
-          </Text>
-          
-          {readingBooks.map((book: any) => {
-            const pagesRead = book.pageCount ? Math.round((book.progress || 0) / 100 * book.pageCount) : 0;
+  const renderPerformanceCard = () => (
+    <View
+      style={[
+        styles.perfCard,
+        { backgroundColor: palette.surface, borderColor: palette.border },
+      ]}
+    >
+      <View style={styles.perfHeader}>
+        <Text style={[styles.perfTitle, { color: palette.text }]}>Okuma Performansı</Text>
+        <View style={[styles.periodSwitch, { backgroundColor: palette.surfaceSubtle }]}>
+          {(['weekly', 'monthly'] as const).map((period) => {
+            const active = readingStatsPeriod === period;
             return (
-              <View key={book.id} className="p-4 rounded-2xl relative overflow-hidden shadow-sm flex-row gap-4" style={cardStyle}>
-                  
-                  {/* Progress bottom-line indicator */}
-                  <View className="absolute bottom-0 left-0 right-0 h-1 bg-amber-100 dark:bg-amber-950">
-                      <View className="h-full bg-[#16a085]" style={{ width: `${book.progress || 0}%` }} />
-                  </View>
-
-                  {/* Cover image */}
-                  <TouchableOpacity onPress={() => openBookDetail(book)}>
-                      <Image 
-                          source={{ uri: book.image }} 
-                          className="w-20 h-28 rounded-lg object-cover shadow-sm bg-slate-200" 
-                      />
-                  </TouchableOpacity>
-
-                  {/* Book Content */}
-                  <View className="flex-1 justify-between py-1">
-                      <View>
-                          <TouchableOpacity onPress={() => openBookDetail(book)}>
-                              <Text className="font-bold text-sm leading-tight text-slate-800 dark:text-slate-100" numberOfLines={2}>{book.title}</Text>
-                              <Text className="text-xs text-slate-500 dark:text-slate-400 mt-1">{book.author}</Text>
-                          </TouchableOpacity>
-                          
-                          <View className="flex-row items-baseline gap-1 mt-2">
-                              <Text className="text-lg font-black text-[#16a085]">{book.progress || 0}%</Text>
-                              <Text className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">({pagesRead}/{book.pageCount || '?'} sf)</Text>
-                          </View>
-                      </View>
-
-                      {/* Actions Group */}
-                      <View className="flex-row gap-2 items-center mt-3 mb-1">
-                          <TouchableOpacity 
-                            onPress={() => router.push({ pathname: '/reading-session-play', params: { bookId: book.id, memberId: selectedMember?.id } })}
-                            className="flex-1 bg-[#16a085] h-9 rounded-xl flex-row items-center justify-center gap-1.5 shadow-sm shadow-[#16a085]/25 active:opacity-85"
-                          >
-                              <Play size={12} color="white" fill="white" />
-                              <Text className="text-white font-bold text-xs">Oku</Text>
-                          </TouchableOpacity>
-
-                          <TouchableOpacity 
-                            onPress={() => openProgressModal(book)}
-                            className="w-9 h-9 rounded-xl items-center justify-center shadow-sm border"
-                            style={{ backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.65)', borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)' }}
-                          >
-                              <Edit size={14} color="#16a085" />
-                          </TouchableOpacity>
-
-                          <TouchableOpacity 
-                            onPress={() => openOptionsSheet(book)}
-                            className="w-9 h-9 rounded-xl items-center justify-center shadow-sm border"
-                            style={{ backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.65)', borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)' }}
-                          >
-                              <MoreVertical size={14} color={isDark ? '#94a3b8' : '#64748b'} />
-                          </TouchableOpacity>
-                      </View>
-                  </View>
-              </View>
+              <TouchableOpacity
+                key={period}
+                onPress={() => setReadingStatsPeriod(period)}
+                style={[
+                  styles.periodBtn,
+                  active && { backgroundColor: palette.surface },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.periodBtnText,
+                    { color: active ? palette.text : palette.muted },
+                  ]}
+                >
+                  {period === 'weekly' ? 'Haftalık' : 'Aylık'}
+                </Text>
+              </TouchableOpacity>
             );
           })}
-      </View>
-    );
-  };
-
-  const renderToRead = () => {
-    return (
-      <View className="px-4 mt-4">
-          <Text className="text-[17px] font-bold mb-4 text-slate-800 dark:text-slate-100">
-              📥 Sıradakiler
-          </Text>
-          {toReadBooks.length > 0 ? (
-              <View className="flex-row flex-wrap justify-between">
-                  {toReadBooks.map((book: any) => (
-                    <View key={book.id} className="w-[31%] mb-4 items-center">
-                        <TouchableOpacity 
-                          onPress={() => openBookDetail(book)}
-                          className="w-full aspect-[2/3] rounded-xl overflow-hidden shadow-sm bg-slate-200 border relative"
-                          style={{ borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)', borderWidth: 1 }}
-                        >
-                            <Image 
-                                source={{ uri: book.image }} 
-                                className="w-full h-full object-cover"
-                            />
-                            <TouchableOpacity 
-                              onPress={() => handleUpdateStatus(book.id, 'reading', 0)}
-                              className="absolute bottom-2 left-2 right-2 bg-[#16a085] py-1.5 rounded-lg items-center justify-center flex-row gap-1 shadow"
-                            >
-                                <BookOpen size={10} color="white" />
-                                <Text className="text-white text-[10px] font-bold">Başla</Text>
-                            </TouchableOpacity>
-                        </TouchableOpacity>
-                        
-                        <Text className="text-[12px] font-bold text-center mt-2 leading-tight text-slate-800 dark:text-slate-100" numberOfLines={1}>{book.title}</Text>
-                        <Text className="text-[10px] text-slate-500 dark:text-slate-400 text-center" numberOfLines={1}>{book.author}</Text>
-                    </View>
-                  ))}
-              </View>
-          ) : (
-              <View className="p-8 border-2 border-dashed rounded-2xl flex-col items-center justify-center text-center shadow-inner"
-                    style={{ 
-                        backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(255, 255, 255, 0.45)',
-                        borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)'
-                    }}
-              >
-                  <BookUp size={24} color={isDark ? '#94a3b8' : '#64748b'} style={{ opacity: 0.5 }} />
-                  <Text className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-2">Sırada okunacak kitap bulunmuyor.</Text>
-                  <TouchableOpacity 
-                    onPress={() => router.push({ pathname: '/library-all', params: { memberId: selectedMember?.id } })}
-                    className="mt-3 bg-amber-500/10 dark:bg-amber-500/20 border border-amber-500/20 px-4 py-2 rounded-full active:opacity-75"
-                  >
-                      <Text className="text-xs font-bold text-amber-700 dark:text-amber-400">Katalogdan kitap ekle</Text>
-                  </TouchableOpacity>
-              </View>
-          )}
-      </View>
-    );
-  };
-
-  const renderFinished = () => {
-    if (finishedBooks.length === 0) return null;
-    return (
-      <View className="px-4 mt-4">
-          <Text className="text-[17px] font-bold mb-4 text-slate-800 dark:text-slate-100">
-              🏆 Bitirdiklerim
-          </Text>
-          
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row -mx-4 px-4 overflow-visible">
-              {finishedBooks.map((book: any) => {
-                const finishedDate = book.finishedAt ? format(parseISO(book.finishedAt), 'd MMM yyyy', { locale: tr }) : '';
-                return (
-                  <TouchableOpacity 
-                    key={book.id} 
-                    onPress={() => openBookDetail(book)}
-                    className="w-24 mr-4 items-center"
-                  >
-                      <View className="relative w-full aspect-[2/3] rounded-xl overflow-hidden shadow-sm border bg-slate-200"
-                            style={{ borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)', borderWidth: 1 }}
-                      >
-                          <Image source={{ uri: book.image }} className="w-full h-full object-cover" />
-                          <View className="absolute top-1 right-1 bg-emerald-500 rounded-full p-0.5 shadow-sm">
-                              <CheckCircle size={12} color="white" />
-                          </View>
-                      </View>
-                      <Text className="font-bold text-[11px] text-center mt-2 leading-tight text-slate-800 dark:text-slate-100" numberOfLines={1}>{book.title}</Text>
-                      {!!finishedDate && (
-                          <Text className="text-[9px] text-slate-500 dark:text-slate-400 text-center mt-0.5" numberOfLines={1}>{finishedDate}</Text>
-                      )}
-                  </TouchableOpacity>
-                );
-              })}
-          </ScrollView>
-      </View>
-    );
-  };
-
-  return (
-    <View className="flex-1 bg-[#e8f8f5] dark:bg-[#0b1b18]">
-      
-      {/* Background Glowing Orbs (Premium Colorful Theme) */}
-      <View className="absolute inset-0 pointer-events-none overflow-hidden" style={StyleSheet.absoluteFill}>
-        <View style={orb1Style} />
-        <View style={orb2Style} />
-        <View style={orb3Style} />
-      </View>
-
-      {/* HEADER */}
-      <View className="bg-white/40 dark:bg-[#1C1C1E]/40 border-b border-white/60 dark:border-white/10 z-40 pb-2">
-        <SafeAreaView edges={['top']} className="m-0 p-0" />
-        <View className="flex-row items-center justify-between px-4 h-14">
-            <View className="flex-row items-center gap-3">
-                <TouchableOpacity onPress={() => router.push('/')} className="w-8 h-8 items-center justify-center active:opacity-50">
-                    <ChevronLeft size={24} color="#64748B" />
-                </TouchableOpacity>
-                
-                {/* Web-style LinearGradient Icon Box */}
-                <LinearGradient
-                  colors={['#16a085', '#2ecc71']}
-                  start={{x: 0, y: 0}}
-                  end={{x: 1, y: 1}}
-                  className="p-2 rounded-xl shadow-sm"
-                >
-                  <Library size={16} color="white" />
-                </LinearGradient>
-
-                <View>
-                    <Text className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none">EĞİTİM</Text>
-                    <Text className="text-sm font-extrabold tracking-tight text-slate-800 dark:text-slate-100 mt-0.5">Kişisel Kütüphane</Text>
-                </View>
-            </View>
-
-            <View className="flex-row gap-2">
-                <TouchableOpacity onPress={() => setIsHistoryModalOpen(true)} className="flex-row items-center px-4 py-2 bg-white/60 dark:bg-white/5 border border-white/80 dark:border-white/10 rounded-full shadow-sm">
-                    <History size={16} color="#64748B" />
-                    <Text className="ml-2 font-bold text-slate-600 dark:text-slate-300 text-xs md:text-sm">Geçmiş</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => router.push('/library-archive')} className="flex-row items-center px-4 py-2 bg-white/60 dark:bg-white/5 border border-white/80 dark:border-white/10 rounded-full shadow-sm">
-                    <Library size={16} color="#64748B" />
-                    <Text className="ml-2 font-bold text-slate-600 dark:text-slate-300 text-xs md:text-sm">Arşiv</Text>
-                </TouchableOpacity>
-            </View>
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isDark ? '#fff' : '#000'} />}>
+      {/* Active Goal Progress Bars */}
+      {readingStatsPeriod === 'weekly' &&
+      (readingGoals?.weekly?.pages || readingGoals?.weekly?.books) ? (
+        <View style={styles.goalBarsWrap}>
+          {readingGoals?.weekly?.pages ? (
+            <View style={{ gap: 4 }}>
+              <View style={styles.progressMetaRow}>
+                <Text style={[styles.goalLabel, { color: palette.muted }]}>
+                  Haftalık Sayfa Hedefi
+                </Text>
+                <Text style={[styles.goalVal, { color: palette.emeraldText }]}>
+                  {weeklyGoalProgress.pagesRead} / {readingGoals.weekly.pages}
+                </Text>
+              </View>
+              <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${weeklyGoalProgress.pages}%`, backgroundColor: palette.emerald },
+                  ]}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {readingGoals?.weekly?.books ? (
+            <View style={{ gap: 4 }}>
+              <View style={styles.progressMetaRow}>
+                <Text style={[styles.goalLabel, { color: palette.muted }]}>
+                  Haftalık Kitap Hedefi
+                </Text>
+                <Text style={[styles.goalVal, { color: palette.violetText }]}>
+                  {weeklyGoalProgress.booksRead} / {readingGoals.weekly.books}
+                </Text>
+              </View>
+              <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${weeklyGoalProgress.books}%`, backgroundColor: palette.violet },
+                  ]}
+                />
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {readingStatsPeriod === 'monthly' &&
+      (readingGoals?.monthly?.pages || readingGoals?.monthly?.books) ? (
+        <View style={styles.goalBarsWrap}>
+          {readingGoals?.monthly?.pages ? (
+            <View style={{ gap: 4 }}>
+              <View style={styles.progressMetaRow}>
+                <Text style={[styles.goalLabel, { color: palette.muted }]}>
+                  Aylık Sayfa Hedefi
+                </Text>
+                <Text style={[styles.goalVal, { color: palette.emeraldText }]}>
+                  {monthlyGoalProgress.pagesRead} / {readingGoals.monthly.pages}
+                </Text>
+              </View>
+              <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${monthlyGoalProgress.pages}%`, backgroundColor: palette.emerald },
+                  ]}
+                />
+              </View>
+            </View>
+          ) : null}
+          {readingGoals?.monthly?.books ? (
+            <View style={{ gap: 4 }}>
+              <View style={styles.progressMetaRow}>
+                <Text style={[styles.goalLabel, { color: palette.muted }]}>
+                  Aylık Kitap Hedefi
+                </Text>
+                <Text style={[styles.goalVal, { color: palette.violetText }]}>
+                  {monthlyGoalProgress.booksRead} / {readingGoals.monthly.books}
+                </Text>
+              </View>
+              <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${monthlyGoalProgress.books}%`, backgroundColor: palette.violet },
+                  ]}
+                />
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Week Selector */}
+      {readingStatsPeriod === 'weekly' ? (
+        <View style={[styles.weekNav, { backgroundColor: palette.surfaceSubtle }]}>
+          <TouchableOpacity
+            onPress={() => setChartReferenceDate((d) => subDays(d, 7))}
+            style={[styles.weekNavBtn, { backgroundColor: palette.surface }]}
+          >
+            <ChevronLeft size={15} color={palette.text} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setChartReferenceDate(new Date())}
+            style={styles.weekNavCenter}
+          >
+            <Text style={[styles.weekNavLabel, { color: palette.text }]}>
+              {readingStatsByPeriod.weekLabel}
+            </Text>
+            {!isSameDay(new Date(), chartReferenceDate) ? (
+              <View style={[styles.todayMiniPill, { backgroundColor: palette.emeraldLight }]}>
+                <Text style={[styles.todayMiniText, { color: palette.emeraldText }]}>
+                  Bu Hafta
+                </Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setChartReferenceDate((d) => addDays(d, 7))}
+            style={[styles.weekNavBtn, { backgroundColor: palette.surface }]}
+          >
+            <ChevronRight size={15} color={palette.text} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {/* Bar Chart */}
+      <View style={styles.chartArea}>
+        {readingStatsPeriod === 'weekly' &&
+        readingGoals?.daily?.pages &&
+        readingGoals.daily.pages > 0 ? (
+          <View
+            style={[
+              styles.targetDashedLine,
+              {
+                bottom: `${Math.min(100, (readingGoals.daily.pages / maxWeeklyPages) * 100)}%`,
+                borderColor: palette.emerald,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.targetLineLabel,
+                { backgroundColor: palette.surface, color: palette.emeraldText },
+              ]}
+            >
+              Hedef {readingGoals.daily.pages}
+            </Text>
+          </View>
+        ) : null}
+
+        {readingStatsPeriod === 'weekly'
+          ? readingStatsByPeriod.weeklyChartData.map((d, idx) => {
+              const pct = Math.max(5, Math.round((d.pagesRead / maxWeeklyPages) * 100));
+              const met = d.dailyGoal > 0 && d.pagesRead >= d.dailyGoal;
+              return (
+                <View key={idx} style={styles.chartCol}>
+                  {d.pagesRead > 0 ? (
+                    <Text style={[styles.barValText, { color: palette.muted }]}>
+                      {d.pagesRead}
+                    </Text>
+                  ) : null}
+                  <View
+                    style={[
+                      styles.barWeekly,
+                      {
+                        height: `${pct}%`,
+                        backgroundColor: met
+                          ? '#10B981'
+                          : d.pagesRead > 0
+                          ? palette.emerald
+                          : palette.surfaceSubtle,
+                      },
+                    ]}
+                  />
+                  <Text style={[styles.barDayText, { color: palette.muted }]}>{d.day}</Text>
+                </View>
+              );
+            })
+          : readingStatsByPeriod.monthlyPageData.map((d, idx) => {
+              const maxM = Math.max(
+                ...readingStatsByPeriod.monthlyPageData.map((x) => x.pagesRead),
+                1
+              );
+              const pct = Math.max(5, Math.round((d.pagesRead / maxM) * 100));
+              return (
+                <View key={idx} style={styles.chartCol}>
+                  {d.pagesRead > 0 ? (
+                    <Text style={[styles.barValText, { color: palette.muted }]}>
+                      {d.pagesRead}
+                    </Text>
+                  ) : null}
+                  <View
+                    style={[
+                      styles.barMonthly,
+                      {
+                        height: `${pct}%`,
+                        backgroundColor:
+                          d.pagesRead > 0 ? palette.emerald : palette.surfaceSubtle,
+                      },
+                    ]}
+                  />
+                  <Text style={[styles.barMonthText, { color: palette.muted }]} numberOfLines={1}>
+                    {d.month}
+                  </Text>
+                </View>
+              );
+            })}
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={() => router.push('/')}
+          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
+        >
+          <ChevronLeft size={20} color={palette.text} />
+        </TouchableOpacity>
+
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.headerTitle, { color: palette.text }]}>Kitaplık</Text>
+          <Text style={[styles.headerSub, { color: palette.muted }]} numberOfLines={1}>
+            {selectedMember ? `${selectedMember.name} • Kişisel kütüphane` : 'Aile kitaplığı'}
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          onPress={() => setIsAddBookModalOpen(true)}
+          style={[styles.iconBtn, { backgroundColor: palette.emerald, borderColor: palette.emerald }]}
+        >
+          <BookPlus size={18} color="#FFFFFF" />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => setIsHistoryModalOpen(true)}
+          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
+        >
+          <History size={18} color={palette.text} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={openGoalModal}
+          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
+        >
+          <Target size={18} color={palette.emerald} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => router.push('/library-archive')}
+          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
+        >
+          <Library size={18} color={palette.text} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={{ marginBottom: 10 }}>{renderMemberStrip()}</View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              setTimeout(() => setRefreshing(false), 900);
+            }}
+            tintColor={palette.emerald}
+          />
+        }
+      >
         {isTabletLandscape ? (
-          <View style={{ flexDirection: 'row', gap: 16, paddingHorizontal: 14 }}>
-            {/* Left Column */}
-            <View style={{ width: '40%', gap: 14 }}>
-              {renderMemberSelector()}
-              {renderSummaryGrid()}
+          <View style={{ flexDirection: 'row', gap: 16 }}>
+            <View style={{ width: '42%', gap: 14 }}>
+              {renderHeroSummary()}
               {renderPerformanceCard()}
             </View>
-
-            {/* Right Column */}
-            <View style={{ flex: 1, gap: 14 }}>
-              {renderCurrentlyReading()}
-              {renderToRead()}
-              {renderFinished()}
+            <View style={{ flex: 1, gap: 16 }}>
+              {renderReadingBooks()}
+              {renderToReadShelf()}
+              {renderFinishedShelf()}
             </View>
           </View>
         ) : (
           <>
-            {renderMemberSelector()}
-            {renderSummaryGrid()}
+            {renderHeroSummary()}
+            {renderReadingBooks()}
+            {renderToReadShelf()}
+            {renderFinishedShelf()}
             {renderPerformanceCard()}
-            {renderCurrentlyReading()}
-            {renderToRead()}
-            {renderFinished()}
           </>
         )}
       </ScrollView>
 
-      {/* FLOAT BUTTON: GOALS EDIT & NEW BOOK ADD */}
-      {selectedMember && (
-          <TouchableOpacity 
-              onPress={openGoalModal}
-              className="absolute bottom-[100px] right-6 w-14 h-14 rounded-full bg-[#16a085] items-center justify-center shadow-lg shadow-[#16a085]/40 z-50 active:scale-95"
-          >
-              <Target size={26} color="white" />
-          </TouchableOpacity>
-      )}
+      {/* Progress Update Modal */}
+      <Modal
+        visible={isProgressModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsProgressModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
+              <Text style={[styles.modalTitle, { color: palette.text }]}>Okuma İlerlemesi</Text>
+              <TouchableOpacity
+                onPress={() => setIsProgressModalOpen(false)}
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+              >
+                <X size={18} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
 
-      {/* MODAL: OKUMA İLERLEME GİRİŞİ */}
-      <Modal visible={isProgressModalOpen} transparent={true} animationType="slide">
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
-              <View className="flex-1 justify-start pt-20 px-4 bg-black/50">
-                  <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsProgressModalOpen(false)} />
-                  <View className="bg-white dark:bg-[#1C1C1E] p-6 rounded-[28px] border border-black/5 dark:border-white/5 shadow-2xl">
-                      <View className="flex-row justify-between items-center mb-4">
-                          <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">İlerleme Kaydet</Text>
-                          <TouchableOpacity onPress={() => setIsProgressModalOpen(false)}>
-                              <X size={20} color={isDark ? '#94a3b8' : '#64748b'} />
-                          </TouchableOpacity>
-                      </View>
-                      
-                      {editingProgressForBook && (
-                          <View className="items-center mb-4">
-                              <Text className="text-sm text-center text-slate-500 dark:text-slate-400" numberOfLines={1}>
-                                  {editingProgressForBook.title}
-                              </Text>
-                              <Text className="text-xs text-slate-500 dark:text-slate-400 text-center mt-1">
-                                  Toplam: {editingProgressForBook.pageCount || '?'} sayfa • Kayıtlı: {editingProgressForBook.pageCount && editingProgressForBook.progress ? Math.round((editingProgressForBook.progress / 100) * editingProgressForBook.pageCount) : 0}. Sayfa
-                              </Text>
-                          </View>
-                      )}
+            <View style={styles.modalBody}>
+              {editingProgressForBook ? (
+                <Text style={[styles.modalBookSub, { color: palette.muted }]} numberOfLines={2}>
+                  {editingProgressForBook.title} • Toplam {editingProgressForBook.pageCount || '?'}{' '}
+                  sayfa
+                </Text>
+              ) : null}
 
-                    <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">Şu an kaçıncı sayfadasınız?</Text>
-                    <TextInput 
-                        keyboardType="number-pad"
-                        placeholder="Sayfa numarası..."
-                        placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                        value={progressInput}
-                        onChangeText={setProgressInput}
-                        className="h-12 bg-[#F2F2F7] dark:bg-black rounded-xl px-4 text-[#1C1C1E] dark:text-white font-bold text-lg mb-6 border border-black/5 dark:border-white/5"
-                        autoFocus
-                    />
+              <Text style={[styles.blockLabel, { color: palette.muted }]}>KAÇINCI SAYFADASIN?</Text>
+              <TextInput
+                keyboardType="number-pad"
+                value={progressInput}
+                onChangeText={(t) => setProgressInput(t.replace(/[^0-9]/g, ''))}
+                placeholder="Sayfa numarası..."
+                placeholderTextColor={palette.subtle}
+                autoFocus
+                style={[
+                  styles.inputBox,
+                  {
+                    backgroundColor: palette.surfaceSubtle,
+                    borderColor: palette.border,
+                    color: palette.text,
+                    fontSize: 18,
+                    textAlign: 'center',
+                  },
+                ]}
+              />
 
-                    <TouchableOpacity 
-                        onPress={handleSaveProgressSession}
-                        className="h-12 bg-amber-600 rounded-xl items-center justify-center shadow-sm"
-                    >
-                        <Text className="text-white font-bold text-[15px]">Kaydet</Text>
-                    </TouchableOpacity>
-                </View>
+              {/* Quick +10 / +25 / +50 page increment pills */}
+              <View style={styles.quickIncrementRow}>
+                {[10, 25, 50].map((inc) => (
+                  <TouchableOpacity
+                    key={inc}
+                    onPress={() => {
+                      const cur = parseInt(progressInput, 10) || 0;
+                      const max = editingProgressForBook?.pageCount || cur + inc;
+                      setProgressInput(String(Math.min(max, cur + inc)));
+                    }}
+                    style={[styles.quickIncBtn, { backgroundColor: palette.emeraldLight }]}
+                  >
+                    <Text style={[styles.quickIncText, { color: palette.emeraldText }]}>
+                      +{inc} sf
+                    </Text>
+                  </TouchableOpacity>
+                ))}
               </View>
-          </KeyboardAvoidingView>
-      </Modal>
 
-      {/* MODAL: HEDEF BELİRLEME */}
-      <Modal visible={isGoalModalOpen} transparent={true} animationType="slide">
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
-              <View className="flex-1 justify-start pt-20 px-4 bg-black/50">
-                  <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsGoalModalOpen(false)} />
-                  <View className="bg-white dark:bg-[#1C1C1E] p-6 rounded-[28px] border border-black/5 dark:border-white/5 shadow-2xl max-h-[85vh]">
-                    <View className="flex-row justify-between items-center mb-6">
-                        <View>
-                            <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">Hedef Belirle</Text>
-                            <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{selectedMember?.name} için okuma hedefleri.</Text>
-                        </View>
-                        <TouchableOpacity onPress={() => setIsGoalModalOpen(false)}>
-                            <X size={20} color={isDark ? '#94a3b8' : '#64748b'} />
-                        </TouchableOpacity>
-                    </View>
-
-                    <ScrollView showsVerticalScrollIndicator={false} className="mb-6">
-                        <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">Günlük Sayfa Hedefi</Text>
-                        <TextInput 
-                            keyboardType="number-pad"
-                            placeholder="Örn: 20"
-                            placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                            value={dailyGoalPage}
-                            onChangeText={setDailyGoalPage}
-                            className="h-12 bg-[#F2F2F7] dark:bg-black rounded-xl px-4 text-[#1C1C1E] dark:text-white font-bold mb-4 border border-black/5 dark:border-white/5"
-                        />
-
-                        <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">Haftalık Sayfa Hedefi</Text>
-                        <TextInput 
-                            keyboardType="number-pad"
-                            placeholder="Örn: 150"
-                            placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                            value={weeklyGoalPage}
-                            onChangeText={setWeeklyGoalPage}
-                            className="h-12 bg-[#F2F2F7] dark:bg-black rounded-xl px-4 text-[#1C1C1E] dark:text-white font-bold mb-4 border border-black/5 dark:border-white/5"
-                        />
-
-                        <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">Haftalık Kitap Hedefi</Text>
-                        <TextInput 
-                            keyboardType="number-pad"
-                            placeholder="Örn: 1"
-                            placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                            value={weeklyGoalBook}
-                            onChangeText={setWeeklyGoalBook}
-                            className="h-12 bg-[#F2F2F7] dark:bg-black rounded-xl px-4 text-[#1C1C1E] dark:text-white font-bold mb-4 border border-black/5 dark:border-white/5"
-                        />
-
-                        <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">Aylık Sayfa Hedefi</Text>
-                        <TextInput 
-                            keyboardType="number-pad"
-                            placeholder="Örn: 500"
-                            placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                            value={monthlyGoalPage}
-                            onChangeText={setMonthlyGoalPage}
-                            className="h-12 bg-[#F2F2F7] dark:bg-black rounded-xl px-4 text-[#1C1C1E] dark:text-white font-bold mb-4 border border-black/5 dark:border-white/5"
-                        />
-
-                        <Text className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">Aylık Kitap Hedefi</Text>
-                        <TextInput 
-                            keyboardType="number-pad"
-                            placeholder="Örn: 3"
-                            placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                            value={monthlyGoalBook}
-                            onChangeText={setMonthlyGoalBook}
-                            className="h-12 bg-[#F2F2F7] dark:bg-black rounded-xl px-4 text-[#1C1C1E] dark:text-white font-bold mb-4 border border-black/5 dark:border-white/5"
-                        />
-                    </ScrollView>
-
-                    <TouchableOpacity 
-                        onPress={handleSaveGoals}
-                        className="h-12 bg-amber-600 rounded-xl items-center justify-center shadow-sm"
-                    >
-                        <Text className="text-white font-bold text-[15px]">Kaydet</Text>
-                    </TouchableOpacity>
-                </View>
-              </View>
-          </KeyboardAvoidingView>
-      </Modal>
-
-      {/* MODAL: OKUMA GEÇMİŞİ */}
-      <Modal visible={isHistoryModalOpen} transparent={true} animationType="slide">
-          <View className="flex-1 justify-end bg-black/50">
-              <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsHistoryModalOpen(false)} />
-              <View className="bg-white dark:bg-[#1C1C1E] p-6 rounded-t-[28px] border-t border-black/5 dark:border-white/5 h-[80%]">
-                  <View className="flex-row justify-between items-center mb-6">
-                      <View>
-                          <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">Okuma Geçmişi</Text>
-                          <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{selectedMember?.name} son okuma kayıtları.</Text>
-                      </View>
-                      <TouchableOpacity onPress={() => setIsHistoryModalOpen(false)}>
-                          <X size={20} color={isDark ? '#94a3b8' : '#64748b'} />
-                      </TouchableOpacity>
-                  </View>
-
-                  <ScrollView showsVerticalScrollIndicator={false} className="flex-1 mb-4">
-                      {readingSessions.filter(s => s.memberId === selectedMember?.id).length === 0 ? (
-                          <View className="items-center justify-center py-20">
-                              <Clock size={40} color={isDark ? '#94a3b8' : '#64748b'} style={{ opacity: 0.5 }} />
-                              <Text className="text-sm font-medium text-slate-500 dark:text-slate-400 mt-2">Henüz okuma geçmişi bulunmuyor.</Text>
-                              <Text className="text-[10px] text-slate-400 mt-2">Debug: Toplam Session: {readingSessions.length}, Üye: {selectedMember?.name} ({selectedMember?.id})</Text>
-                          </View>
-                      ) : (
-                          readingSessions
-                              .filter(s => s.memberId === selectedMember?.id)
-                              .sort((a,b) => {
-                                  const getT = (st: any) => {
-                                      if (!st) return 0;
-                                      if (typeof st === 'string') return new Date(st).getTime();
-                                      if (st.seconds !== undefined) return st.seconds * 1000;
-                                      if (st instanceof Date) return st.getTime();
-                                      return 0;
-                                  };
-                                  return getT(b.startTime) - getT(a.startTime);
-                              })
-                              .map(session => {
-                                  const book = allBooks.find(b => b.id === session.bookId);
-                                  
-                                  let dateObj: Date | null = null;
-                                  try {
-                                      if (session.startTime) {
-                                          if (typeof session.startTime === 'string') {
-                                              dateObj = parseISO(session.startTime);
-                                          } else if ((session.startTime as any).seconds !== undefined) {
-                                              dateObj = new Date((session.startTime as any).seconds * 1000);
-                                          } else if (session.startTime instanceof Date) {
-                                              dateObj = session.startTime;
-                                          }
-                                      }
-                                  } catch (e) {
-                                      console.log('Date parse error', e);
-                                  }
-
-                                  return (
-                                      <View key={session.id} className="flex-row justify-between items-center p-3 rounded-xl border border-black/5 dark:border-white/5 bg-slate-50 dark:bg-black/50 mb-3">
-                                          <View className="flex-1 pr-4">
-                                              <Text className="text-sm font-bold text-slate-800 dark:text-slate-100" numberOfLines={1}>{book?.title || 'Bilinmeyen Kitap'}</Text>
-                                              <View className="flex-row items-center gap-2 mt-1">
-                                                  <Text className="text-xs text-slate-500 dark:text-slate-400">
-                                                      {(() => {
-                                                          try {
-                                                              return (dateObj && !isNaN(dateObj.getTime())) ? format(dateObj, 'd MMM HH:mm') : '-';
-                                                          } catch(e) {
-                                                              return '-';
-                                                          }
-                                                      })()}
-                                                  </Text>
-                                                  <View className="bg-amber-100 dark:bg-amber-950 px-2 py-0.5 rounded-full">
-                                                      <Text className="text-[10px] font-bold text-amber-700 dark:text-amber-400">+{session.pagesRead || 0} Sayfa</Text>
-                                                  </View>
-                                              </View>
-                                          </View>
-                                          <TouchableOpacity onPress={() => handleDeleteSession(session)} className="w-8 h-8 rounded-full bg-rose-50 dark:bg-rose-950/50 items-center justify-center shrink-0">
-                                              <Trash2 size={14} color="#f43f5e" />
-                                          </TouchableOpacity>
-                                      </View>
-                                  );
-                              })
-                      )}
-                  </ScrollView>
-                  <Text className="text-[10px] text-slate-500 dark:text-slate-400 text-center mb-2">Not: Kayıt silindiğinde grafikler güncellenir ancak kitap okuma yüzdesini manuel düzenlemeniz gerekebilir.</Text>
-              </View>
+              <TouchableOpacity
+                onPress={handleSaveProgressSession}
+                style={[styles.primaryBtn, { backgroundColor: palette.emerald }]}
+              >
+                <Check size={18} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>Kaydet</Text>
+              </TouchableOpacity>
+            </View>
           </View>
+        </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODAL: ÇOCUK KİTABI ÖZET FOTOĞRAFI YÜKLEME VE BİTİRME */}
-      <Modal visible={isFinishChildModalOpen} transparent={true} animationType="slide">
-          <View className="flex-1 justify-end bg-black/50">
-              <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsFinishChildModalOpen(false)} />
-              <View className="bg-white dark:bg-[#1C1C1E] p-6 rounded-t-[28px] border-t border-black/5 dark:border-white/5">
-                  <View className="flex-row justify-between items-center mb-4">
-                      <Text className="text-lg font-bold text-[#5856D6] flex-row items-center gap-1">
-                          <Sparkles size={18} color="#5856D6" /> Tebrikler!
-                      </Text>
-                      <TouchableOpacity onPress={() => setIsFinishChildModalOpen(false)}>
-                          <X size={20} color={isDark ? '#94a3b8' : '#64748b'} />
+      {/* Reading Goals Modal */}
+      <Modal
+        visible={isGoalModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsGoalModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
+              <View>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>Okuma Hedefleri</Text>
+                <Text style={[styles.modalSubSmall, { color: palette.muted }]}>
+                  {selectedMember?.name} için hedefler
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsGoalModalOpen(false)}
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+              >
+                <X size={18} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.modalBody}
+            >
+              {[
+                { label: 'GÜNLÜK SAYFA HEDEFİ', val: dailyGoalPage, set: setDailyGoalPage, ph: '20' },
+                { label: 'HAFTALIK SAYFA HEDEFİ', val: weeklyGoalPage, set: setWeeklyGoalPage, ph: '150' },
+                { label: 'HAFTALIK KİTAP HEDEFİ', val: weeklyGoalBook, set: setWeeklyGoalBook, ph: '1' },
+                { label: 'AYLIK SAYFA HEDEFİ', val: monthlyGoalPage, set: setMonthlyGoalPage, ph: '500' },
+                { label: 'AYLIK KİTAP HEDEFİ', val: monthlyGoalBook, set: setMonthlyGoalBook, ph: '3' },
+              ].map((item) => (
+                <View key={item.label} style={{ gap: 6 }}>
+                  <Text style={[styles.blockLabel, { color: palette.muted }]}>{item.label}</Text>
+                  <TextInput
+                    keyboardType="number-pad"
+                    value={item.val}
+                    onChangeText={item.set}
+                    placeholder={`Örn: ${item.ph}`}
+                    placeholderTextColor={palette.subtle}
+                    style={[
+                      styles.inputBox,
+                      {
+                        backgroundColor: palette.surfaceSubtle,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      },
+                    ]}
+                  />
+                </View>
+              ))}
+
+              <TouchableOpacity
+                onPress={handleSaveGoals}
+                style={[styles.primaryBtn, { backgroundColor: palette.emerald }]}
+              >
+                <Check size={18} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>Hedefleri Kaydet</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Reading History Modal */}
+      <Modal
+        visible={isHistoryModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsHistoryModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: palette.surface, height: '78%' }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
+              <View>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>Okuma Geçmişi</Text>
+                <Text style={[styles.modalSubSmall, { color: palette.muted }]}>
+                  {selectedMember?.name} • {memberSessionsSorted.length} oturum
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsHistoryModalOpen(false)}
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+              >
+                <X size={18} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalBody}>
+              {memberSessionsSorted.length === 0 ? (
+                <View style={styles.emptyHistory}>
+                  <Clock size={34} color={palette.subtle} />
+                  <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                    Henüz okuma kaydı yok
+                  </Text>
+                  <Text style={[styles.emptySub, { color: palette.muted }]}>
+                    Okuma seansı başlattığınızda kayıtlar burada görünür
+                  </Text>
+                </View>
+              ) : (
+                memberSessionsSorted.map((session) => {
+                  const book = allBooks.find((b) => b.id === session.bookId);
+                  const sd = safeParseSessionDate(session.startTime);
+                  return (
+                    <View
+                      key={session.id}
+                      style={[
+                        styles.historyRow,
+                        { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                      ]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.historyTitle, { color: palette.text }]} numberOfLines={1}>
+                          {book?.title || 'Kitap'}
+                        </Text>
+                        <Text style={[styles.historyMeta, { color: palette.muted }]}>
+                          {sd ? format(sd, 'd MMM HH:mm', { locale: tr }) : '-'}
+                        </Text>
+                      </View>
+                      <View style={[styles.pagesPill, { backgroundColor: palette.emeraldLight }]}>
+                        <Text style={[styles.pagesPillText, { color: palette.emeraldText }]}>
+                          +{session.pagesRead || 0} sf
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleDeleteSession(session)}
+                        style={[styles.delHistoryBtn, { backgroundColor: palette.dangerBg }]}
+                      >
+                        <Trash2 size={14} color={palette.danger} />
                       </TouchableOpacity>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Child Book Summary Photo Modal */}
+      <Modal
+        visible={isFinishChildModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsFinishChildModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
+              <Text style={[styles.modalTitle, { color: palette.violetText }]}>
+                Tebrikler! Özet Ekle
+              </Text>
+              <TouchableOpacity
+                onPress={() => setIsFinishChildModalOpen(false)}
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+              >
+                <X size={18} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.modalBody}>
+              <Text style={[styles.modalBookSub, { color: palette.muted }]}>
+                Kitabı tamamlamak için el yazısı kitap özetinin fotoğrafını ekleyebilirsiniz.
+              </Text>
+
+              {isUploadingSummary ? (
+                <View style={{ paddingVertical: 28, alignItems: 'center', gap: 8 }}>
+                  <ActivityIndicator size="large" color={palette.violet} />
+                  <Text style={[styles.modalSubSmall, { color: palette.muted }]}>
+                    Fotoğraflar yükleniyor...
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  {pendingSummaryImages.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 10 }}
+                    >
+                      {pendingSummaryImages.map((uri, idx) => (
+                        <View key={idx} style={styles.pendingPhotoBox}>
+                          <Image source={{ uri }} style={styles.toReadCover} />
+                          <TouchableOpacity
+                            onPress={() =>
+                              setPendingSummaryImages((p) => p.filter((_, i) => i !== idx))
+                            }
+                            style={styles.removePendingBtn}
+                          >
+                            <X size={13} color="#FFFFFF" />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  ) : null}
+
+                  <View style={styles.photoBtnRow}>
+                    <TouchableOpacity
+                      onPress={() => handleAddPhoto(true)}
+                      style={[styles.photoPickBtn, { borderColor: palette.violet, backgroundColor: palette.violetLight }]}
+                    >
+                      <Camera size={18} color={palette.violetText} />
+                      <Text style={[styles.photoPickText, { color: palette.violetText }]}>
+                        Kamera
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleAddPhoto(false)}
+                      style={[styles.photoPickBtn, { borderColor: palette.violet, backgroundColor: palette.violetLight }]}
+                    >
+                      <Plus size={18} color={palette.violetText} />
+                      <Text style={[styles.photoPickText, { color: palette.violetText }]}>
+                        Galeri
+                      </Text>
+                    </TouchableOpacity>
                   </View>
 
-                  <Text className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed mb-6">
-                      Bu kitabı bitirdiğiniz için tebrik ederiz! Bitmiş olarak işaretlemek için kendi el yazınızla yazdığınız kitap özetinin bir fotoğrafını çekip yüklemelisiniz.
+                  <TouchableOpacity
+                    onPress={handleUploadAndFinish}
+                    style={[styles.primaryBtn, { backgroundColor: palette.violet }]}
+                  >
+                    <Check size={18} color="#FFFFFF" />
+                    <Text style={styles.primaryBtnText}>Kaydet ve Bitir</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Book Options Bottom Sheet */}
+      <Modal
+        visible={isOptionsSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsOptionsSheetOpen(false)}
+      >
+        <Pressable style={styles.sheetOverlay} onPress={() => setIsOptionsSheetOpen(false)}>
+          <View
+            style={[
+              styles.bottomSheet,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <View style={styles.sheetHandle} />
+            <Text style={[styles.sheetTitle, { color: palette.text }]} numberOfLines={1}>
+              {actionBook?.title}
+            </Text>
+
+            <TouchableOpacity
+              onPress={() => {
+                if (actionBook) openEditBookModal(actionBook);
+              }}
+              style={[styles.sheetItem, { backgroundColor: palette.surfaceSubtle }]}
+            >
+              <Edit3 size={18} color={palette.text} />
+              <Text style={[styles.sheetItemText, { color: palette.text }]}>
+                Kitabı Düzenle
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                setIsOptionsSheetOpen(false);
+                if (actionBook) handleUpdateStatus(actionBook.id, 'finished', 100);
+              }}
+              style={[styles.sheetItem, { backgroundColor: palette.emeraldLight }]}
+            >
+              <CheckCircle2 size={18} color={palette.emeraldText} />
+              <Text style={[styles.sheetItemText, { color: palette.emeraldText }]}>
+                Kitabı Bitir
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                setIsOptionsSheetOpen(false);
+                if (actionBook) handleRemoveFromLibrary(actionBook.id);
+              }}
+              style={[styles.sheetItem, { backgroundColor: palette.dangerBg }]}
+            >
+              <Trash2 size={18} color={palette.danger} />
+              <Text style={[styles.sheetItemText, { color: palette.danger }]}>
+                Kütüphaneden Kaldır
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* Book Detail Modal */}
+      <Modal
+        visible={isBookDetailModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsBookDetailModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: palette.surface, height: '86%' }]}>
+            {viewingBook ? (
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 36 }}>
+                <View style={[styles.detailBanner, { backgroundColor: palette.surfaceSubtle }]}>
+                  {normalizeBookCoverUri(viewingBook.image) ? (
+                    <Image
+                      source={{ uri: normalizeBookCoverUri(viewingBook.image) || FALLBACK_COVER }}
+                      style={styles.detailBgBlur}
+                      blurRadius={8}
+                    />
+                  ) : null}
+                  <View style={styles.detailDarkOverlay} />
+                  <BookCoverImage
+                    uri={viewingBook.image}
+                    title={viewingBook.title}
+                    author={viewingBook.author}
+                    style={styles.detailCover}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setIsBookDetailModalOpen(false)}
+                    style={styles.detailCloseBtn}
+                  >
+                    <X size={18} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.detailCoverActions}>
+                  <TouchableOpacity
+                    onPress={() => setIsCoverSearchOpen(true)}
+                    disabled={isUpdatingCover}
+                    style={[
+                      styles.coverActionPill,
+                      { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                    ]}
+                  >
+                    {isUpdatingCover ? (
+                      <ActivityIndicator size="small" color={palette.emerald} />
+                    ) : (
+                      <RefreshCw size={13} color={palette.emeraldText} />
+                    )}
+                    <Text style={[styles.coverActionText, { color: palette.emeraldText }]}>
+                      Kapağı Bul / Seç
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => handlePickBookCover(viewingBook)}
+                    disabled={isUpdatingCover}
+                    style={[
+                      styles.coverActionPill,
+                      { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                    ]}
+                  >
+                    <ImagePlus size={13} color={palette.violetText} />
+                    <Text style={[styles.coverActionText, { color: palette.violetText }]}>
+                      Galeriden Seç
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => openEditBookModal(viewingBook)}
+                    style={[
+                      styles.coverActionPill,
+                      { backgroundColor: palette.emeraldLight, borderColor: palette.emerald + '44' },
+                    ]}
+                  >
+                    <Edit3 size={13} color={palette.emeraldText} />
+                    <Text style={[styles.coverActionText, { color: palette.emeraldText }]}>
+                      Kitabı Düzenle
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.detailBody}>
+                  <Text style={[styles.detailTitle, { color: palette.text }]}>
+                    {viewingBook.title}
+                  </Text>
+                  <Text style={[styles.detailAuthor, { color: palette.emeraldText }]}>
+                    {viewingBook.author || 'Yazar belirtilmemiş'}
                   </Text>
 
-                  {isUploadingSummary ? (
-                      <View className="py-8 items-center justify-center">
-                          <ActivityIndicator size="large" color="#5856D6" />
-                          <Text className="text-xs text-slate-500 dark:text-slate-400 mt-2">Özet fotoğrafları yükleniyor...</Text>
+                  <View
+                    style={[
+                      styles.detailMetaBar,
+                      { borderColor: palette.border, backgroundColor: palette.surfaceSubtle },
+                    ]}
+                  >
+                    <View style={styles.detailMetaCell}>
+                      <Text style={[styles.detailMetaLabel, { color: palette.muted }]}>PUAN</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Text style={[styles.detailMetaValue, { color: palette.text }]}>
+                          {viewingBook.rating?.toFixed(1) || '0.0'}
+                        </Text>
+                        <Star size={13} color={palette.amber} fill={palette.amber} />
                       </View>
-                  ) : (
-                      <View>
-                        {pendingSummaryImages.length > 0 && (
-                          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, marginBottom: 16 }}>
-                            {pendingSummaryImages.map((uri, idx) => (
-                              <View key={idx} className="relative w-24 h-32 rounded-xl overflow-hidden border border-black/10">
-                                <Image source={{ uri }} className="w-full h-full object-cover" />
-                                <TouchableOpacity 
-                                  onPress={() => handleRemovePendingPhoto(idx)}
-                                  className="absolute top-1 right-1 w-6 h-6 bg-red-500/80 rounded-full items-center justify-center"
-                                >
-                                  <X size={14} color="white" />
-                                </TouchableOpacity>
-                              </View>
-                            ))}
-                          </ScrollView>
-                        )}
-                        
-                        <View className="flex-row gap-3 mb-6">
-                            <TouchableOpacity 
-                                onPress={() => handleAddPhoto(true)}
-                                className="flex-1 h-14 border border-dashed border-[#5856D6]/40 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 items-center justify-center flex-row gap-2 active:opacity-75"
-                            >
-                                <Camera size={20} color="#5856D6" />
-                                <Text className="text-sm font-bold text-[#5856D6]">Kamera</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity 
-                                onPress={() => handleAddPhoto(false)}
-                                className="flex-1 h-14 border border-dashed border-[#5856D6]/40 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 items-center justify-center flex-row gap-2 active:opacity-75"
-                            >
-                                <Plus size={20} color="#5856D6" />
-                                <Text className="text-sm font-bold text-[#5856D6]">Galeri</Text>
-                            </TouchableOpacity>
-                        </View>
-                        
-                        <TouchableOpacity 
-                            onPress={handleUploadAndFinish}
-                            className="h-14 rounded-2xl bg-[#5856D6] items-center justify-center mb-3 active:opacity-75"
-                        >
-                            <Text className="text-white font-bold text-[16px]">Kaydet ve Bitir</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                            onPress={() => {
-                                setIsFinishChildModalOpen(false);
-                                setPendingSummaryImages([]);
-                            }}
-                            className="h-12 bg-slate-100 dark:bg-slate-800 rounded-xl items-center justify-center active:opacity-75"
-                        >
-                            <Text className="text-slate-500 dark:text-slate-400 font-bold text-[15px]">İptal</Text>
-                        </TouchableOpacity>
-                      </View>
-                  )}
-              </View>
-          </View>
-      </Modal>
-
-      {/* MODAL / BOTTOM SHEET: BOOK OPTIONS MENU */}
-      <Modal visible={isOptionsSheetOpen} transparent={true} animationType="fade">
-          <View className="flex-1 justify-end bg-black/50">
-              <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsOptionsSheetOpen(false)} />
-              <View className="bg-white dark:bg-[#1C1C1E] p-6 rounded-t-[28px] border-t border-black/5 dark:border-white/5 pb-8">
-                  <View className="flex-row justify-between items-center mb-4">
-                      <Text className="text-md font-bold text-slate-800 dark:text-slate-100" numberOfLines={1}>{actionBook?.title}</Text>
-                      <TouchableOpacity onPress={() => setIsOptionsSheetOpen(false)}>
-                          <X size={20} color={isDark ? '#94a3b8' : '#64748b'} />
-                      </TouchableOpacity>
+                    </View>
+                    <View style={[styles.detailDivider, { backgroundColor: palette.border }]} />
+                    <View style={styles.detailMetaCell}>
+                      <Text style={[styles.detailMetaLabel, { color: palette.muted }]}>SAYFA</Text>
+                      <Text style={[styles.detailMetaValue, { color: palette.text }]}>
+                        {viewingBook.pageCount || '-'}
+                      </Text>
+                    </View>
+                    <View style={[styles.detailDivider, { backgroundColor: palette.border }]} />
+                    <View style={styles.detailMetaCell}>
+                      <Text style={[styles.detailMetaLabel, { color: palette.muted }]}>TÜR</Text>
+                      <Text
+                        style={[styles.detailMetaValue, { color: palette.text }]}
+                        numberOfLines={1}
+                      >
+                        {viewingBook.tags?.[0] || '-'}
+                      </Text>
+                    </View>
                   </View>
-                  
-                  <TouchableOpacity 
-                      onPress={() => {
-                        setIsOptionsSheetOpen(false);
-                        if (actionBook) handleUpdateStatus(actionBook.id, 'finished', 100);
-                      }}
-                      className="h-12 border-b border-black/5 dark:border-white/5 flex-row items-center gap-3 active:bg-slate-50 dark:active:bg-slate-900"
-                  >
-                      <CheckCircle size={18} color="#34C759" />
-                      <Text className="font-semibold text-slate-800 dark:text-slate-100">Kitabı Bitir</Text>
-                  </TouchableOpacity>
 
-                  <TouchableOpacity 
-                      onPress={() => {
-                        setIsOptionsSheetOpen(false);
-                        if (actionBook) handleRemoveFromLibrary(actionBook.id);
-                      }}
-                      className="h-12 flex-row items-center gap-3 active:bg-slate-50 dark:active:bg-slate-900 mt-2"
-                  >
-                      <Trash2 size={18} color="#f43f5e" />
-                      <Text className="font-semibold text-rose-500">Kütüphaneden Kaldır</Text>
-                  </TouchableOpacity>
-              </View>
-          </View>
-      </Modal>
-
-      {/* BOOK DETAIL MODAL (App Store Style) */}
-      <Modal visible={isBookDetailModalOpen} transparent={true} animationType="slide">
-          <View className="flex-1 bg-black/50 justify-end">
-              <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsBookDetailModalOpen(false)} />
-              <View className="bg-white dark:bg-[#1C1C1E] w-full h-[85%] rounded-t-[32px] overflow-hidden">
-                  {viewingBook && (
-                      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-                          {/* Blurred Cover Header */}
-                          <View className="w-full h-[260px] relative items-center justify-end pb-6 bg-slate-100 dark:bg-slate-800">
-                              <Image 
-                                  source={{ uri: viewingBook.image }} 
-                                  className="absolute inset-0 w-full h-full opacity-50"
-                                  blurRadius={20}
-                              />
-                              <View className="absolute inset-0 bg-black/20" />
-                              
-                              <View className="relative z-10 w-32 h-48 rounded-md shadow-2xl overflow-hidden border border-white/20">
-                                  <Image source={{ uri: viewingBook.image }} className="w-full h-full object-cover" />
-                              </View>
-
-                              {/* Close Button */}
-                              <TouchableOpacity 
-                                  onPress={() => setIsBookDetailModalOpen(false)}
-                                  className="absolute top-6 right-6 w-8 h-8 rounded-full bg-black/40 items-center justify-center z-20"
-                              >
-                                  <X size={18} color="white" />
-                              </TouchableOpacity>
-                          </View>
-
-                          <View className="p-6 pt-5 flex-col gap-4">
-                              <View className="items-center">
-                                  <Text className="text-2xl font-bold tracking-tight mb-1 text-center text-slate-800 dark:text-slate-100">
-                                      {viewingBook.title}
-                                  </Text>
-                                  <Text className="text-lg font-medium text-[#16a085] text-center">
-                                      {viewingBook.author}
-                                  </Text>
-                              </View>
-
-                              {/* Info Badges */}
-                              <View className="flex-row justify-center items-center py-4 border-y border-black/5 dark:border-white/5 my-2">
-                                  <View className="items-center px-4 border-r border-black/5 dark:border-white/5">
-                                      <Text className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Puan</Text>
-                                      <View className="flex-row items-center gap-1">
-                                          <Text className="font-bold text-[15px] text-slate-800 dark:text-slate-100">
-                                              {viewingBook.rating?.toFixed(1) || '0.0'}
-                                          </Text>
-                                          <Star size={14} color="#FF9500" fill="#FF9500" />
-                                      </View>
-                                  </View>
-                                  
-                                  <View className="items-center px-4 border-r border-black/5 dark:border-white/5">
-                                      <Text className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Sayfa</Text>
-                                      <Text className="font-bold text-[15px] text-slate-800 dark:text-slate-100">
-                                          {viewingBook.pageCount || '-'}
-                                      </Text>
-                                  </View>
-
-                                  <View className="items-center px-4">
-                                      <Text className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Tür</Text>
-                                      <Text className="font-bold text-[15px] text-slate-800 dark:text-slate-100" numberOfLines={1}>
-                                          {viewingBook.tags?.[0] || '-'}
-                                      </Text>
-                                  </View>
-                              </View>
-
-                              {/* Summary Images (if exists) */}
-                              {(viewingBook.summaryImageUrls?.length > 0 || viewingBook.summaryImageUrl) && (
-                                  <View className="w-full my-2">
-                                      <Text className="text-sm font-bold text-slate-700 dark:text-slate-300 mb-2 flex-row items-center gap-1">
-                                          <Sparkles size={16} color="#5856D6" /> Kitap Özeti
-                                      </Text>
-                                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-                                          {(viewingBook.summaryImageUrls || [viewingBook.summaryImageUrl]).map((uri: string, idx: number) => (
-                                              uri ? (
-                                                  <TouchableOpacity 
-                                                      key={idx} 
-                                                      onPress={() => setFullScreenImage(uri)}
-                                                      className="w-[80vw] h-64 rounded-xl overflow-hidden border border-black/10 shadow-inner active:opacity-80"
-                                                  >
-                                                      <Image source={{ uri }} className="w-full h-full object-cover" />
-                                                  </TouchableOpacity>
-                                              ) : null
-                                          ))}
-                                      </ScrollView>
-                                  </View>
-                              )}
-
-                              {/* Description */}
-                              <Text className="text-[14px] leading-relaxed text-slate-800 dark:text-slate-100">
-                                  {viewingBook.description || 'Bu kitap için bir açıklama bulunmuyor.'}
-                              </Text>
-
-                              {/* Action Buttons */}
-                              <View className="flex-row gap-3 mt-6">
-                                  {viewingBook.status === 'finished' ? (
-                                      <>
-                                          <TouchableOpacity 
-                                            onPress={() => {
-                                              setIsBookDetailModalOpen(false);
-                                              handleUpdateStatus(viewingBook.id, 'reading', 0);
-                                            }}
-                                            className="flex-1 h-14 rounded-2xl bg-[#16a085] items-center justify-center flex-row gap-2"
-                                          >
-                                              <RotateCcw size={16} color="white" />
-                                              <Text className="text-white font-semibold text-[16px]">Tekrar Oku</Text>
-                                          </TouchableOpacity>
-                                              <TouchableOpacity 
-                                                onPress={() => {
-                                                  setIsBookDetailModalOpen(false);
-                                                  setChildBookToFinish(viewingBook);
-                                                  setIsFinishChildModalOpen(true);
-                                                }}
-                                                className="flex-1 h-14 rounded-2xl bg-indigo-600 items-center justify-center flex-row gap-2"
-                                              >
-                                                  <Camera size={16} color="white" />
-                                                  <Text className="text-white font-semibold text-[16px]">{(viewingBook.summaryImageUrls?.length > 0 || viewingBook.summaryImageUrl) ? 'Özet Güncelle' : 'Özet Ekle'}</Text>
-                                              </TouchableOpacity>
-                                      </>
-                                  ) : (
-                                      <>
-                                          <TouchableOpacity 
-                                            onPress={() => handleRemoveFromLibrary(viewingBook.id)}
-                                            className="w-14 h-14 rounded-2xl border border-slate-200 dark:border-white/10 items-center justify-center bg-white dark:bg-[#1C1C1E]"
-                                          >
-                                              <Trash2 size={24} color="#f43f5e" />
-                                          </TouchableOpacity>
-
-                                          <TouchableOpacity 
-                                            onPress={() => {
-                                                setIsBookDetailModalOpen(false);
-                                                router.push({ pathname: '/reading-session-play', params: { bookId: viewingBook.id, memberId: selectedMember?.id as string } });
-                                            }}
-                                            className="flex-1 h-14 rounded-2xl bg-indigo-600 items-center justify-center flex-row gap-2 active:opacity-85"
-                                          >
-                                              <Play size={18} color="white" />
-                                              <Text className="text-white font-semibold text-[14px] md:text-[16px]">Okumaya Başla</Text>
-                                          </TouchableOpacity>
-
-                                          <TouchableOpacity 
-                                            onPress={() => {
-                                              setIsBookDetailModalOpen(false);
-                                              handleUpdateStatus(viewingBook.id, 'finished', 100);
-                                            }}
-                                            className="flex-1 h-14 rounded-2xl bg-[#16a085] items-center justify-center"
-                                          >
-                                              <Text className="text-white font-semibold text-[14px] md:text-[16px]">Okundu</Text>
-                                          </TouchableOpacity>
-                                      </>
-                                  )}
-                              </View>
-                          </View>
+                  {viewingBook.summaryImageUrls?.length > 0 || viewingBook.summaryImageUrl ? (
+                    <View style={{ gap: 8 }}>
+                      <Text style={[styles.blockLabel, { color: palette.violetText }]}>
+                        KİTAP ÖZETİ
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 10 }}
+                      >
+                        {(
+                          viewingBook.summaryImageUrls || [viewingBook.summaryImageUrl]
+                        ).map((uri: string, idx: number) =>
+                          uri ? (
+                            <TouchableOpacity
+                              key={idx}
+                              onPress={() => setFullScreenImage(uri)}
+                              style={[styles.summaryThumb, { borderColor: palette.border }]}
+                            >
+                              <Image source={{ uri }} style={styles.toReadCover} />
+                            </TouchableOpacity>
+                          ) : null
+                        )}
                       </ScrollView>
-                  )}
-              </View>
+                    </View>
+                  ) : null}
+
+                  <Text style={[styles.detailDesc, { color: palette.muted }]}>
+                    {viewingBook.description || 'Bu kitap için açıklama bulunmuyor.'}
+                  </Text>
+
+                  <View style={styles.detailActions}>
+                    {viewingBook.status === 'finished' ? (
+                      <>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setIsBookDetailModalOpen(false);
+                            handleUpdateStatus(viewingBook.id, 'reading', 0);
+                          }}
+                          style={[styles.detailBtn, { backgroundColor: palette.emerald }]}
+                        >
+                          <RotateCcw size={16} color="#FFFFFF" />
+                          <Text style={styles.detailBtnText}>Tekrar Oku</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => {
+                            setIsBookDetailModalOpen(false);
+                            setChildBookToFinish(viewingBook);
+                            setIsFinishChildModalOpen(true);
+                          }}
+                          style={[styles.detailBtn, { backgroundColor: palette.violet }]}
+                        >
+                          <Camera size={16} color="#FFFFFF" />
+                          <Text style={styles.detailBtnText}>
+                            {viewingBook.summaryImageUrls?.length || viewingBook.summaryImageUrl
+                              ? 'Özet Güncelle'
+                              : 'Özet Ekle'}
+                          </Text>
+                        </TouchableOpacity>
+                      </>
+                    ) : (
+                      <>
+                        <TouchableOpacity
+                          onPress={() => handleRemoveFromLibrary(viewingBook.id)}
+                          style={[
+                            styles.detailTrashBtn,
+                            { backgroundColor: palette.dangerBg },
+                          ]}
+                        >
+                          <Trash2 size={20} color={palette.danger} />
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => {
+                            setIsBookDetailModalOpen(false);
+                            router.push({
+                              pathname: '/reading-session-play',
+                              params: {
+                                bookId: viewingBook.id,
+                                memberId: selectedMember?.id as string,
+                              },
+                            });
+                          }}
+                          style={[styles.detailBtn, { backgroundColor: palette.violet }]}
+                        >
+                          <Play size={16} color="#FFFFFF" fill="#FFFFFF" />
+                          <Text style={styles.detailBtnText}>Oku</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={() => {
+                            setIsBookDetailModalOpen(false);
+                            handleUpdateStatus(viewingBook.id, 'finished', 100);
+                          }}
+                          style={[styles.detailBtn, { backgroundColor: palette.emerald }]}
+                        >
+                          <Check size={16} color="#FFFFFF" />
+                          <Text style={styles.detailBtnText}>Okundu</Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
+                  </View>
+                </View>
+              </ScrollView>
+            ) : null}
           </View>
+        </View>
       </Modal>
 
-      {/* FULL SCREEN IMAGE MODAL */}
-      <Modal visible={!!fullScreenImage} transparent={true} animationType="fade">
-          <View className="flex-1 bg-black justify-center items-center">
-              <View className="absolute top-12 right-6 flex-row gap-4 z-50">
-                  <TouchableOpacity 
-                      onPress={() => {
-                        if (fullScreenImage) {
-                          handleDeleteSummaryImage(fullScreenImage);
-                        }
-                      }}
-                      className="w-10 h-10 rounded-full bg-rose-500/80 items-center justify-center active:bg-rose-600"
-                  >
-                      <Trash2 size={20} color="white" />
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                      onPress={() => setFullScreenImage(null)}
-                      className="w-10 h-10 rounded-full bg-white/20 items-center justify-center active:bg-white/30"
-                  >
-                      <X size={24} color="white" />
-                  </TouchableOpacity>
+      {/* Book Cover Search Picker (Grid + Live Google Images) */}
+      <CoverSearchModal
+        visible={isCoverSearchOpen}
+        initialQuery={`${viewingBook?.title || ''} ${viewingBook?.author || ''}`.trim()}
+        bookTitle={viewingBook?.title}
+        bookAuthor={viewingBook?.author}
+        onSelectCover={handleApplySelectedCover}
+        onClose={() => setIsCoverSearchOpen(false)}
+      />
+
+      {/* Smart Reusable Book Edit Modal */}
+      <EditBookModal
+        visible={isEditModalOpen}
+        book={editingBook}
+        allTags={allTags}
+        onClose={() => setIsEditModalOpen(false)}
+        onSaved={(updated) => {
+          setViewingBook((prev: any) =>
+            prev && prev.id === editingBook?.id ? { ...prev, ...updated } : prev
+          );
+          setEditingBook((prev) => (prev ? { ...prev, ...updated } : prev));
+        }}
+      />
+
+      {/* Quick Add Book Modal */}
+      <Modal
+        visible={isAddBookModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsAddBookModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1, justifyContent: 'flex-end' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalBackdrop}>
+            <TouchableOpacity
+              style={StyleSheet.absoluteFill}
+              activeOpacity={1}
+              onPress={() => setIsAddBookModalOpen(false)}
+            />
+            <View style={[styles.modalSheet, { backgroundColor: palette.surface, height: '90%' }]}>
+              <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
+                <View>
+                  <Text style={[styles.modalTitle, { color: palette.text }]}>Yeni Kitap Ekle</Text>
+                  <Text style={[styles.modalSubSmall, { color: palette.muted }]}>
+                    {selectedMember
+                      ? `${selectedMember.name} & aile kütüphanesi`
+                      : 'Aile kütüphanesi arşivi'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setIsAddBookModalOpen(false)}
+                  style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+                >
+                  <X size={18} color={palette.muted} />
+                </TouchableOpacity>
               </View>
-              
-              {fullScreenImage && (
-                  <ScrollView maximumZoomScale={3} minimumZoomScale={1} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}>
-                      <Image 
-                          source={{ uri: fullScreenImage }} 
-                          style={{ width, height: '100%' }} 
-                          resizeMode="contain" 
-                      />
-                  </ScrollView>
-              )}
+              <NewBookForm
+                onSubmit={handleAddBookFromTab}
+                onCancel={() => setIsAddBookModalOpen(false)}
+                allTags={allTags}
+                books={allBooks}
+                memberName={selectedMember?.name}
+                defaultAddToMember={!!selectedMember}
+              />
+            </View>
           </View>
+        </KeyboardAvoidingView>
       </Modal>
 
-    </View>
+      {/* Fullscreen Summary Image Modal */}
+      <Modal
+        visible={!!fullScreenImage}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFullScreenImage(null)}
+      >
+        <View style={styles.fullImgModal}>
+          <View style={styles.fullImgTop}>
+            <TouchableOpacity
+              onPress={() => {
+                if (fullScreenImage) handleDeleteSummaryImage(fullScreenImage);
+              }}
+              style={[styles.fullImgBtn, { backgroundColor: 'rgba(225,29,72,0.85)' }]}
+            >
+              <Trash2 size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setFullScreenImage(null)}
+              style={[styles.fullImgBtn, { backgroundColor: 'rgba(255,255,255,0.2)' }]}
+            >
+              <X size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+          {fullScreenImage ? (
+            <Image
+              source={{ uri: fullScreenImage }}
+              style={styles.fullImgView}
+              resizeMode="contain"
+            />
+          ) : null}
+        </View>
+      </Modal>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  centerWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
+  loaderText: { fontSize: 13, fontWeight: '600' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  iconBtn: {
+    width: 39,
+    height: 39,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
+  headerSub: { fontSize: 12, fontWeight: '500', marginTop: 1 },
+  memberStrip: { paddingHorizontal: 18, gap: 8, alignItems: 'center' },
+  memberPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingLeft: 5,
+    paddingRight: 12,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  memberAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberPillText: { fontSize: 12.5, fontWeight: '700', maxWidth: 165 },
+  scrollContent: { paddingHorizontal: 18, paddingBottom: 105, gap: 18 },
+  heroCard: { borderRadius: 24, padding: 18, gap: 14 },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  heroBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  heroAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  heroAddText: { color: '#047857', fontSize: 12, fontWeight: '800' },
+  heroStatsRow: { flexDirection: 'row', gap: 8 },
+  heroStatPill: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderRadius: 14,
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  heroStatValue: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
+  heroStatLabel: { color: 'rgba(255,255,255,0.82)', fontSize: 10.5, fontWeight: '600' },
+  sectionBlock: { gap: 10 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionTitle: { fontSize: 16.5, fontWeight: '800' },
+  sectionCount: { fontSize: 12.5, fontWeight: '700' },
+  pillLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  pillLinkText: { fontSize: 11.5, fontWeight: '800' },
+  cardsColumn: { gap: 10 },
+  readingCard: {
+    flexDirection: 'row',
+    gap: 13,
+    padding: 13,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  readingCover: { width: 78, height: 112, borderRadius: 12, resizeMode: 'cover' },
+  readingInfo: { flex: 1, justifyContent: 'space-between', gap: 6 },
+  bookTitle: { fontSize: 15, fontWeight: '800', lineHeight: 20 },
+  bookAuthor: { fontSize: 12, fontWeight: '500', marginTop: 1 },
+  progressWrap: { gap: 4 },
+  progressMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  progressPct: { fontSize: 13, fontWeight: '800' },
+  progressPages: { fontSize: 11, fontWeight: '600' },
+  progressTrack: { height: 7, borderRadius: 99, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 99 },
+  readingActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  playBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  playBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
+  smallIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toReadGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  toReadItem: { width: '31.2%', gap: 5 },
+  toReadCoverWrap: {
+    width: '100%',
+    aspectRatio: 2 / 3,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    position: 'relative',
+  },
+  toReadCover: { width: '100%', height: '100%', resizeMode: 'cover' },
+  startBadge: {
+    position: 'absolute',
+    bottom: 6,
+    left: 6,
+    right: 6,
+    paddingVertical: 5,
+    borderRadius: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  startBadgeText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' },
+  toReadTitle: { fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  toReadAuthor: { fontSize: 10.5, fontWeight: '500', textAlign: 'center' },
+  finishedItem: { width: 96, gap: 5 },
+  finishedCoverWrap: {
+    width: 96,
+    height: 140,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    position: 'relative',
+  },
+  doneCheckCircle: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  perfCard: { borderRadius: 22, borderWidth: 1, padding: 16, gap: 12 },
+  perfHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  perfTitle: { fontSize: 15.5, fontWeight: '800' },
+  periodSwitch: { flexDirection: 'row', padding: 3, borderRadius: 12, gap: 2 },
+  periodBtn: { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 9 },
+  periodBtnText: { fontSize: 11.5, fontWeight: '700' },
+  goalBarsWrap: { gap: 10 },
+  goalLabel: { fontSize: 11.5, fontWeight: '600' },
+  goalVal: { fontSize: 11.5, fontWeight: '800' },
+  weekNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 5,
+    borderRadius: 13,
+  },
+  weekNavBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weekNavCenter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  weekNavLabel: { fontSize: 12.5, fontWeight: '700' },
+  todayMiniPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 99 },
+  todayMiniText: { fontSize: 10, fontWeight: '800' },
+  chartArea: {
+    height: 145,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingTop: 18,
+    position: 'relative',
+  },
+  targetDashedLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    borderTopWidth: 1,
+    borderStyle: 'dashed',
+    zIndex: 5,
+  },
+  targetLineLabel: {
+    position: 'absolute',
+    right: 0,
+    top: -12,
+    fontSize: 9,
+    fontWeight: '800',
+    paddingHorizontal: 4,
+  },
+  chartCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', height: '100%' },
+  barValText: { fontSize: 9.5, fontWeight: '700', marginBottom: 3 },
+  barWeekly: { width: 22, borderTopLeftRadius: 7, borderTopRightRadius: 7 },
+  barMonthly: { width: 13, borderTopLeftRadius: 5, borderTopRightRadius: 5 },
+  barDayText: { fontSize: 10, fontWeight: '700', marginTop: 6 },
+  barMonthText: { fontSize: 9, fontWeight: '700', marginTop: 6 },
+  emptyCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingVertical: 28,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyTitle: { fontSize: 15, fontWeight: '800', marginTop: 4 },
+  emptySub: { fontSize: 12, fontWeight: '500', textAlign: 'center' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.52)', justifyContent: 'flex-end' },
+  modalSheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%' },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+  },
+  modalTitle: { fontSize: 18, fontWeight: '800' },
+  modalSubSmall: { fontSize: 12, fontWeight: '500', marginTop: 1 },
+  closeCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBody: { padding: 20, paddingBottom: 34, gap: 14 },
+  modalBookSub: { fontSize: 13.5, fontWeight: '600', textAlign: 'center' },
+  blockLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
+  inputBox: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  quickIncrementRow: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
+  quickIncBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12 },
+  quickIncText: { fontSize: 13, fontWeight: '800' },
+  primaryBtn: {
+    height: 50,
+    borderRadius: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  emptyHistory: { alignItems: 'center', paddingVertical: 40, gap: 8 },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 15,
+    padding: 12,
+  },
+  historyTitle: { fontSize: 14, fontWeight: '700' },
+  historyMeta: { fontSize: 11.5, fontWeight: '500', marginTop: 2 },
+  pagesPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99 },
+  pagesPillText: { fontSize: 11.5, fontWeight: '800' },
+  delHistoryBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingPhotoBox: { width: 88, height: 118, borderRadius: 12, overflow: 'hidden', position: 'relative' },
+  removePendingBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(225,29,72,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoBtnRow: { flexDirection: 'row', gap: 10 },
+  photoPickBtn: {
+    flex: 1,
+    height: 50,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  photoPickText: { fontSize: 14, fontWeight: '700' },
+  sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.48)', justifyContent: 'flex-end' },
+  bottomSheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderWidth: 1,
+    padding: 20,
+    paddingBottom: 30,
+    gap: 10,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 99,
+    backgroundColor: 'rgba(148,163,184,0.4)',
+    alignSelf: 'center',
+    marginBottom: 4,
+  },
+  sheetTitle: { fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 4 },
+  sheetItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
+    borderRadius: 14,
+  },
+  sheetItemText: { fontSize: 14.5, fontWeight: '700' },
+  detailBanner: {
+    height: 240,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 20,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  detailBgBlur: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, opacity: 0.45 },
+  detailDarkOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.22)' },
+  detailCover: { width: 120, height: 176, borderRadius: 12, zIndex: 2 },
+  detailCoverActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  coverActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  coverActionText: { fontSize: 12, fontWeight: '700' },
+  detailCloseBtn: {
+    position: 'absolute',
+    top: 16,
+    right: 16,
+    zIndex: 5,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailBody: { padding: 20, gap: 14 },
+  detailTitle: { fontSize: 21, fontWeight: '800', textAlign: 'center' },
+  detailAuthor: { fontSize: 15, fontWeight: '700', textAlign: 'center', marginTop: -8 },
+  detailMetaBar: {
+    flexDirection: 'row',
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingVertical: 12,
+  },
+  detailMetaCell: { flex: 1, alignItems: 'center', gap: 3 },
+  detailMetaLabel: { fontSize: 10, fontWeight: '800' },
+  detailMetaValue: { fontSize: 15, fontWeight: '800' },
+  detailDivider: { width: 1, height: '75%', alignSelf: 'center' },
+  summaryThumb: { width: 180, height: 220, borderRadius: 14, overflow: 'hidden', borderWidth: 1 },
+  detailDesc: { fontSize: 14, lineHeight: 21 },
+  detailActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  detailTrashBtn: {
+    width: 50,
+    height: 50,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailBtn: {
+    flex: 1,
+    height: 50,
+    borderRadius: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  detailBtnText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
+  fullImgModal: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.94)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullImgTop: {
+    position: 'absolute',
+    top: 48,
+    right: 20,
+    flexDirection: 'row',
+    gap: 10,
+    zIndex: 10,
+  },
+  fullImgBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullImgView: { width: '94%', height: '80%' },
+});

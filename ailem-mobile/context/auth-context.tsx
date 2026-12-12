@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, User as FirebaseUser, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, onSnapshot, Unsubscribe } from 'firebase/firestore';
-import { useRouter, useSegments } from 'expo-router';
 import { auth, db } from '../lib/firebase';
+import { setCachedFamilyId } from '../lib/dataService';
 import type { FamilyMember } from '../lib/data';
 
 interface AuthContextType {
@@ -18,12 +18,36 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const AUTH_CACHE_KEY = '@ailem_cached_auth_v2';
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [user, setUser] = useState<FirebaseUser | null>(auth.currentUser);
   const [familyId, setFamilyId] = useState<string | null>(null);
   const [familyName, setFamilyName] = useState<string | null>(null);
   const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Restore cached auth session instantly (0ms latency on boot)
+  useEffect(() => {
+    let isMounted = true;
+    (async () => {
+      try {
+        const cached = await AsyncStorage.getItem(AUTH_CACHE_KEY);
+        if (cached && isMounted) {
+          const data = JSON.parse(cached);
+          if (data.uid && data.familyId) setCachedFamilyId(data.uid, data.familyId);
+          if (data.familyId) setFamilyId(data.familyId);
+          if (data.familyName) setFamilyName(data.familyName);
+          if (data.familyMembers && Array.isArray(data.familyMembers)) setFamilyMembers(data.familyMembers);
+        }
+      } catch (e) {
+        // Cache miss or parse error; continue with standard Firebase auth
+      }
+    })();
+    return () => { isMounted = false; };
+  }, []);
   
   useEffect(() => {
     let familyUnsubscribe: Unsubscribe | null = null;
@@ -34,6 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (familyUnsubscribe) familyUnsubscribe();
 
       if (firebaseUser) {
+        setUser(firebaseUser);
         const userDocRef = doc(db, 'users', firebaseUser.uid);
         userUnsubscribe = onSnapshot(userDocRef, (userDoc) => {
           if (familyUnsubscribe) familyUnsubscribe();
@@ -41,14 +66,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (userDoc.exists()) {
             const userData = userDoc.data();
             setUser(firebaseUser);
-            setFamilyId(userData.familyId || null);
+            const currentFamilyId = userData.familyId || null;
+            setCachedFamilyId(firebaseUser.uid, currentFamilyId);
+            setFamilyId(currentFamilyId);
 
-            if (userData.familyId) {
-              const familyDocRef = doc(db, 'families', userData.familyId);
+            if (currentFamilyId) {
+              const familyDocRef = doc(db, 'families', currentFamilyId);
               familyUnsubscribe = onSnapshot(familyDocRef, (docSnap) => {
                 if (docSnap.exists()) {
-                  setFamilyMembers(docSnap.data().members || []);
-                  setFamilyName(docSnap.data().name || '');
+                  const members = docSnap.data().members || [];
+                  const fName = docSnap.data().name || '';
+                  setFamilyMembers(members);
+                  setFamilyName(fName);
+
+                  // Update offline cache for future instant launches
+                  AsyncStorage.setItem(AUTH_CACHE_KEY, JSON.stringify({
+                    uid: firebaseUser.uid,
+                    familyId: currentFamilyId,
+                    familyName: fName,
+                    familyMembers: members,
+                  })).catch(() => {});
                 } else {
                   setFamilyMembers([]);
                   setFamilyName(null);
@@ -75,6 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
       } else {
         setUser(null);
+        setCachedFamilyId(null, null);
         setFamilyId(null);
         setFamilyName(null);
         setFamilyMembers([]);
@@ -98,34 +136,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    await AsyncStorage.removeItem(AUTH_CACHE_KEY).catch(() => {});
     await signOut(auth);
   };
 
   return (
     <AuthContext.Provider value={{ user, familyId, familyName, familyMembers, loading, login, signup, logout }}>
-      <AuthGuard>{children}</AuthGuard>
+      {children}
     </AuthContext.Provider>
   );
-}
-
-function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
-  const segments = useSegments();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (loading) return;
-
-    const inAuthGroup = segments[0] === 'login' || segments[0] === 'signup';
-
-    if (!user && !inAuthGroup) {
-      router.replace('/login');
-    } else if (user && inAuthGroup) {
-      router.replace('/');
-    }
-  }, [user, loading, segments]);
-
-  return <>{children}</>;
 }
 
 export function useAuth() {

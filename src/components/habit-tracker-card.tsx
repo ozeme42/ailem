@@ -24,6 +24,7 @@ interface HabitTrackerCardProps {
   task: Task;
   assignee?: { name: string; avatar?: string; color?: string };
   onToggleDay: (day: Date, isCompleted: boolean) => void;
+  onDeductMissed?: () => void;
   onEdit: () => void;
   onDelete: () => void;
   colorClass?: string;
@@ -33,6 +34,7 @@ export const HabitTrackerCard = React.forwardRef<HTMLDivElement, HabitTrackerCar
   task, 
   assignee, 
   onToggleDay, 
+  onDeductMissed,
   onEdit, 
   onDelete,
   colorClass 
@@ -97,6 +99,19 @@ export const HabitTrackerCard = React.forwardRef<HTMLDivElement, HabitTrackerCar
                         <span className="text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-orange-100 text-orange-700 dark:bg-orange-600/30 dark:text-orange-400 flex items-center gap-1">
                             🔥 {currentStreak}
                         </span>
+                    )}
+                    <span className="text-[9px] sm:text-[10px] font-black px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                        +{typeof task.rewardStars === 'number' ? task.rewardStars : 1}⭐
+                    </span>
+                    {onDeductMissed && !isDayCompleted(new Date()) && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onDeductMissed(); }}
+                        className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-rose-100 hover:bg-rose-200 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 transition-colors"
+                        title="Bugün yapılmadı olarak işaretleyip yıldız düş"
+                      >
+                        -{typeof task.penaltyStars === 'number' ? task.penaltyStars : (typeof task.rewardStars === 'number' && task.rewardStars > 0 ? task.rewardStars : 1)}⭐
+                      </button>
                     )}
                 </div>
             </div>

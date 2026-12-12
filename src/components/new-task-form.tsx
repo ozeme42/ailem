@@ -45,7 +45,12 @@ const formSchema = z.object({
   assigneeId: z.string({ required_error: "Lütfen bir sorumlu seçin." }),
   dueDate: z.date({ required_error: "Lütfen bir bitiş tarihi seçin." }),
   subtasks: z.array(subtaskSchema).optional(),
-  
+
+  rewardStars: z.coerce.number().min(0).default(2),
+  penaltyStars: z.coerce.number().min(0).default(1),
+  streakBonusEvery: z.coerce.number().min(0).default(3),
+  streakBonusStars: z.coerce.number().min(0).default(3),
+
   isRecurring: z.boolean().default(false),
   recurrenceType: z.enum(['daily', 'weekly', 'monthly']).optional(),
   recurrenceDays: z.array(z.string()).optional(),
@@ -67,6 +72,10 @@ export function NewTaskForm({ familyMembers, onTaskProcessed, taskToEdit }: NewT
     defaultValues: {
       title: "",
       subtasks: [],
+      rewardStars: 2,
+      penaltyStars: 1,
+      streakBonusEvery: 3,
+      streakBonusStars: 3,
       isRecurring: false,
       recurrenceType: undefined,
       recurrenceDays: [],
@@ -88,6 +97,10 @@ export function NewTaskForm({ familyMembers, onTaskProcessed, taskToEdit }: NewT
         assigneeId: taskToEdit.assigneeId,
         dueDate: new Date(taskToEdit.dueDate),
         subtasks: (taskToEdit.subtasks || []).map(st => ({ title: st.title })),
+        rewardStars: typeof taskToEdit.rewardStars === 'number' ? taskToEdit.rewardStars : 1,
+        penaltyStars: typeof taskToEdit.penaltyStars === 'number' ? taskToEdit.penaltyStars : 1,
+        streakBonusEvery: typeof taskToEdit.streakBonusEvery === 'number' ? taskToEdit.streakBonusEvery : 3,
+        streakBonusStars: typeof taskToEdit.streakBonusStars === 'number' ? taskToEdit.streakBonusStars : 3,
         isRecurring: taskToEdit.isRecurring || false,
         recurrenceType: taskToEdit.recurrenceType,
         recurrenceDays: taskToEdit.recurrenceDays,
@@ -99,7 +112,11 @@ export function NewTaskForm({ familyMembers, onTaskProcessed, taskToEdit }: NewT
           title: "",
           subtasks: [],
           assigneeId: undefined,
-          dueDate: undefined,
+          dueDate: new Date(),
+          rewardStars: 2,
+          penaltyStars: 1,
+          streakBonusEvery: 3,
+          streakBonusStars: 3,
           isRecurring: false,
           recurrenceType: undefined,
           recurrenceDays: [],
@@ -117,28 +134,34 @@ export function NewTaskForm({ familyMembers, onTaskProcessed, taskToEdit }: NewT
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     try {
+        const rewardStars = Number(values.rewardStars) || 0;
+        const penaltyStars = Number(values.penaltyStars) || 0;
         const baseTaskData = {
             title: values.title,
             assigneeId: values.assigneeId,
             dueDate: format(values.dueDate, "yyyy-MM-dd"),
             category: 'Görev' as const,
-            points: 25, // Defaulting to 25 points as difficulty is removed
-            completed: false,
+            points: Math.max(10, rewardStars * 15),
+            rewardStars,
+            penaltyStars,
+            completed: taskToEdit ? taskToEdit.completed : false,
             subtasks: (values.subtasks || []).map(st => ({
                 id: Math.random().toString(36).substr(2, 9),
                 title: st.title,
                 completed: false
             })),
             isRecurring: values.isRecurring,
-            completedOccurrences: 0,
-            streak: 0,
-            completedDates: [],
+            completedOccurrences: taskToEdit ? (taskToEdit.completedOccurrences || 0) : 0,
+            streak: taskToEdit ? (taskToEdit.streak || 0) : 0,
+            completedDates: taskToEdit ? (taskToEdit.completedDates || []) : [],
         };
 
         const taskData: any = { ...baseTaskData };
 
         if (values.isRecurring) {
-            if (values.recurrenceType) taskData.recurrenceType = values.recurrenceType;
+            taskData.recurrenceType = values.recurrenceType || 'daily';
+            taskData.streakBonusEvery = Number(values.streakBonusEvery) || 0;
+            taskData.streakBonusStars = Number(values.streakBonusStars) || 0;
             if (values.recurrenceType === 'weekly' && values.recurrenceDays) taskData.recurrenceDays = values.recurrenceDays;
             if (values.recurrenceEndDate) taskData.recurrenceEndDate = format(values.recurrenceEndDate, "yyyy-MM-dd");
             if (values.totalOccurrences) taskData.totalOccurrences = values.totalOccurrences;
@@ -251,12 +274,44 @@ export function NewTaskForm({ familyMembers, onTaskProcessed, taskToEdit }: NewT
                 )}
             />
 
+            {/* Yıldız Ödül ve Ceza Ayarları */}
+            <div className="p-4 rounded-xl border border-amber-200/70 dark:border-amber-500/20 bg-amber-50/50 dark:bg-amber-950/10 space-y-3">
+              <div>
+                <FormLabel className="text-xs font-extrabold text-amber-700 dark:text-amber-300">⭐ Tamamlanınca Kazanılacak Yıldız</FormLabel>
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {[0, 1, 2, 3, 5, 10].map((val) => {
+                    const active = Number(form.watch("rewardStars")) === val;
+                    return (
+                      <button key={val} type="button" onClick={() => form.setValue("rewardStars", val)}
+                        className={cn("px-3 py-1 rounded-xl text-xs font-black border transition-all", active ? "bg-amber-500 text-white border-amber-500 shadow-sm" : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700")}>
+                        {val === 0 ? "Yıldızsız" : `+${val} ⭐`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <FormLabel className="text-xs font-extrabold text-rose-600 dark:text-rose-400">⚠️ Yapılmadığında Düşülecek Yıldız</FormLabel>
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {[0, 1, 2, 3, 5].map((val) => {
+                    const active = Number(form.watch("penaltyStars")) === val;
+                    return (
+                      <button key={val} type="button" onClick={() => form.setValue("penaltyStars", val)}
+                        className={cn("px-3 py-1 rounded-xl text-xs font-black border transition-all", active ? "bg-rose-500 text-white border-rose-500 shadow-sm" : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700")}>
+                        {val === 0 ? "Ceza Yok" : `-${val} ⭐`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             <FormField
                 control={form.control}
                 name="isRecurring"
                 render={({ field }) => (
                 <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                    <FormLabel>Tekrarlı Görev</FormLabel>
+                    <FormLabel>Tekrarlı Görev (Alışkanlık)</FormLabel>
                     <FormControl>
                     <Switch checked={field.value} onCheckedChange={field.onChange} />
                     </FormControl>
@@ -266,6 +321,28 @@ export function NewTaskForm({ familyMembers, onTaskProcessed, taskToEdit }: NewT
 
             {isRecurring && (
                 <div className="p-4 border rounded-lg space-y-4">
+                  <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-orange-50/60 dark:bg-orange-950/20 border border-orange-200/60 dark:border-orange-500/20">
+                    <div>
+                      <FormLabel className="text-[11px] font-bold text-orange-700 dark:text-orange-300">🔥 Seri Bonusu Aralığı</FormLabel>
+                      <select
+                        value={form.watch("streakBonusEvery")}
+                        onChange={(e) => form.setValue("streakBonusEvery", Number(e.target.value))}
+                        className="mt-1 w-full h-9 rounded-lg border border-orange-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-bold"
+                      >
+                        {[0, 3, 5, 7, 10].map((v) => <option key={v} value={v}>{v === 0 ? "Kapalı" : `Her ${v} günde bir`}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <FormLabel className="text-[11px] font-bold text-orange-700 dark:text-orange-300">🎁 Seri Bonusu Yıldızı</FormLabel>
+                      <select
+                        value={form.watch("streakBonusStars")}
+                        onChange={(e) => form.setValue("streakBonusStars", Number(e.target.value))}
+                        className="mt-1 w-full h-9 rounded-lg border border-orange-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-bold"
+                      >
+                        {[2, 3, 5, 10].map((v) => <option key={v} value={v}>+{v} ⭐</option>)}
+                      </select>
+                    </div>
+                  </div>
                 <FormField
                     control={form.control}
                     name="recurrenceType"

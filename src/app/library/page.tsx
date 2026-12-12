@@ -5,7 +5,10 @@ import Image from "next/image";
 import Link from 'next/link';
 import { useAuth } from '@/components/auth-provider';
 import { Book, UserLibrary, FamilyMember, ReadingGoals, ReadingSession, Book as BookType } from '@/lib/data';
-import { onBooksUpdate, onUserLibrariesUpdate, updateUserBookStatus, removeBookFromMemberLibrary, addReadingSession, deleteReadingSession, onReadingSessionsUpdate, updateFamilyMemberInFamily } from '@/lib/dataService';
+import { onBooksUpdate, onTagsUpdate, addBook, updateBook, addBookToMemberLibrary, onUserLibrariesUpdate, updateUserBookStatus, removeBookFromMemberLibrary, addReadingSession, deleteReadingSession, onReadingSessionsUpdate, updateFamilyMemberInFamily, updateTags } from '@/lib/dataService';
+import { BookForm, BookFormData, bookFormSchema, normalizeBookCoverUri } from '@/components/new-book-form';
+import { FormProvider } from 'react-hook-form';
+import { Loader2, Plus } from 'lucide-react';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,6 +25,7 @@ import { tr } from 'date-fns/locale';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/page-header';
 import { BookDetailDialog } from "@/components/book-detail-dialog";
+import { BookCoverImage } from "@/components/book-cover-image";
 import { useForm } from 'react-hook-form';
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from 'zod';
@@ -202,6 +206,11 @@ export default function LibraryPage() {
   const [readingStatsPeriod, setReadingStatsPeriod] = React.useState<'weekly' | 'monthly'>('weekly');
   const [childBookToFinish, setChildBookToFinish] = React.useState<any | null>(null);
   const [isUploadingSummary, setIsUploadingSummary] = React.useState(false);
+  const [allTags, setAllTags] = React.useState<string[]>([]);
+  const [isBookFormOpen, setIsBookFormOpen] = React.useState(false);
+  const [editingLibraryBook, setEditingLibraryBook] = React.useState<BookType | null>(null);
+  const [isSavingBook, setIsSavingBook] = React.useState(false);
+  const bookFormMethods = useForm<BookFormData>({ resolver: zodResolver(bookFormSchema) });
   
   // YENİ STATE: Grafik referans tarihi (Varsayılan: Bugün)
   const [chartReferenceDate, setChartReferenceDate] = React.useState(new Date());
@@ -216,6 +225,7 @@ export default function LibraryPage() {
 
   React.useEffect(() => {
     const unsubscribeBooks = onBooksUpdate(setAllBooks);
+    const unsubscribeTags = onTagsUpdate('libraryTags', setAllTags);
     const unsubscribeSessions = onReadingSessionsUpdate(setReadingSessions);
     let unsubscribeLibraries = () => {};
     if (familyId) {
@@ -223,10 +233,82 @@ export default function LibraryPage() {
     }
     return () => {
       unsubscribeBooks();
+      unsubscribeTags();
       unsubscribeSessions();
       unsubscribeLibraries();
     };
   }, [familyId]);
+
+  const handleOpenBookForm = (book?: BookType | null) => {
+    if (book) {
+      setEditingLibraryBook(book);
+      bookFormMethods.reset({
+        title: book.title || '',
+        author: book.author || '',
+        pageCount: book.pageCount,
+        image: normalizeBookCoverUri(book.image) || (book.image?.startsWith('data:image/') ? book.image : ''),
+        isForChildren: !!book.isForChildren,
+        tags: book.tags || [],
+        description: book.description || '',
+        rating: book.rating || 0,
+      });
+    } else {
+      setEditingLibraryBook(null);
+      bookFormMethods.reset({
+        title: '',
+        author: '',
+        pageCount: undefined,
+        image: '',
+        isForChildren: selectedMember?.role?.includes('Çocuk') || false,
+        tags: [],
+        description: '',
+        rating: 0,
+        addToMemberLibrary: true,
+      });
+    }
+    setIsBookFormOpen(true);
+  };
+
+  const handleSaveBookForm = async (formData: BookFormData) => {
+    setIsSavingBook(true);
+    try {
+      const cleanImg = normalizeBookCoverUri(formData.image) || (formData.image?.startsWith('data:image/') ? formData.image : '') || 'https://placehold.co/300x450.png';
+      const payload: any = {
+        ...formData,
+        image: cleanImg,
+      };
+      delete payload.addToMemberLibrary;
+      if (payload.pageCount === undefined) delete payload.pageCount;
+
+      if (payload.tags?.length) {
+        const merged = Array.from(new Set([...allTags, ...payload.tags]));
+        if (merged.length !== allTags.length) await updateTags('libraryTags', merged);
+      }
+
+      if (editingLibraryBook) {
+        await updateBook(editingLibraryBook.id, payload);
+        toast({ title: "Kitap Güncellendi ✅" });
+      } else {
+        const createdRef = await addBook({
+          type: 'Kitap',
+          rating: 0,
+          description: '',
+          isForChildren: false,
+          readers: [],
+          ...payload,
+        });
+        if (formData.addToMemberLibrary && familyId && selectedMember && createdRef?.id) {
+          await addBookToMemberLibrary(familyId, selectedMember.id, createdRef.id);
+        }
+        toast({ title: "Kitap Eklendi 📚", description: formData.addToMemberLibrary && selectedMember ? `${selectedMember.name} kitaplığına da eklendi.` : undefined });
+      }
+      setIsBookFormOpen(false);
+    } catch (e: any) {
+      toast({ title: "Hata", description: e?.message || "Kaydedilemedi.", variant: "destructive" });
+    } finally {
+      setIsSavingBook(false);
+    }
+  };
   
   const handleUpdateStatus = async (bookId: string, newStatus: 'reading' | 'finished', progress?: number) => {
       if (!familyId || !selectedMember) return;
@@ -500,17 +582,20 @@ export default function LibraryPage() {
                         <Library className="w-6 h-6" />
                     </div>
                     <div>
-                        <p className={cn("text-xs font-semibold uppercase tracking-wider", themeColors.TEXT_MUTED)}>Eğitim</p>
+                        <p className={cn("text-xs font-semibold uppercase tracking-wider", themeColors.TEXT_MUTED)}>Kitaplık & Okuma</p>
                         <h1 className={cn("text-lg font-bold leading-none text-slate-800")}>Kişisel Kütüphane</h1>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
-                    <Button variant="outline" className="rounded-full px-6 font-bold border-slate-200 text-slate-600 hover:bg-slate-50" onClick={() => setIsHistoryDialogOpen(true)}>
+                <div className="flex items-center gap-2 sm:gap-3 w-full md:w-auto justify-between md:justify-end flex-wrap">
+                    <Button className="rounded-full px-5 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md" onClick={() => handleOpenBookForm(null)}>
+                        <Plus className="mr-1.5 h-4 w-4"/> Kitap Ekle
+                    </Button>
+                    <Button variant="outline" className="rounded-full px-5 font-bold border-slate-200 text-slate-600 hover:bg-slate-50" onClick={() => setIsHistoryDialogOpen(true)}>
                         <History className="mr-2 h-4 w-4"/> Geçmiş
                     </Button>
                     <Link href="/library/archive">
-                        <Button variant="outline" className="rounded-full px-6 font-bold border-slate-200 text-slate-600 hover:bg-slate-50">
+                        <Button variant="outline" className="rounded-full px-5 font-bold border-slate-200 text-slate-600 hover:bg-slate-50">
                             <Library className="mr-2 h-4 w-4"/> Arşiv
                         </Button>
                     </Link>
@@ -846,8 +931,32 @@ export default function LibraryPage() {
       <BookDetailDialog 
         book={viewingBook} 
         isOpen={!!viewingBook}
-        onOpenChange={() => setViewingBook(null)}
+        onOpenChange={(open) => { if (!open) setViewingBook(null); }}
+        onEdit={(b) => handleOpenBookForm(b)}
       />
+      <Dialog open={isBookFormOpen} onOpenChange={setIsBookFormOpen}>
+        <DialogContent className="w-[95vw] md:max-w-3xl flex flex-col max-h-[90dvh] bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 rounded-[2rem] p-0 overflow-hidden shadow-2xl">
+          <FormProvider {...bookFormMethods}>
+            <form onSubmit={bookFormMethods.handleSubmit(handleSaveBookForm)} className="flex flex-col min-h-0 flex-1">
+              <DialogHeader className="p-6 pb-4 shrink-0 border-b border-slate-100 dark:border-slate-800">
+                <DialogTitle className="text-xl font-black flex items-center gap-2">
+                  <Library className="w-5 h-5 text-emerald-600" />
+                  {editingLibraryBook ? "Kitabı Düzenle" : "Yeni Kitap Ekle"}
+                </DialogTitle>
+              </DialogHeader>
+              <div className="overflow-y-auto px-6 py-4 flex-1 min-h-0">
+                <BookForm existingTags={allTags} isEditing={!!editingLibraryBook} memberName={selectedMember?.name} />
+              </div>
+              <DialogFooter className="p-4 shrink-0 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 flex flex-row justify-end gap-2">
+                <Button variant="ghost" type="button" onClick={() => setIsBookFormOpen(false)} className="rounded-xl font-bold">İptal</Button>
+                <Button type="submit" disabled={isSavingBook} className="rounded-xl font-bold px-6 bg-emerald-600 text-white hover:bg-emerald-700 shadow-md">
+                  {isSavingBook && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {editingLibraryBook ? "Değişiklikleri Kaydet" : "Kitabı Ekle"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </FormProvider>
+        </DialogContent>
+      </Dialog>
       <ProgressDialog 
         book={editingProgressForBook}
         open={!!editingProgressForBook}
@@ -940,16 +1049,8 @@ function ReadingBookCard({ book, memberId, onUpdateStatus, onRemove, onViewDetai
              </div>
 
             {/* Kitap Resmi */}
-            <div className="relative shrink-0">
-                <Image 
-                    src={book.image} 
-                    alt={book.title} 
-                    width={100} 
-                    height={150} 
-                    className="w-20 sm:w-28 h-auto rounded-lg aspect-[2/3] object-cover shadow-md cursor-pointer hover:scale-105 transition-transform" 
-                    onClick={onViewDetails}
-                    data-ai-hint="book cover"
-                />
+            <div className="relative shrink-0 w-20 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden shadow-md cursor-pointer hover:scale-105 transition-transform" onClick={onViewDetails}>
+                <BookCoverImage uri={book.image} title={book.title} author={book.author} />
             </div>
 
             {/* İçerik Alanı */}
@@ -1020,7 +1121,7 @@ function FinishedBookCard({ book, onUpdateStatus, onRemove, onUploadSummary }: {
                 <div className="group/book relative w-28 shrink-0 cursor-pointer transition-transform hover:-translate-y-1 duration-300 flex flex-col gap-1.5">
                     {/* Kapak ve Yeşil Tik */}
                     <div className="relative w-full aspect-[2/3] rounded-xl overflow-hidden shadow-sm border border-slate-100">
-                        <Image src={book.image} alt={book.title} width={150} height={225} className="w-full h-full object-cover" data-ai-hint="book cover" />
+                        <BookCoverImage uri={book.image} title={book.title} author={book.author} />
                         <div className="absolute inset-0 bg-black/20 opacity-0 group-hover/book:opacity-100 transition-opacity" />
                         <div className="absolute top-1.5 right-1.5 bg-emerald-500 rounded-full p-1 shadow-sm">
                             <Check className="w-3 h-3 text-white stroke-[3]" />
@@ -1047,8 +1148,8 @@ function FinishedBookCard({ book, onUpdateStatus, onRemove, onUploadSummary }: {
                     <DialogDescription className="text-center text-slate-500">{book.author}</DialogDescription>
                 </DialogHeader>
                 <div className="py-6 flex flex-col items-center gap-4">
-                     <div className="relative w-32 shadow-lg rotate-3 transition-transform hover:rotate-0">
-                        <Image src={book.image} alt={book.title} width={150} height={225} className="w-full object-cover rounded-lg aspect-[2/3]" />
+                     <div className="relative w-32 aspect-[2/3] rounded-lg overflow-hidden shadow-lg rotate-3 transition-transform hover:rotate-0">
+                        <BookCoverImage uri={book.image} title={book.title} author={book.author} />
                      </div>
                      {book.summaryImageUrl && (
                          <div className="w-full px-4 flex flex-col items-center mt-2">
@@ -1095,7 +1196,7 @@ function BookCard({ book, onUpdateStatus, onRemove }: { book: any, onUpdateStatu
     return (
         <Card className={cn("overflow-hidden flex flex-col group text-center transition-all relative p-0 border-0 bg-transparent h-full shadow-none")}>
             <div className="relative aspect-[2/3] rounded-xl overflow-hidden shadow-md group-hover:shadow-xl group-hover:shadow-indigo-500/10 mb-3 group-hover:-translate-y-1.5 transition-all duration-300">
-                 <Image src={book.image} alt={book.title} width={150} height={225} className="w-full h-full object-cover" data-ai-hint="book cover"/>
+                 <BookCoverImage uri={book.image} title={book.title} author={book.author} />
                  
                  {/* Hover Overlay */}
                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-2">

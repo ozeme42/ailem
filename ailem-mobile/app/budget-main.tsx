@@ -56,7 +56,7 @@ import {
     Wifi,
     X,
 } from "lucide-react-native";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
     Alert,
@@ -86,6 +86,7 @@ import {
     Transaction,
     TransactionTemplate,
     getEffectiveMonth,
+    getTransactionsForMonth,
 } from "../lib/data";
 import {
     addAccount,
@@ -267,11 +268,78 @@ const accountLabels: Record<string, string> = {
   debt: "Borç Hesabı",
 };
 
+/** Returns direct + projected recurring transactions for a credit card statement period. */
+function getStatementTransactionsForCard(
+  cardId: string,
+  startDate: Date,
+  endDate: Date,
+  allTransactions: Transaction[],
+): Transaction[] {
+  const startStr = format(startDate, "yyyy-MM-dd");
+  const endStr = format(endDate, "yyyy-MM-dd");
+  const direct = allTransactions.filter(
+    (t) =>
+      t.accountId === cardId &&
+      typeof t.date === "string" &&
+      t.date >= startStr &&
+      t.date <= endStr,
+  );
+  const results = [...direct];
+
+  // Candidate calendar months touched by [startDate, endDate]
+  const monthAnchors: Date[] = [
+    new Date(startDate.getFullYear(), startDate.getMonth(), 1),
+  ];
+  if (
+    startDate.getFullYear() !== endDate.getFullYear() ||
+    startDate.getMonth() !== endDate.getMonth()
+  ) {
+    monthAnchors.push(new Date(endDate.getFullYear(), endDate.getMonth(), 1));
+  }
+  const todayStr = format(new Date(), "yyyy-MM-dd");
+
+  for (const tx of allTransactions) {
+    if (!tx.isRecurring || tx.accountId !== cardId || !tx.date) continue;
+    const origDay = parseInt(tx.date.substring(8, 10), 10) || 1;
+    for (const anchor of monthAnchors) {
+      const y = anchor.getFullYear();
+      const m = anchor.getMonth();
+      const daysInMonth = new Date(y, m + 1, 0).getDate();
+      const clampedDay = Math.min(origDay, daysInMonth);
+      const monthKey = `${y}-${String(m + 1).padStart(2, "0")}`;
+      const projDate = `${monthKey}-${String(clampedDay).padStart(2, "0")}`;
+
+      if (projDate <= tx.date) continue;
+      if (projDate < startStr || projDate > endStr) continue;
+      if (tx.skippedMonths?.includes(monthKey)) continue;
+
+      const virtualId = `${tx.id}_rec_${monthKey}`;
+      const alreadyExists = results.some(
+        (other) =>
+          other.id === virtualId ||
+          other.installmentDetails?.originalTransactionId === tx.id,
+      );
+      if (!alreadyExists) {
+        results.push({
+          ...tx,
+          id: virtualId,
+          date: projDate,
+          isApplied: projDate <= todayStr,
+          isRecurring: true,
+        });
+      }
+    }
+  }
+  return results;
+}
+
 export default function BudgetMainScreen() {
   const insets = useSafeAreaInsets();
+  const bottomSafe = Math.max(insets.bottom, 16);
+  const applyingPendingRef = useRef(false);
 
   const calculateNewBalance = (
-    acc: Account,
+    acc: Pick<Account, "type" | "balance">,
     type: "income" | "expense",
     amount: number,
     isRevert = false,
@@ -281,7 +349,7 @@ export default function BudgetMainScreen() {
     if (acc.type === "credit-card" || acc.type === "debt") {
       multiplier *= -1;
     }
-    return acc.balance + amount * multiplier;
+    return (Number(acc.balance) || 0) + amount * multiplier;
   };
 
   const [refreshing, setRefreshing] = useState(false);
@@ -334,16 +402,26 @@ export default function BudgetMainScreen() {
       if (!isNaN(newTotal)) {
         const diff = newTotal - statementAccount.monthSpent;
         if (diff !== 0) {
+          const adjType: "expense" | "income" = diff > 0 ? "expense" : "income";
+          const absDiff = Math.abs(diff);
+          const acc = accounts.find((a) => a.id === statementAccount.id);
+          if (acc) {
+            await updateAccount(acc.id, {
+              balance: calculateNewBalance(acc, adjType, absDiff, false),
+            });
+          }
           const adjTx = {
             accountId: statementAccount.id,
-            amount: Math.abs(diff),
-            type: diff > 0 ? "expense" : "income",
+            amount: absDiff,
+            type: adjType,
             category: "Diğer",
             date: format(new Date(), "yyyy-MM-dd"),
             description: "Ekstre Tutarı Düzeltmesi",
+            isInstallment: false,
+            isRecurring: false,
             isAppliedToAccount: true,
+            isApplied: true,
           };
-          // Try adding the transaction
           if (typeof addTransaction === "function") {
             await addTransaction(adjTx);
           }
@@ -543,31 +621,40 @@ export default function BudgetMainScreen() {
   }, []);
 
   useEffect(() => {
-    if (accounts.length === 0 || allTransactions.length === 0) return;
+    if (accounts.length === 0 || allTransactions.length === 0 || applyingPendingRef.current) return;
     const todayStr = format(new Date(), "yyyy-MM-dd");
     const pendingTxs = allTransactions.filter(
-      (tx) => tx.isApplied === false && tx.date <= todayStr,
+      (tx) => tx.isApplied === false && typeof tx.date === "string" && tx.date <= todayStr,
     );
     if (pendingTxs.length > 0) {
+      applyingPendingRef.current = true;
       const applyPending = async () => {
         try {
-          const accountDeltas: Record<string, number> = {};
+          const runningBalances: Record<string, number> = {};
           for (const tx of pendingTxs) {
-            if (!accountDeltas[tx.accountId]) accountDeltas[tx.accountId] = 0;
-            accountDeltas[tx.accountId] +=
-              tx.type === "income" ? tx.amount : -tx.amount;
-          }
-          for (const [accId, delta] of Object.entries(accountDeltas)) {
-            const acc = accounts.find((a) => a.id === accId);
-            if (acc && delta !== 0) {
-              await updateAccount(acc.id, { balance: acc.balance + delta });
+            if (tx.isAppliedToAccount === false) continue;
+            const acc = accounts.find((a) => a.id === tx.accountId);
+            if (!acc) continue;
+            if (runningBalances[acc.id] === undefined) {
+              runningBalances[acc.id] = Number(acc.balance) || 0;
             }
+            runningBalances[acc.id] = calculateNewBalance(
+              { type: acc.type, balance: runningBalances[acc.id] },
+              tx.type,
+              Number(tx.amount) || 0,
+              false,
+            );
+          }
+          for (const [accId, newBal] of Object.entries(runningBalances)) {
+            await updateAccount(accId, { balance: newBal });
           }
           for (const tx of pendingTxs) {
             await updateTransaction(tx.id, { isApplied: true });
           }
         } catch (err) {
           console.error("Error applying pending transactions:", err);
+        } finally {
+          applyingPendingRef.current = false;
         }
       };
       applyPending();
@@ -593,12 +680,13 @@ export default function BudgetMainScreen() {
     const debts = accounts.filter(
       (a) => a.type === "credit-card" || a.type === "debt",
     );
-    const totalAssets = assets.reduce((sum, a) => sum + a.balance, 0);
-    const totalDebts = debts.reduce((sum, a) => sum + a.balance, 0);
+    const totalAssets = assets.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
+    const totalDebts = debts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
 
     // Tüm aylık net tutarların (Gelir - Gider) toplamı
     const totalNetFromTransactions = allTransactions.reduce((sum, t) => {
-      return sum + (t.type === "income" ? t.amount : -t.amount);
+      const amt = Number(t.amount) || 0;
+      return sum + (t.type === "income" ? amt : -amt);
     }, 0);
 
     return {
@@ -606,34 +694,49 @@ export default function BudgetMainScreen() {
       debts,
       totalAssets,
       totalDebts,
-      netWorth: totalNetFromTransactions,
+      netWorth: totalAssets - totalDebts,
     };
-  }, [accounts, allTransactions]);
+  }, [accounts]);
 
   const financialCalculations = useMemo(() => {
     const currentMonthStr = format(currentDate, "yyyy-MM");
-    const currentYearStr = format(currentDate, "yyyy");
 
-    const monthTransactions = allTransactions.filter(
-      (t) =>
-        getEffectiveMonth(t.date, t.accountId, accounts) === currentMonthStr,
+    const monthTransactions = getTransactionsForMonth(
+      allTransactions,
+      currentMonthStr,
+      accounts,
     );
-    const yearTransactions = allTransactions.filter(
-      (t) => t.date.substring(0, 4) === currentYearStr,
-    );
+
+    const months = eachMonthOfInterval({
+      start: startOfYear(currentDate),
+      end: endOfYear(currentDate),
+    });
+    const monthlySummaries = months.map((mStart) => {
+      const monthKey = format(mStart, "yyyy-MM");
+      const txs = getTransactionsForMonth(allTransactions, monthKey, accounts);
+      const inc = txs
+        .filter((t) => t.type === "income")
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const exp = txs
+        .filter((t) => t.type === "expense")
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      return {
+        monthKey,
+        monthName: format(mStart, "MMMM", { locale: tr }),
+        income: inc,
+        expense: exp,
+        net: inc - exp,
+      };
+    });
 
     const monthlyIncome = monthTransactions
       .filter((t) => t.type === "income")
-      .reduce((s, t) => s + t.amount, 0);
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
     const monthlyExpense = monthTransactions
       .filter((t) => t.type === "expense")
-      .reduce((s, t) => s + t.amount, 0);
-    const yearlyIncome = yearTransactions
-      .filter((t) => t.type === "income")
-      .reduce((s, t) => s + t.amount, 0);
-    const yearlyExpense = yearTransactions
-      .filter((t) => t.type === "expense")
-      .reduce((s, t) => s + t.amount, 0);
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const yearlyIncome = monthlySummaries.reduce((s, m) => s + m.income, 0);
+    const yearlyExpense = monthlySummaries.reduce((s, m) => s + m.expense, 0);
 
     const daily: Record<
       string,
@@ -651,17 +754,26 @@ export default function BudgetMainScreen() {
           accounts.find((a) => a.id === t.accountId)?.type !== "credit-card",
       )
       .forEach((t) => {
+        if (!t.date) return;
         if (!daily[t.date]) {
+          let dateStr = t.date;
+          try {
+            const parsed = parseISO(t.date);
+            if (!isNaN(parsed.getTime())) {
+              dateStr = format(parsed, "d MMMM EEEE", { locale: tr });
+            }
+          } catch {}
           daily[t.date] = {
-            dateStr: format(parseISO(t.date), "d MMMM EEEE", { locale: tr }),
+            dateStr,
             dateISO: t.date,
             dayIncome: 0,
             dayExpense: 0,
             transactions: [],
           };
         }
-        if (t.type === "income") daily[t.date].dayIncome += t.amount;
-        else daily[t.date].dayExpense += t.amount;
+        const amt = Number(t.amount) || 0;
+        if (t.type === "income") daily[t.date].dayIncome += amt;
+        else daily[t.date].dayExpense += amt;
         daily[t.date].transactions.push(t);
       });
     const dailyGroups = Object.values(daily).sort((a, b) =>
@@ -671,48 +783,21 @@ export default function BudgetMainScreen() {
       g.transactions.sort((a, b) => b.date.localeCompare(a.date)),
     );
 
-    const months = eachMonthOfInterval({
-      start: startOfYear(currentDate),
-      end: endOfYear(currentDate),
-    });
-    const monthlySummaries = months.map((mStart) => {
-      const monthKey = format(mStart, "yyyy-MM");
-      const txs = allTransactions.filter(
-        (t) => getEffectiveMonth(t.date, t.accountId, accounts) === monthKey,
-      );
-      const inc = txs
-        .filter((t) => t.type === "income")
-        .reduce((s, t) => s + t.amount, 0);
-      const exp = txs
-        .filter((t) => t.type === "expense")
-        .reduce((s, t) => s + t.amount, 0);
-      return {
-        monthKey,
-        monthName: format(mStart, "MMMM", { locale: tr }),
-        income: inc,
-        expense: exp,
-        net: inc - exp,
-      };
-    });
-
     const monthlyCategorySpent = categories
       .filter((c) => c.limit && c.limit > 0 && c.type === "expense")
       .map((cat) => {
         const spent = monthTransactions
           .filter((t) => t.type === "expense" && t.category === cat.name)
-          .reduce((s, t) => s + t.amount, 0);
+          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const percent = Math.min(Math.round((spent / cat.limit!) * 100), 100);
         return { ...cat, spent, percent };
       });
 
-    const recurringExpenses = allTransactions.filter(
-      (tx) =>
-        tx.isRecurring &&
-        tx.type === "expense" &&
-        getEffectiveMonth(tx.date, tx.accountId, accounts) === currentMonthStr,
+    const recurringExpenses = monthTransactions.filter(
+      (tx) => tx.isRecurring && tx.type === "expense",
     );
     const recurringExpensesTotal = recurringExpenses.reduce(
-      (s, t) => s + t.amount,
+      (s, t) => s + (Number(t.amount) || 0),
       0,
     );
 
@@ -739,18 +824,20 @@ export default function BudgetMainScreen() {
         const startStr = format(startDate, "yyyy-MM-dd");
         const endStr = format(endDate, "yyyy-MM-dd");
 
-        const cardTxs = allTransactions.filter(
-          (t) =>
-            t.accountId === card.id && t.date >= startStr && t.date <= endStr,
+        const cardTxs = getStatementTransactionsForCard(
+          card.id,
+          startDate,
+          endDate,
+          allTransactions,
         );
 
         // NET HARCAMA HESAPLAMASI (Giderler - İadeler/Düzeltmeler)
         const expenses = cardTxs
           .filter((t) => t.type === "expense")
-          .reduce((s, t) => s + t.amount, 0);
+          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const incomes = cardTxs
           .filter((t) => t.type === "income")
-          .reduce((s, t) => s + t.amount, 0);
+          .reduce((s, t) => s + (Number(t.amount) || 0), 0);
         const monthSpent = expenses - incomes;
 
         return {
@@ -778,7 +865,12 @@ export default function BudgetMainScreen() {
 
   // Sync credit card data to Android home screen widget (statement-period-based)
   useEffect(() => {
-    if (Platform.OS !== 'android' || !NativeModules.WidgetModule) return;
+    if (
+      Platform.OS !== 'android' ||
+      typeof NativeModules.WidgetModule?.setWidgetData !== 'function'
+    ) {
+      return;
+    }
     const creditCards = accounts.filter(a => a.type === 'credit-card');
     if (creditCards.length === 0 || allTransactions.length === 0) return;
 
@@ -831,14 +923,14 @@ export default function BudgetMainScreen() {
         const startDate = new Date(prevStmt);
         startDate.setDate(startDate.getDate() + 1);
 
-        const startStr = fmt(startDate);
-        const endStr = fmt(endDate);
-
-        const txs = allTransactions.filter(
-          t => t.accountId === card.id && t.date >= startStr && t.date <= endStr
+        const txs = getStatementTransactionsForCard(
+          card.id,
+          startDate,
+          endDate,
+          allTransactions,
         );
-        const spent = txs.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0)
-                    - txs.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+        const spent = txs.filter(t => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0)
+                    - txs.filter(t => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
         const limit = (card.targetLimit && card.targetLimit > 0)
           ? card.targetLimit
@@ -850,7 +942,11 @@ export default function BudgetMainScreen() {
       periodsData.push({ label, cards });
     }
 
-    NativeModules.WidgetModule.setWidgetData(JSON.stringify({ periods: periodsData, defaultIndex: DEFAULT_INDEX }));
+    try {
+      NativeModules.WidgetModule.setWidgetData(
+        JSON.stringify({ periods: periodsData, defaultIndex: DEFAULT_INDEX }),
+      );
+    } catch {}
   }, [allTransactions, accounts]);
 
   const statementAccount = useMemo(() => {
@@ -1025,17 +1121,23 @@ export default function BudgetMainScreen() {
       Alert.alert("Hata", "Geçersiz tutar miktarı.");
       return;
     }
+    const parsedTxDate = parseISO(txDate);
+    if (isNaN(parsedTxDate.getTime())) {
+      Alert.alert("Hata", "Geçersiz tarih seçildi.");
+      return;
+    }
     try {
       const todayStr = format(new Date(), "yyyy-MM-dd");
+      const effectiveRecurring = txIsInstallment ? false : txIsRecurring;
       const txData: any = {
         amount: amountVal,
         type: txType,
         accountId: txAccountId,
         category: txCategory,
         date: txDate,
-        description: txDescription,
+        description: txDescription.trim(),
         isInstallment: txIsInstallment,
-        isRecurring: txIsRecurring,
+        isRecurring: effectiveRecurring,
         isAppliedToAccount: txIsAppliedToAccount,
         isApplied: false,
       };
@@ -1046,48 +1148,57 @@ export default function BudgetMainScreen() {
         const isAppliedNow = txDate <= todayStr;
         txData.isApplied = isAppliedNow;
         if (oldTx.accountId === txAccountId && oldAcc) {
-          let tempBal = oldAcc.balance;
-          if (oldTx.isApplied) {
-            tempBal =
-              oldTx.type === "income"
-                ? tempBal - oldTx.amount
-                : tempBal + oldTx.amount;
+          let tempBal = Number(oldAcc.balance) || 0;
+          if (oldTx.isApplied !== false && oldTx.isAppliedToAccount !== false) {
+            tempBal = calculateNewBalance(
+              { type: oldAcc.type, balance: tempBal },
+              oldTx.type,
+              Number(oldTx.amount) || 0,
+              true,
+            );
           }
-          if (isAppliedNow) {
-            tempBal =
-              txType === "income" ? tempBal + amountVal : tempBal - amountVal;
+          if (isAppliedNow && txIsAppliedToAccount) {
+            tempBal = calculateNewBalance(
+              { type: oldAcc.type, balance: tempBal },
+              txType,
+              amountVal,
+              false,
+            );
           }
           await updateAccount(oldAcc.id, { balance: tempBal });
         } else {
-          if (oldTx.isApplied && oldAcc) {
-            if (oldTx.isAppliedToAccount !== false) {
-              const reverted = calculateNewBalance(
-                oldAcc,
-                oldTx.type,
-                oldTx.amount,
-                true,
-              );
-              await updateAccount(oldAcc.id, { balance: reverted });
-            }
+          if (oldTx.isApplied !== false && oldAcc && oldTx.isAppliedToAccount !== false) {
+            const reverted = calculateNewBalance(
+              oldAcc,
+              oldTx.type,
+              Number(oldTx.amount) || 0,
+              true,
+            );
+            await updateAccount(oldAcc.id, { balance: reverted });
           }
-          if (isAppliedNow && newAcc) {
-            const applied =
-              txType === "income"
-                ? newAcc.balance + amountVal
-                : newAcc.balance - amountVal;
+          if (isAppliedNow && newAcc && txIsAppliedToAccount) {
+            const applied = calculateNewBalance(
+              newAcc,
+              txType,
+              amountVal,
+              false,
+            );
             await updateAccount(newAcc.id, { balance: applied });
           }
         }
         await updateTransaction(editingTransaction.id, txData);
       } else {
         const totalInstallments = txIsInstallment
-          ? parseInt(txInstallmentsCount)
+          ? Math.max(1, parseInt(txInstallmentsCount, 10) || 1)
           : 1;
         if (txIsInstallment && totalInstallments > 1) {
           const splitAmount =
             Math.round((amountVal / totalInstallments) * 100) / 100;
+          const acc = accounts.find((a) => a.id === txAccountId);
+          let runningBal = acc ? Number(acc.balance) || 0 : 0;
+          let balanceChanged = false;
           for (let i = 0; i < totalInstallments; i++) {
-            const itemDate = addMonths(parseISO(txDate), i);
+            const itemDate = addMonths(parsedTxDate, i);
             const itemDateStr = format(itemDate, "yyyy-MM-dd");
             const isApplied = itemDateStr <= todayStr;
             const instData = {
@@ -1098,28 +1209,27 @@ export default function BudgetMainScreen() {
               description: `${txDescription.trim() || txCategory} (${i + 1}/${totalInstallments})`,
               installmentDetails: { current: i + 1, total: totalInstallments },
             };
-            if (isApplied) {
-              const acc = accounts.find((a) => a.id === txAccountId);
-              if (acc) {
-                const newBal =
-                  txType === "income"
-                    ? acc.balance + splitAmount
-                    : acc.balance - splitAmount;
-                await updateAccount(acc.id, { balance: newBal });
-              }
+            if (isApplied && txIsAppliedToAccount && acc) {
+              runningBal = calculateNewBalance(
+                { type: acc.type, balance: runningBal },
+                txType,
+                splitAmount,
+                false,
+              );
+              balanceChanged = true;
             }
             await addTransaction(instData);
+          }
+          if (balanceChanged && acc) {
+            await updateAccount(acc.id, { balance: runningBal });
           }
         } else {
           const isApplied = txDate <= todayStr;
           txData.isApplied = isApplied;
-          if (isApplied) {
+          if (isApplied && txIsAppliedToAccount) {
             const acc = accounts.find((a) => a.id === txAccountId);
             if (acc) {
-              const newBal =
-                txType === "income"
-                  ? acc.balance + amountVal
-                  : acc.balance - amountVal;
+              const newBal = calculateNewBalance(acc, txType, amountVal, false);
               await updateAccount(acc.id, { balance: newBal });
             }
           }
@@ -1134,6 +1244,49 @@ export default function BudgetMainScreen() {
   };
 
   const handleDeleteTransaction = async (id: string) => {
+    if (id.includes("_rec_")) {
+      const [origId, monthKey] = id.split("_rec_");
+      const origTx = allTransactions.find((t) => t.id === origId);
+      Alert.alert(
+        "Düzenli İşlemi Sil",
+        "Sadece bu ayı mı atlamak istersiniz yoksa düzenli tekrarı tamamen durdurmak mı?",
+        [
+          { text: "İptal", style: "cancel" },
+          {
+            text: "Sadece Bu Ay",
+            onPress: async () => {
+              try {
+                if (origTx && monthKey) {
+                  const nextSkipped = Array.from(
+                    new Set([...(origTx.skippedMonths || []), monthKey]),
+                  );
+                  await updateTransaction(origId, { skippedMonths: nextSkipped });
+                }
+                setIsTransactionActionsOpen(false);
+              } catch (e) {
+                console.error(e);
+              }
+            },
+          },
+          {
+            text: "Tekrarı Durdur",
+            style: "destructive",
+            onPress: async () => {
+              try {
+                if (origTx) {
+                  await updateTransaction(origId, { isRecurring: false });
+                }
+                setIsTransactionActionsOpen(false);
+              } catch (e) {
+                console.error(e);
+              }
+            },
+          },
+        ],
+      );
+      return;
+    }
+
     Alert.alert("İşlemi Sil", "Bu işlemi silmek istediğinize emin misiniz?", [
       { text: "İptal", style: "cancel" },
       {
@@ -1142,13 +1295,13 @@ export default function BudgetMainScreen() {
         onPress: async () => {
           try {
             const tx = allTransactions.find((t) => t.id === id);
-            if (tx && tx.isApplied) {
+            if (tx && tx.isApplied !== false) {
               const acc = accounts.find((a) => a.id === tx.accountId);
               if (acc && tx.isAppliedToAccount !== false) {
                 const reverted = calculateNewBalance(
                   acc,
                   tx.type,
-                  tx.amount,
+                  Number(tx.amount) || 0,
                   true,
                 );
                 await updateAccount(acc.id, { balance: reverted });
@@ -1243,15 +1396,17 @@ export default function BudgetMainScreen() {
   const proceedBillPayment = async (acc: Account) => {
     if (!payingBill) return;
     try {
-      await updateAccount(acc.id, { balance: acc.balance - payingBill.amount });
+      const nextBal = calculateNewBalance(acc, "expense", payingBill.amount, false);
+      await updateAccount(acc.id, { balance: nextBal });
       const txData = {
         amount: payingBill.amount,
         type: "expense" as const,
         accountId: acc.id,
-        category: "Fatura",
+        category: payingBill.category || "Fatura",
         date: format(new Date(), "yyyy-MM-dd"),
         isInstallment: false,
         isRecurring: false,
+        isAppliedToAccount: true,
         isApplied: true,
         description: payingBill.title,
       };
@@ -1261,6 +1416,21 @@ export default function BudgetMainScreen() {
         paidDate: new Date().toISOString(),
         paidAccountId: acc.id,
       });
+      if (payingBill.isRecurring && payingBill.dueDate) {
+        try {
+          const parsedDue = parseISO(payingBill.dueDate);
+          if (!isNaN(parsedDue.getTime())) {
+            await addBill({
+              title: payingBill.title,
+              amount: payingBill.amount,
+              dueDate: format(addMonths(parsedDue, 1), "yyyy-MM-dd"),
+              category: payingBill.category || "Fatura",
+              isRecurring: true,
+              isPaid: false,
+            });
+          }
+        } catch {}
+      }
       setIsPayBillModalOpen(false);
       setPayingBill(null);
       setPaymentAccountId("");
@@ -1277,11 +1447,14 @@ export default function BudgetMainScreen() {
   };
 
   const openNewTransaction = () => {
+    const sortedAccs = [...accounts].sort(
+      (a, b) => (a.order ?? 999) - (b.order ?? 999),
+    );
     setEditingTransaction(null);
     setTxAmount("");
     setTxType("expense");
     setTxCategory("Diğer");
-    setTxAccountId(accounts[0]?.id || "");
+    setTxAccountId(sortedAccs[0]?.id || "");
     setTxDate(format(new Date(), "yyyy-MM-dd"));
     setTxDescription("");
     setTxIsInstallment(false);
@@ -1291,17 +1464,20 @@ export default function BudgetMainScreen() {
     setIsTransactionModalOpen(true);
   };
   const openEditTransaction = (tx: Transaction) => {
-    setEditingTransaction(tx);
-    setTxAmount(tx.amount.toString());
-    setTxType(tx.type);
-    setTxCategory(tx.category || "Diğer");
-    setTxAccountId(tx.accountId);
-    setTxDate(tx.date);
-    setTxDescription(tx.description || "");
-    setTxIsInstallment(tx.isInstallment || false);
-    setTxInstallmentsCount(tx.installmentDetails?.total?.toString() || "3");
-    setTxIsRecurring(tx.isRecurring || false);
-    setTxIsAppliedToAccount(tx.isAppliedToAccount !== false);
+    const targetTx = tx.id.includes("_rec_")
+      ? allTransactions.find((t) => t.id === tx.id.split("_rec_")[0]) || tx
+      : tx;
+    setEditingTransaction(targetTx);
+    setTxAmount((Number(targetTx.amount) || 0).toString());
+    setTxType(targetTx.type);
+    setTxCategory(targetTx.category || "Diğer");
+    setTxAccountId(targetTx.accountId);
+    setTxDate(targetTx.date);
+    setTxDescription(targetTx.description || "");
+    setTxIsInstallment(targetTx.isInstallment || false);
+    setTxInstallmentsCount(targetTx.installmentDetails?.total?.toString() || "3");
+    setTxIsRecurring(targetTx.isRecurring || false);
+    setTxIsAppliedToAccount(targetTx.isAppliedToAccount !== false);
     setIsTransactionModalOpen(true);
   };
   const openNewAccount = () => {
@@ -1550,7 +1726,7 @@ export default function BudgetMainScreen() {
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 16,
-          paddingBottom: 110,
+          paddingBottom: bottomSafe + 96,
         }}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -2001,7 +2177,7 @@ export default function BudgetMainScreen() {
                         <View style={{ flexDirection: 'row', backgroundColor: theme.surface, borderRadius: 10, padding: 3, marginBottom: 12, borderWidth: 1, borderColor: 'rgba(150,150,150,0.15)' }}>
                           <TouchableOpacity
                             onPress={() => setTrendTab('all')}
-                            style={{ flex: 1, paddingVertical: 6, borderRadius: 8, backgroundColor: trendTab === 'all' ? theme.cardBg || '#3f7d53' : 'transparent', alignItems: 'center' }}
+                            style={{ flex: 1, paddingVertical: 6, borderRadius: 8, backgroundColor: trendTab === 'all' ? (theme as any).cardBg || '#3f7d53' : 'transparent', alignItems: 'center' }}
                           >
                             <Text style={{ fontSize: 10, fontWeight: '800', color: trendTab === 'all' ? '#fff' : theme.textSecondary }}>Gelir + Gider</Text>
                           </TouchableOpacity>
@@ -2061,7 +2237,7 @@ export default function BudgetMainScreen() {
                                 <React.Fragment key={`inc-${idx}`}>
                                   <Circle cx={pt.x} cy={pt.y} r={4} fill="#22c55e" stroke="#fff" strokeWidth={1.5} />
                                   <SvgText x={pt.x} y={Math.max(pt.y - 7, 10)} textAnchor="middle" fontSize={8} fontWeight="800" fill="#16a34a">
-                                    {formatAmt(pt.val)}
+                                    {formatAmt('val' in pt ? pt.val : 0)}
                                   </SvgText>
                                 </React.Fragment>
                               ))}
@@ -2077,7 +2253,7 @@ export default function BudgetMainScreen() {
                                 <React.Fragment key={`exp-${idx}`}>
                                   <Circle cx={pt.x} cy={pt.y} r={4} fill="#dc2626" stroke="#fff" strokeWidth={1.5} />
                                   <SvgText x={pt.x} y={Math.min(pt.y + 12, chartHeight - 25)} textAnchor="middle" fontSize={8} fontWeight="800" fill="#dc2626">
-                                    {formatAmt(pt.val)}
+                                    {formatAmt('val' in pt ? pt.val : 0)}
                                   </SvgText>
                                 </React.Fragment>
                               ))}
@@ -2106,12 +2282,12 @@ export default function BudgetMainScreen() {
             <View style={[styles.card, { padding: 6 }]}>
               {financialCalculations.monthlySummaries.map((summary, idx) => {
                 const isExpanded = expandedMonth === summary.monthKey;
-                const monthExpenses = allTransactions
-                  .filter(
-                    (t) =>
-                      getEffectiveMonth(t.date, t.accountId, accounts) ===
-                        summary.monthKey && t.type === "expense",
-                  )
+                const monthExpenses = getTransactionsForMonth(
+                  allTransactions,
+                  summary.monthKey,
+                  accounts,
+                )
+                  .filter((t) => t.type === "expense")
                   .sort((a, b) => b.date.localeCompare(a.date));
                 return (
                   <View
@@ -2249,8 +2425,13 @@ export default function BudgetMainScreen() {
                       categories,
                     );
                     return (
-                      <View
+                      <TouchableOpacity
                         key={tx.id}
+                        activeOpacity={0.75}
+                        onPress={() => {
+                          setSelectedMenuListTransaction(tx);
+                          setIsTransactionActionsOpen(true);
+                        }}
                         style={[
                           styles.recurringRow,
                           idx !==
@@ -2259,7 +2440,7 @@ export default function BudgetMainScreen() {
                         ]}
                       >
                         <View
-                          style={{ flexDirection: "row", alignItems: "center" }}
+                          style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0 }}
                         >
                           <View
                             style={[
@@ -2269,12 +2450,12 @@ export default function BudgetMainScreen() {
                           >
                             <CatIcon conf={conf} size={16} />
                           </View>
-                          <View>
-                            <Text style={styles.recurringTitle}>
-                              {tx.category}
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.recurringTitle} numberOfLines={1}>
+                              {tx.description || tx.category}
                             </Text>
-                            <Text style={styles.recurringSub}>
-                              Abonelik / Her Ay
+                            <Text style={styles.recurringSub} numberOfLines={1}>
+                              {tx.category} · Abonelik / Her Ay
                             </Text>
                           </View>
                         </View>
@@ -2285,9 +2466,9 @@ export default function BudgetMainScreen() {
                             fontSize: 15,
                           }}
                         >
-                          -₺{tx.amount.toLocaleString("tr-TR")}
+                          -₺{(Number(tx.amount) || 0).toLocaleString("tr-TR")}
                         </Text>
-                      </View>
+                      </TouchableOpacity>
                     );
                   })}
                 </View>
@@ -2322,10 +2503,19 @@ export default function BudgetMainScreen() {
                     "expense",
                     categories,
                   );
-                  const today = new Date();
-                  const dueDateObj = new Date(bill.dueDate);
-                  const diffDays = Math.ceil(
-                    (dueDateObj.getTime() - today.getTime()) / 86400000,
+                  const nowMid = new Date();
+                  nowMid.setHours(0, 0, 0, 0);
+                  let dueDateObj = new Date(nowMid);
+                  let formattedDue = bill.dueDate || "";
+                  try {
+                    const parsed = parseISO(bill.dueDate);
+                    if (!isNaN(parsed.getTime())) {
+                      dueDateObj = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+                      formattedDue = format(parsed, "d MMM yyyy", { locale: tr });
+                    }
+                  } catch {}
+                  const diffDays = Math.round(
+                    (dueDateObj.getTime() - nowMid.getTime()) / 86400000,
                   );
                   const isLate = diffDays < 0;
                   const isNear = diffDays >= 0 && diffDays <= 3;
@@ -2366,13 +2556,12 @@ export default function BudgetMainScreen() {
                           <Text style={[styles.txSub, { color: stripColor }]}>
                             {isLate
                               ? "Gecikti"
-                              : isNear
-                                ? `${diffDays} gün kaldı`
-                                : "Bekliyor"}{" "}
-                            ·{" "}
-                            {format(parseISO(bill.dueDate), "d MMM yyyy", {
-                              locale: tr,
-                            })}
+                              : diffDays === 0
+                                ? "Bugün"
+                                : isNear
+                                  ? `${diffDays} gün kaldı`
+                                  : "Bekliyor"}{" "}
+                            · {formattedDue}
                           </Text>
                         </View>
                       </View>
@@ -2581,7 +2770,7 @@ export default function BudgetMainScreen() {
       <TouchableOpacity
         onPress={handleFabPress}
         activeOpacity={0.85}
-        style={styles.fab}
+        style={[styles.fab, { bottom: bottomSafe + 14 }]}
       >
         <LinearGradient colors={theme.grad} style={styles.fabGradient}>
           <Plus size={24} color="#fff" />
@@ -2592,6 +2781,7 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="slide"
         transparent
+        navigationBarTranslucent
         visible={!!statementAccountId}
         onRequestClose={handleCloseStatement}
       >
@@ -2606,7 +2796,7 @@ export default function BudgetMainScreen() {
             }
           }}
         >
-          <Pressable style={[styles.sheet, { maxHeight: "92%" }]} onPress={(e) => {
+          <Pressable style={[styles.sheet, { maxHeight: "92%", paddingBottom: bottomSafe }]} onPress={(e) => {
              // Stop propagation so clicking inside the sheet doesn't close the modal
              if (isEditingStatementTotal && e.target === e.currentTarget) {
                 setIsEditingStatementTotal(false);
@@ -2702,7 +2892,6 @@ export default function BudgetMainScreen() {
                             onChangeText={setStatementTotalEdit}
                             keyboardType="numeric"
                             autoFocus
-                            onBlur={() => setIsEditingStatementTotal(false)}
                           />
                           <TouchableOpacity
                             onPress={handleSaveStatementTotal}
@@ -2959,6 +3148,7 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="fade"
         transparent
+        navigationBarTranslucent
         visible={isTransactionModalOpen}
         onRequestClose={() => setIsTransactionModalOpen(false)}
       >
@@ -2966,7 +3156,7 @@ export default function BudgetMainScreen() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={[styles.flex1, styles.modalOverlay]}
         >
-          <View style={[styles.sheet, { maxHeight: "90%" }]}>
+          <View style={[styles.sheet, { maxHeight: "90%", paddingBottom: bottomSafe }]}>
             <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ padding: 22 }}
@@ -3441,11 +3631,15 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="slide"
         transparent
+        navigationBarTranslucent
         visible={isAccountModalOpen}
         onRequestClose={() => setIsAccountModalOpen(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.sheet, { maxHeight: "90%" }]}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={[styles.flex1, styles.modalOverlay]}
+        >
+          <View style={[styles.sheet, { maxHeight: "90%", paddingBottom: bottomSafe }]}>
             <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ padding: 22 }}
@@ -3590,13 +3784,14 @@ export default function BudgetMainScreen() {
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ─── MODAL: BILL FORM ─── */}
       <Modal
         animationType="slide"
         transparent
+        navigationBarTranslucent
         visible={isBillModalOpen}
         onRequestClose={() => setIsBillModalOpen(false)}
       >
@@ -3604,7 +3799,7 @@ export default function BudgetMainScreen() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={[styles.flex1, styles.modalOverlay]}
         >
-          <View style={[styles.sheet, { maxHeight: "90%" }]}>
+          <View style={[styles.sheet, { maxHeight: "90%", paddingBottom: bottomSafe }]}>
             <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ padding: 22 }}
@@ -3731,11 +3926,12 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="slide"
         transparent
+        navigationBarTranslucent
         visible={isAccountDetailsOpen}
         onRequestClose={() => setIsAccountDetailsOpen(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.sheet, { height: "88%" }]}>
+          <View style={[styles.sheet, { height: "88%", paddingBottom: bottomSafe }]}>
             {selectedAccountDetails &&
               (() => {
                 const isCreditCard =
@@ -4037,11 +4233,12 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="fade"
         transparent
+        navigationBarTranslucent
         visible={isPayBillModalOpen}
         onRequestClose={() => setIsPayBillModalOpen(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.sheet}>
+          <View style={[styles.sheet, { paddingBottom: bottomSafe }]}>
             <View style={{ padding: 22 }}>
               <Text style={styles.sheetTitle}>Fatura Ödeme Hesabı</Text>
               <Text style={styles.fieldLabel}>
@@ -4114,11 +4311,12 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="fade"
         transparent
+        navigationBarTranslucent
         visible={isAccountActionsOpen}
         onRequestClose={() => setIsAccountActionsOpen(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.sheet, { padding: 18 }]}>
+          <View style={[styles.sheet, { padding: 18, paddingBottom: 18 + bottomSafe }]}>
             <Text style={styles.actionSheetTitle}>
               {selectedMenuListAccount?.name || "Hesap İşlemleri"}
             </Text>
@@ -4163,11 +4361,12 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="fade"
         transparent
+        navigationBarTranslucent
         visible={isTransactionActionsOpen}
         onRequestClose={() => setIsTransactionActionsOpen(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.sheet, { padding: 18 }]}>
+          <View style={[styles.sheet, { padding: 18, paddingBottom: 18 + bottomSafe }]}>
             <Text style={styles.actionSheetTitle}>
               {selectedMenuListTransaction?.category || "İşlem Eylemleri"}
             </Text>
@@ -4212,11 +4411,12 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="fade"
         transparent
+        navigationBarTranslucent
         visible={isBillActionsOpen}
         onRequestClose={() => setIsBillActionsOpen(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.sheet, { padding: 18 }]}>
+          <View style={[styles.sheet, { padding: 18, paddingBottom: 18 + bottomSafe }]}>
             <Text style={styles.actionSheetTitle}>
               {selectedMenuListBill?.title || "Fatura Eylemleri"}
             </Text>
@@ -4276,11 +4476,12 @@ export default function BudgetMainScreen() {
       <Modal
         animationType="fade"
         transparent
+        navigationBarTranslucent
         visible={isBudgetSettingsOpen}
         onRequestClose={() => setIsBudgetSettingsOpen(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.sheet, { padding: 18 }]}>
+          <View style={[styles.sheet, { padding: 18, paddingBottom: 18 + bottomSafe }]}>
             <Text style={styles.actionSheetTitle}>Bütçe Seçenekleri</Text>
             <TouchableOpacity
               onPress={() => {

@@ -25,7 +25,6 @@ import {
   Sun,
   Trophy,
   Star,
-  GraduationCap,
   UtensilsCrossed,
   ChevronRight,
   Users,
@@ -41,7 +40,7 @@ import {
   Gift,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/auth-context';
-import { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   onTasksUpdate,
@@ -49,8 +48,6 @@ import {
   onCalendarEventsUpdate,
   onBooksUpdate,
   onUserLibrariesUpdate,
-  onTestsUpdate,
-  onStudyAssignmentsUpdate,
   onGoalsUpdate,
   updateGoal,
   updateTask,
@@ -61,7 +58,7 @@ import {
   onMemorizationProgressUpdate,
   onPrayerProgressUpdate,
 } from '../../lib/dataService';
-import { Task, Book, UserLibrary, Test, StudyAssignment, CalendarEvent, Goal, MealPlan, Video, MemorizationItem, MemorizationProgress, PrayerProgress } from '../../lib/data';
+import { Task, Book, UserLibrary, CalendarEvent, Goal, MealPlan, Video, MemorizationItem, MemorizationProgress, PrayerProgress } from '../../lib/data';
 import MemberDashboardCard from '../../components/MemberDashboardCard';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -71,7 +68,7 @@ import { tr } from 'date-fns/locale';
 const { width } = Dimensions.get('window');
 
 // ── Ikon kutucuğu: LinearGradient içinde icon (simge için doğru yol)
-function IconBox({ colors, icon, size = 40 }: { colors: [string, string]; icon: React.ReactNode; size?: number }) {
+const IconBox = React.memo(function IconBox({ colors, icon, size = 40 }: { colors: [string, string]; icon: React.ReactNode; size?: number }) {
   return (
     <LinearGradient
       colors={colors}
@@ -87,7 +84,7 @@ function IconBox({ colors, icon, size = 40 }: { colors: [string, string]; icon: 
       {icon}
     </LinearGradient>
   );
-}
+});
 
 export default function DashboardScreen() {
   const [refreshing, setRefreshing] = useState(false);
@@ -103,8 +100,6 @@ export default function DashboardScreen() {
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [userLibraries, setUserLibraries] = useState<UserLibrary[]>([]);
-  const [tests, setTests] = useState<Test[]>([]);
-  const [studyAssignments, setStudyAssignments] = useState<StudyAssignment[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [mealPlan, setMealPlan] = useState<MealPlan>({});
   const [videos, setVideos] = useState<Video[]>([]);
@@ -121,31 +116,38 @@ export default function DashboardScreen() {
   const isDark = colorScheme === 'dark';
 
   useEffect(() => {
+    if (!familyId) {
+      if (!authLoading) setLoading(false);
+      return;
+    }
+
     let u1 = () => {}, u2 = () => {}, u3 = () => {}, u4 = () => {},
-        u5 = () => {}, u6 = () => {}, u7 = () => {}, u8 = () => {}, u9 = () => {},
+        u7 = () => {}, u8 = () => {}, u9 = () => {},
         u10 = () => {}, u11 = () => {}, u12 = () => {}, u13 = () => {};
     try {
-      u1 = onTasksUpdate(setTasks);
+      u1 = onTasksUpdate(setTasks, familyId);
       u2 = onShoppingListsUpdate((data) => {
         setShoppingCount(data.reduce((acc, l) => acc + (l.items?.filter(i => !i.isBought).length ?? 0), 0));
-      });
-      u3 = onCalendarEventsUpdate(setCalendarEvents);
-      u4 = onBooksUpdate(setBooks);
-      u5 = onTestsUpdate(setTests);
-      u6 = onStudyAssignmentsUpdate(setStudyAssignments);
-      u7 = onGoalsUpdate(setGoals);
-      u8 = onMealPlanUpdate(setMealPlan);
-      u10 = onVideosUpdate(setVideos);
-      u11 = onMemorizationItemsUpdate(setMemorizationItems);
-      u12 = onMemorizationProgressUpdate(setMemorizationProgress);
-      u13 = onPrayerProgressUpdate(setPrayerProgress);
-      if (familyId) u9 = onUserLibrariesUpdate(familyId, setUserLibraries);
+      }, familyId);
+      u3 = onCalendarEventsUpdate(setCalendarEvents, familyId);
+      u4 = onBooksUpdate(setBooks, false, familyId);
+      u7 = onGoalsUpdate(setGoals, familyId);
+      u8 = onMealPlanUpdate(setMealPlan, familyId);
+      u10 = onVideosUpdate(setVideos, false, familyId);
+      u11 = onMemorizationItemsUpdate(setMemorizationItems, familyId);
+      u12 = onMemorizationProgressUpdate(setMemorizationProgress, familyId);
+      u13 = onPrayerProgressUpdate(setPrayerProgress, familyId);
+      u9 = onUserLibrariesUpdate(familyId, setUserLibraries);
       setLoading(false);
     } catch (e) { setLoading(false); }
-    return () => { u1(); u2(); u3(); u4(); u5(); u6(); u7(); u8(); u9(); u10(); u11(); u12(); u13(); };
-  }, [familyId]);
+    return () => { u1(); u2(); u3(); u4(); u7(); u8(); u9(); u10(); u11(); u12(); u13(); };
+  }, [familyId, authLoading]);
 
-  const pendingTasksCount = tasks.filter(t => !t.completed).length;
+  const pendingTasksCount = useMemo(() => tasks.filter(t => !t.completed).length, [tasks]);
+  const lastWidgetHashRef = useRef('');
+  const handleMemberNavigate = useCallback((route: string) => {
+    router.push(route as any);
+  }, [router]);
   const displayName = user?.displayName || user?.email?.split('@')[0] || 'Kullanıcı';
 
   const getGreeting = () => {
@@ -232,8 +234,6 @@ export default function DashboardScreen() {
   };
 
   const activeMemberTasks = useMemo(() => !activeMember ? [] : tasks.filter(t => t.assigneeId === activeMember.id), [activeMember, tasks]);
-  const activeMemberTests = useMemo(() => !activeMember ? [] : tests.filter(t => t.studentId === activeMember.id && t.status === 'Atandı'), [activeMember, tests]);
-  const activeMemberStudyAssignments = useMemo(() => !activeMember ? [] : studyAssignments.filter(t => t.studentId === activeMember.id && t.status === 'assigned'), [activeMember, studyAssignments]);
   const activeMemberReadingBooks = useMemo(() => {
     if (!activeMember) return [];
     const lib = userLibraries.find(l => l.memberId === activeMember.id);
@@ -242,15 +242,6 @@ export default function DashboardScreen() {
       return detail ? { ...detail, progress: b.progress || 0 } : null;
     }).filter(Boolean) as (Book & { progress: number })[];
   }, [activeMember, userLibraries, books]);
-
-  const { pendingTestsCount, pendingStudyAssignmentsCount } = useMemo(() => {
-    const child = familyMembers.find(m => m.role?.includes('Çocuk')) || familyMembers[0];
-    if (!child) return { pendingTestsCount: 0, pendingStudyAssignmentsCount: 0 };
-    return {
-      pendingTestsCount: tests.filter(t => t.studentId === child.id && t.status === 'Atandı').length,
-      pendingStudyAssignmentsCount: studyAssignments.filter(a => a.studentId === child.id && a.status === 'assigned').length,
-    };
-  }, [familyMembers, tests, studyAssignments]);
 
   const upcomingEvent = useMemo(() => {
     const today = new Date();
@@ -262,7 +253,12 @@ export default function DashboardScreen() {
 
   // Native Android Widget Sync
   useEffect(() => {
-    if (Platform.OS === 'android' && NativeModules.WidgetHelper) {
+    const helper = NativeModules.WidgetHelper;
+    if (
+      Platform.OS === 'android' &&
+      helper &&
+      (typeof helper.syncFamilyMembers === 'function' || typeof helper.updateReadingWidgetData === 'function')
+    ) {
       const activeBooks: any[] = [];
       familyMembers.forEach(member => {
         const memberLib = userLibraries.find(l => l.memberId === member.id);
@@ -286,8 +282,18 @@ export default function DashboardScreen() {
           });
         }
       });
-      NativeModules.WidgetHelper.syncFamilyMembers(JSON.stringify(familyMembers.map(m => ({ id: m.id, name: m.name }))));
-      NativeModules.WidgetHelper.updateReadingWidgetData(JSON.stringify(activeBooks.slice(0, 10)));
+      const membersPayload = JSON.stringify(familyMembers.map(m => ({ id: m.id, name: m.name })));
+      const booksPayload = JSON.stringify(activeBooks.slice(0, 10));
+      const combinedHash = `${membersPayload}|${booksPayload}`;
+      if (combinedHash !== lastWidgetHashRef.current) {
+        lastWidgetHashRef.current = combinedHash;
+        if (typeof helper.syncFamilyMembers === 'function') {
+          helper.syncFamilyMembers(membersPayload);
+        }
+        if (typeof helper.updateReadingWidgetData === 'function') {
+          helper.updateReadingWidgetData(booksPayload);
+        }
+      }
     }
   }, [familyMembers, userLibraries, books]);
 
@@ -418,11 +424,10 @@ export default function DashboardScreen() {
             </View>
           </View>
 
-          {/* 5 stat */}
+          {/* 4 stat */}
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {[
               { label: 'Görev', value: pendingTasksCount, emoji: '📋', route: '/tasks' },
-              { label: 'Ödev', value: pendingTestsCount + pendingStudyAssignmentsCount, emoji: '🎯', route: '/education' },
               { label: 'Ödüller', value: '⭐', emoji: '🌟', route: '/rewards' },
               { label: 'Alışveriş', value: shoppingCount, emoji: '🛒', route: '/shopping' },
               { label: 'Kitap', value: books.length, emoji: '📚', route: '/library' },
@@ -553,7 +558,7 @@ export default function DashboardScreen() {
               <IconBox colors={['#f43f5e', '#e11d48']} icon={<PlaySquare size={16} color="white" />} size={34} />
               <View>
                 <Text style={{ color: textMain, fontWeight: '900', fontSize: 12 }}>Videolar</Text>
-                <Text style={{ color: textMuted, fontSize: 9, fontWeight: '600', marginTop: 1 }}>Eğitim videoları</Text>
+                <Text style={{ color: textMuted, fontSize: 9, fontWeight: '600', marginTop: 1 }}>Aile videoları</Text>
               </View>
             </View>
           </TouchableOpacity>
@@ -758,7 +763,7 @@ export default function DashboardScreen() {
             {activeGoals.slice(0, 3).map((goal, idx) => {
               const palettes: [string, string][] = [['#f43f5e', '#e11d48'], ['#8b5cf6', '#6d28d9'], ['#06b6d4', '#0891b2']];
               const [c1, c2] = palettes[idx % 3];
-              const unitLabel = goal.unitName || goal.unit || 'birim';
+              const unitLabel = goal.unitName || (goal as any).unit || 'birim';
               return (
                 <TouchableOpacity key={goal.id} onPress={() => router.push('/goals' as any)} activeOpacity={0.85}>
                   <View style={{ borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: isDark ? `${c1}20` : `${c1}15`, backgroundColor: isDark ? `${c1}07` : `${c1}04` }}>
@@ -960,8 +965,6 @@ export default function DashboardScreen() {
             <MemberDashboardCard
               member={activeMember}
               tasks={tasks}
-              tests={tests}
-              studyAssignments={studyAssignments}
               userLibraries={userLibraries}
               books={books}
               videos={videos}
@@ -969,9 +972,7 @@ export default function DashboardScreen() {
               memorizationProgress={memorizationProgress}
               prayerProgress={prayerProgress}
               isDark={isDark}
-              onNavigate={(route, params) => {
-                router.push(route as any);
-              }}
+              onNavigate={handleMemberNavigate}
             />
           </View>
         )}
@@ -996,7 +997,7 @@ export default function DashboardScreen() {
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
               style={{ width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}
             >
-              <GraduationCap size={17} color="white" />
+              <Heart size={17} color="white" fill="white" />
             </LinearGradient>
             <View>
               <Text style={{ color: textMain, fontWeight: '900', fontSize: 16, letterSpacing: -0.4 }}>Ailem</Text>
@@ -1009,16 +1010,6 @@ export default function DashboardScreen() {
               style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)', alignItems: 'center', justifyContent: 'center' }}
             >
               {isDark ? <Sun size={15} color="#fbbf24" /> : <Moon size={15} color="#6366f1" />}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => router.push('/education' as any)}
-              style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)', alignItems: 'center', justifyContent: 'center' }}
-            >
-              <GraduationCap size={15} color={isDark ? "#cbd5e1" : "#64748b"} />
-              {(pendingTestsCount + pendingStudyAssignmentsCount) > 0 && (
-                <View style={{ position: 'absolute', top: 6, right: 6, width: 8, height: 8, borderRadius: 4, backgroundColor: '#f43f5e', borderWidth: 1.5, borderColor: isDark ? '#09090f' : '#f4f5fb' }} />
-              )}
             </TouchableOpacity>
 
             <LinearGradient

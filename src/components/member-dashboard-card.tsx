@@ -7,10 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
-import { BookOpen, BrainCircuit, Check, Flame, GraduationCap, Users, ListChecks, Gamepad2, Youtube, Heart, Clock, Trophy, CheckCircle2, Sparkles, ChevronRight } from 'lucide-react';
+import { BookOpen, BrainCircuit, Check, Flame, Gamepad2, Users, ListChecks, Youtube, Heart, Clock, Trophy, CheckCircle2, Sparkles, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { updateTask, checkAndAwardBadges, updateFamilyMemberInFamily, updateHabitCompletion, updatePrayerProgress } from '@/lib/dataService';
-import { FamilyMember, Task, Test, StudyAssignment, UserLibrary, MemorizationProgress, MemorizationItem, Book as BookType, StudyPlan, PrayerProgress, Video, TrackedBook } from '@/lib/data';
+import { FamilyMember, Task, UserLibrary, MemorizationProgress, MemorizationItem, Book as BookType, PrayerProgress, Video } from '@/lib/data';
 import { Progress } from './ui/progress';
 import { format, isToday, parseISO, subDays, isValid } from 'date-fns';
 import { tr } from 'date-fns/locale';
@@ -19,16 +19,12 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 interface MemberDashboardCardProps {
     member: FamilyMember;
     tasks: Task[];
-    tests: Test[];
-    studyAssignments: StudyAssignment[];
-    studyPlans: StudyPlan[];
     userLibraries: UserLibrary[];
     books: BookType[];
     videos: Video[];
     memorizationItems: MemorizationItem[];
     memorizationProgress: MemorizationProgress[];
     prayerProgress: PrayerProgress[];
-    trackedBooks: TrackedBook[];
 }
 
 // --- Bölüm Temaları (Light & Dark Mode Uyumlu App-Like Tasarım) ---
@@ -93,16 +89,12 @@ const defaultTheme = { text: "text-slate-900 dark:text-slate-100", badge: "bg-sl
 export function MemberDashboardCard({
     member,
     tasks,
-    tests,
-    studyAssignments,
-    studyPlans,
     userLibraries,
     books,
     videos,
     memorizationItems,
     memorizationProgress,
     prayerProgress,
-    trackedBooks,
 }: MemberDashboardCardProps) {
     const { toast } = useToast();
     const { familyId, familyMembers } = useAuth();
@@ -113,7 +105,7 @@ export function MemberDashboardCard({
     }, []);
     
     // --- Veri Hesaplamaları ---
-    const { habits, pendingTasks, pendingTests, pendingStudies, readingBooks, pendingMemorization, todaysPrayers, earnedFreeTimeMinutes, pendingVideos } = React.useMemo(() => {
+    const { habits, pendingTasks, readingBooks, pendingMemorization, todaysPrayers, earnedFreeTimeMinutes, pendingVideos } = React.useMemo(() => {
         const memberId = member.id;
         let completedActivityCount = 0;
         const todayKey = format(new Date(), 'yyyy-MM-dd');
@@ -128,34 +120,6 @@ export function MemberDashboardCard({
         });
 
         const otherTasks = memberTasks.filter(t => !t.isRecurring && !t.completed);
-        
-        const allTopics = trackedBooks?.flatMap(book => 
-            (book.subjects || []).flatMap(subject => 
-                (subject.topics || []).map(topic => ({...topic, subjectName: subject.name}))
-            )
-        ) || [];
-
-        const memberTests = tests.filter(t => t.studentId === memberId && t.status === 'Atandı')
-            .map(test => {
-                const topicName = allTopics.find(t => t.id === test.topicId)?.name;
-                return {
-                    ...test,
-                    displayName: topicName ? `${topicName} - ${test.title}` : test.title
-                }
-            });
-        
-        const memberStudyAssignments = studyAssignments.filter(sa => sa.studentId === memberId);
-        const pendingStudies = memberStudyAssignments
-            .filter(sa => sa.status === 'assigned')
-            .map(sa => ({...sa, studyPlanTitle: studyPlans.find(p => p.id === sa.studyPlanId)?.title }));
-            
-        const todaysCompletedStudies = memberStudyAssignments.filter(sa =>
-            sa.status === 'completed' &&
-            sa.completedAt &&
-            isClient && isToday(parseISO(sa.completedAt))
-        ).length;
-        completedActivityCount += todaysCompletedStudies;
-        
         const memberLib = userLibraries.find(lib => lib.memberId === memberId);
         let readingBooksData: (BookType & { libraryStatus: 'reading' | 'to-read', progress?: number })[] = [];
         if (memberLib?.books) {
@@ -194,15 +158,13 @@ export function MemberDashboardCard({
         return { 
             habits, 
             pendingTasks: otherTasks, 
-            pendingTests: memberTests, 
-            pendingStudies, 
             readingBooks: readingBooksData, 
             pendingVideos: memberVideos, 
             pendingMemorization: pendingMemorizationData, 
             todaysPrayers: todaysPrayersData, 
             earnedFreeTimeMinutes: earnedTime 
         };
-    }, [member.id, tasks, tests, studyAssignments, studyPlans, userLibraries, books, videos, memorizationItems, memorizationProgress, prayerProgress, isClient, trackedBooks]);
+    }, [member.id, tasks, userLibraries, books, videos, memorizationItems, memorizationProgress, prayerProgress, isClient]);
     
     // --- Aksiyonlar ---
     const handleTaskCompletion = async (task: Task) => {
@@ -269,7 +231,7 @@ export function MemberDashboardCard({
     };
     
     const theme = roleThemes[member.role] || defaultTheme;
-    const allPendingItems = [...habits, ...pendingTasks, ...pendingTests, ...pendingStudies, ...readingBooks, ...pendingMemorization, ...pendingVideos, ...todaysPrayers.filter(p => !p.completed)];
+    const allPendingItems = [...habits, ...pendingTasks, ...readingBooks, ...pendingMemorization, ...pendingVideos, ...todaysPrayers.filter(p => !p.completed)];
     const lastSevenDays = Array.from({ length: 7 }).map((_, i) => subDays(new Date(), i)).reverse();
 
     // --- EV KARTI (APP-LIKE) ---
@@ -539,14 +501,14 @@ export function MemberDashboardCard({
                     </div>
 
                     {/* 6. YAPILACAKLAR */}
-                    {(pendingTests.length > 0 || pendingStudies.length > 0 || pendingTasks.length > 0) && (
+                    {pendingTasks.length > 0 && (
                         <div className={cn("rounded-[1.5rem] md:rounded-[2rem] p-4 border", sectionThemes.todo.container)}>
                              <h4 className={cn("font-extrabold text-[10px] md:text-xs uppercase tracking-widest mb-3 md:mb-4 flex items-center gap-1.5 md:gap-2", sectionThemes.todo.title)}>
                                 <ListChecks className={cn("h-3.5 w-3.5 md:h-4 md:w-4", sectionThemes.todo.icon)}/> Yapılacaklar
                             </h4>
                             <div className="space-y-4">
                                 {(() => {
-                                    const todoItems: { id: string; type: 'test' | 'study' | 'task'; item: any; dueDate: Date | null; categoryGroup: string; }[] = [];
+                                    const todoItems: { id: string; type: 'task'; item: any; dueDate: Date | null; categoryGroup: string; }[] = [];
                                     
                                     const safeParseDate = (dateStr: string | undefined | null) => {
                                         if (!dateStr) return null;
@@ -554,12 +516,9 @@ export function MemberDashboardCard({
                                         return isValid(parsed) ? parsed : null;
                                     };
                                     
-                                    pendingTests.forEach(t => todoItems.push({ id: `test-${t.id}`, type: 'test', item: t, dueDate: safeParseDate(t.dueDate), categoryGroup: 'Eğitim & Sınavlar' }));
-                                    pendingStudies.forEach(s => todoItems.push({ id: `study-${s.id}`, type: 'study', item: s, dueDate: safeParseDate(s.dueDate), categoryGroup: 'Eğitim & Sınavlar' }));
                                     pendingTasks.forEach(t => {
                                         let group = 'Diğer Görevler';
-                                        if (t.category === 'Okul') group = 'Eğitim & Sınavlar';
-                                        else if (t.category === 'Ev İşleri' || t.category === 'Aile') group = 'Ev İşleri';
+                                        if (t.category === 'Ev İşleri' || t.category === 'Aile') group = 'Ev İşleri';
                                         todoItems.push({ id: `task-${t.id}`, type: 'task', item: t, dueDate: safeParseDate(t.dueDate), categoryGroup: group });
                                     });
 
@@ -571,7 +530,6 @@ export function MemberDashboardCard({
                                     });
 
                                     const groups = [
-                                        { name: 'Eğitim & Sınavlar', items: todoItems.filter(t => t.categoryGroup === 'Eğitim & Sınavlar') },
                                         { name: 'Ev İşleri', items: todoItems.filter(t => t.categoryGroup === 'Ev İşleri') },
                                         { name: 'Diğer Görevler', items: todoItems.filter(t => t.categoryGroup === 'Diğer Görevler') }
                                     ];
@@ -582,50 +540,6 @@ export function MemberDashboardCard({
                                             <div key={group.name} className="space-y-2">
                                                 <h5 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider pl-1">{group.name}</h5>
                                                 {group.items.map(todo => {
-                                                    if (todo.type === 'test') {
-                                                        const test = todo.item as Test & { displayName: string };
-                                                        return (
-                                                            <Link href={`/education/${test.id}`} key={todo.id} className="block group">
-                                                                <div className={cn("flex items-center gap-2.5 p-2 md:p-2.5 rounded-[1rem] relative overflow-hidden pl-3 shadow-sm", sectionThemes.todo.itemHover)}>
-                                                                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-indigo-500"></div>
-                                                                    <div className="bg-indigo-100 dark:bg-indigo-900/40 p-1.5 rounded-[8px] text-indigo-500 dark:text-indigo-400 shrink-0">
-                                                                        <GraduationCap className="w-4 h-4" />
-                                                                    </div>
-                                                                    <div className="truncate flex-grow">
-                                                                        <p className="font-bold text-xs md:text-sm text-slate-800 dark:text-slate-200 truncate">{test.displayName}</p>
-                                                                        <div className="flex items-center gap-2 mt-0.5">
-                                                                            <p className="text-[9px] text-indigo-600 dark:text-indigo-400 font-bold uppercase tracking-wider">Sınav • {test.subject}</p>
-                                                                            {todo.dueDate && <span className="text-[9px] text-rose-500 font-bold">{format(todo.dueDate, 'dd MMM', { locale: tr })}</span>}
-                                                                        </div>
-                                                                    </div>
-                                                                    <ChevronRight className="w-4 h-4 text-indigo-300 dark:text-indigo-700"/>
-                                                                </div>
-                                                            </Link>
-                                                        );
-                                                    }
-                                                    
-                                                    if (todo.type === 'study') {
-                                                        const study = todo.item as StudyAssignment;
-                                                        return (
-                                                            <Link href="/education/study" key={todo.id} className="block group">
-                                                                <div className={cn("flex items-center gap-2.5 p-2 md:p-2.5 rounded-[1rem] relative overflow-hidden pl-3 shadow-sm", sectionThemes.todo.itemHover)}>
-                                                                    <div className="absolute left-0 top-0 bottom-0 w-1 bg-blue-500"></div>
-                                                                    <div className="bg-blue-100 dark:bg-blue-900/40 p-1.5 rounded-[8px] text-blue-500 dark:text-blue-400 shrink-0">
-                                                                        <BookOpen className="w-4 h-4" />
-                                                                    </div>
-                                                                    <div className="truncate flex-grow">
-                                                                        <p className="font-bold text-xs md:text-sm text-slate-800 dark:text-slate-200 truncate">{study.topic}</p>
-                                                                        <div className="flex items-center gap-2 mt-0.5">
-                                                                            <p className="text-[9px] text-blue-600 dark:text-blue-400 font-bold uppercase tracking-wider">Çalışma • {study.subject}</p>
-                                                                            {todo.dueDate && <span className="text-[9px] text-rose-500 font-bold">{format(todo.dueDate, 'dd MMM', { locale: tr })}</span>}
-                                                                        </div>
-                                                                    </div>
-                                                                    <ChevronRight className="w-4 h-4 text-blue-300 dark:text-blue-700"/>
-                                                                </div>
-                                                            </Link>
-                                                        );
-                                                    }
-
                                                     if (todo.type === 'task') {
                                                         const task = todo.item as Task;
                                                         return (

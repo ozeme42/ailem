@@ -3,22 +3,22 @@
 
 import * as React from "react";
 import Image from "next/image";
-import { ArrowUpDown, Edit, Loader2, Search, X, Filter, SlidersHorizontal } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { ArrowUpDown, Edit, Loader2, Plus, Search, X, Filter, SlidersHorizontal } from "lucide-react";
 import { z } from "zod";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { onBooksUpdate, updateBook, updateTags } from "@/lib/dataService";
+import { onBooksUpdate, addBook, updateBook, updateTags, onTagsUpdate } from "@/lib/dataService";
 import type { Book } from "@/lib/data";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BookForm, BookFormData } from "@/components/new-book-form";
-import { useToast } from "@/hooks/use-toast";
-import { onTagsUpdate } from "@/lib/dataService";
+import { BookForm, BookFormData, bookFormSchema, normalizeBookCoverUri } from "@/components/new-book-form";
+import { BookCoverImage } from "@/components/book-cover-image";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -26,21 +26,6 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-
-
-const bookFormSchema = z.object({
-  title: z.string().min(2, "Kitap adı en az 2 karakter olmalıdır."),
-  author: z.string().optional(),
-  pageCount: z.preprocess(
-    (val) => (val === "" || val === null ? undefined : val),
-    z.coerce.number().min(1, "Sayfa sayısı pozitif bir sayı olmalı.").optional()
-  ),
-  isForChildren: z.boolean().default(false),
-  image: z.string().optional(),
-  tags: z.array(z.string()).optional(),
-  description: z.string().optional(),
-  rating: z.number().optional(),
-});
 
 type SortKey = keyof Book | null;
 
@@ -58,6 +43,7 @@ export function AllBooksClient() {
   const [sortDirection, setSortDirection] = React.useState<'asc' | 'desc'>('asc');
 
   const [editingBook, setEditingBook] = React.useState<Book | null>(null);
+  const [isAddNewOpen, setIsAddNewOpen] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   
   const { toast } = useToast();
@@ -77,12 +63,13 @@ export function AllBooksClient() {
   }, []);
 
   const handleOpenEditDialog = React.useCallback((bookToEdit: Book) => {
+    setIsAddNewOpen(false);
     setEditingBook(bookToEdit);
     formMethods.reset({
         title: bookToEdit.title,
         author: bookToEdit.author,
         pageCount: bookToEdit.pageCount,
-        image: bookToEdit.image,
+        image: normalizeBookCoverUri(bookToEdit.image) || bookToEdit.image || '',
         isForChildren: bookToEdit.isForChildren,
         tags: bookToEdit.tags || [],
         description: bookToEdit.description || '',
@@ -90,22 +77,52 @@ export function AllBooksClient() {
     });
   }, [formMethods]);
 
+  const handleOpenNewDialog = React.useCallback(() => {
+    setEditingBook(null);
+    formMethods.reset({
+        title: '',
+        author: '',
+        pageCount: undefined,
+        image: '',
+        isForChildren: showOnlyChildrenBooks,
+        tags: [],
+        description: '',
+        rating: 0,
+    });
+    setIsAddNewOpen(true);
+  }, [formMethods, showOnlyChildrenBooks]);
+
   const handleUpdateBook = async (formData: BookFormData) => {
-      if (!editingBook) return;
       setIsSubmitting(true);
       try {
-          const bookData: any = { ...formData };
+          const bookData: any = {
+            ...formData,
+            image: normalizeBookCoverUri(formData.image) || (formData.image?.startsWith('data:image/') ? formData.image : '') || 'https://placehold.co/300x450.png',
+          };
           if (bookData.pageCount === undefined) {
             delete bookData.pageCount;
           }
           const newTags = new Set([...allTags, ...(bookData.tags || [])]);
-          await updateTags(Array.from(newTags));
-          await updateBook(editingBook.id, bookData);
-          toast({ title: "Kitap Güncellendi" });
-          setEditingBook(null);
+          await updateTags("libraryTags", Array.from(newTags));
+          if (editingBook) {
+            await updateBook(editingBook.id, bookData);
+            toast({ title: "Kitap Güncellendi ✅" });
+            setEditingBook(null);
+          } else {
+            await addBook({
+              type: 'Kitap',
+              rating: 0,
+              description: '',
+              isForChildren: false,
+              readers: [],
+              ...bookData,
+            });
+            toast({ title: "Kitap Eklendi 📚" });
+            setIsAddNewOpen(false);
+          }
       } catch (e: any) {
           console.error(e);
-          toast({ title: "❌ Hata", description: "Kitap güncellenirken bir hata oluştu.", variant: 'destructive' });
+          toast({ title: "❌ Hata", description: "İşlem sırasında bir hata oluştu.", variant: 'destructive' });
       } finally {
           setIsSubmitting(false);
       }
@@ -180,7 +197,11 @@ export function AllBooksClient() {
   return (
     <>
       <div className="space-y-6">
-        <PageHeader title="Tüm Kitaplar" />
+        <PageHeader title="Tüm Kitaplar">
+          <Button onClick={handleOpenNewDialog} className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
+            <Plus className="w-4 h-4 mr-1" /> Yeni Kitap Ekle
+          </Button>
+        </PageHeader>
 
         <div className="space-y-4">
             <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -268,7 +289,9 @@ export function AllBooksClient() {
                     {sortedAndFilteredBooks.map(book => (
                         <TableRow key={book.id} onClick={() => handleOpenEditDialog(book)} className="cursor-pointer">
                             <TableCell>
-                                <Image src={book.image || 'https://placehold.co/80x120.png'} alt={book.title} width={40} height={60} className="rounded-sm" data-ai-hint="book cover" />
+                                <div className="w-10 h-14 rounded-md overflow-hidden shadow-xs">
+                                  <BookCoverImage uri={book.image} title={book.title} compact hideFallbackText />
+                                </div>
                             </TableCell>
                             <TableCell className="font-medium">{book.title}</TableCell>
                             <TableCell>{book.author}</TableCell>
@@ -292,8 +315,8 @@ export function AllBooksClient() {
 
       </div>
         
-        <Dialog open={!!editingBook} onOpenChange={(open) => !open && setEditingBook(null)}>
-          <DialogContent className="w-[95vw] md:max-w-2xl lg:max-w-3xl flex flex-col max-h-[90dvh] rounded-[2rem] p-0 overflow-hidden bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+        <Dialog open={!!editingBook || isAddNewOpen} onOpenChange={(open) => { if (!open) { setEditingBook(null); setIsAddNewOpen(false); } }}>
+          <DialogContent className="w-[95vw] md:max-w-3xl flex flex-col max-h-[90dvh] rounded-[2rem] p-0 overflow-hidden bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
             <FormProvider {...formMethods}>
               <form
                 id="book-form"
@@ -301,15 +324,15 @@ export function AllBooksClient() {
                 className="flex flex-col min-h-0 flex-1"
               >
                 <DialogHeader className="p-6 pb-4 shrink-0 border-b border-slate-100 dark:border-slate-800">
-                  <DialogTitle className="text-xl font-bold text-slate-800 dark:text-slate-100">Kitabı Düzenle</DialogTitle>
+                  <DialogTitle className="text-xl font-black text-slate-800 dark:text-slate-100">{editingBook ? "Kitabı Düzenle" : "Yeni Kitap Ekle"}</DialogTitle>
                 </DialogHeader>
                 <div className="overflow-y-auto p-6 flex-1 min-h-0">
-                  <BookForm existingTags={allTags} />
+                  <BookForm existingTags={allTags} isEditing={!!editingBook} />
                 </div>
                 <DialogFooter className="p-4 shrink-0 border-t border-slate-100 dark:border-slate-800 flex flex-row justify-end gap-2 sm:gap-3">
-                  <Button variant="ghost" type="button" onClick={() => setEditingBook(null)} disabled={isSubmitting} className="rounded-full font-medium px-5">İptal</Button>
-                  <Button type="submit" disabled={isSubmitting} className="rounded-full font-medium px-6 bg-indigo-600 text-white hover:bg-indigo-700 shadow-md">
-                    {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Kaydet
+                  <Button variant="ghost" type="button" onClick={() => { setEditingBook(null); setIsAddNewOpen(false); }} disabled={isSubmitting} className="rounded-xl font-bold px-5">İptal</Button>
+                  <Button type="submit" disabled={isSubmitting} className="rounded-xl font-bold px-6 bg-emerald-600 text-white hover:bg-emerald-700 shadow-md">
+                    {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {editingBook ? "Değişiklikleri Kaydet" : "Kitabı Ekle"}
                   </Button>
                 </DialogFooter>
               </form>

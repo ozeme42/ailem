@@ -481,8 +481,8 @@ export default function BookDetailScreen() {
       const testOrderMap = new Map<string, number>();
       book?.subjects?.forEach(s => {
         s.topics?.forEach(t => {
-          const tTests = bookTests.filter(test => test.subjectId === s.id && test.topicId === t.id);
-          tTests.forEach(test => {
+          const tTests = tests.filter((test: any) => test.subjectId === s.id && test.topicId === t.id);
+          tTests.forEach((test: any) => {
             testOrderMap.set(test.id, orderCounter++);
           });
         });
@@ -707,7 +707,7 @@ export default function BookDetailScreen() {
                                                  {statusDisplay}
                                                </View>
                                                <View className="flex-row items-center gap-2">
-                                                 <TouchableOpacity onPress={() => router.push({ pathname: '/book-test-solver', params: { bookId: book.id, subjectId: subject.id, topicId: topic.id, testId: test.id } })} className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-900/30 items-center justify-center">
+                                                 <TouchableOpacity onPress={() => Alert.alert('Bilgi', 'Bu test çözümü artık aktif değil.')} className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-900/30 items-center justify-center">
                                                    <Play size={14} color="#10b981" />
                                                  </TouchableOpacity>
                                                  <TouchableOpacity onPress={() => openTestDialog(subject, topic, test)} className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-900/30 items-center justify-center">

@@ -1,56 +1,76 @@
 import * as Device from 'expo-device';
-import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import { CalendarEvent } from './data';
-import { parseISO, subMinutes, isAfter } from 'date-fns';
+import { CalendarEvent, Bill } from './data';
+import { parseISO, subMinutes, isAfter, isSameDay, startOfDay, isValid } from 'date-fns';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 
-// Bildirimlerin nasıl görüneceğini ayarlıyoruz (Uygulama açıkken bile düşmesi için)
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+// Expo Go'da push/native bildirim desteği SDK 53 sonrasında kaldırıldığı için
+// Expo Go içindeyken veya web'deyken modülü yüklemiyoruz; release/dev build'lerde sorunsuz çalışır.
+const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+let Notifications: any = null;
+
+if (!isExpoGo && Platform.OS !== 'web') {
+  try {
+    Notifications = require('expo-notifications');
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
+      }),
+    });
+  } catch (e) {
+    console.warn('Could not initialize expo-notifications:', e);
+    Notifications = null;
+  }
+}
 
 // İzinleri kontrol et ve iste
 export async function registerForPushNotificationsAsync() {
-  let token;
-
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'default',
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#4f46e5',
-    });
+  if (!Notifications || isExpoGo) {
+    return false;
   }
 
-  if (Device.isDevice) {
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
-    
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
+  try {
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('default', {
+        name: 'default',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: '#4f46e5',
+      });
     }
-    
-    if (finalStatus !== 'granted') {
-      console.log('Bildirim izni alınamadı!');
-      return false;
-    }
-  } else {
-    console.log('Bildirimler fiziksel bir cihazda çalışır');
-  }
 
-  return true;
+    if (Device.isDevice) {
+      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      let finalStatus = existingStatus;
+      
+      if (existingStatus !== 'granted') {
+        const { status } = await Notifications.requestPermissionsAsync();
+        finalStatus = status;
+      }
+      
+      if (finalStatus !== 'granted') {
+        console.log('Bildirim izni alınamadı!');
+        return false;
+      }
+    } else {
+      console.log('Bildirimler fiziksel bir cihazda çalışır');
+    }
+
+    return true;
+  } catch (err) {
+    console.warn('Bildirim servisi başlatılamadı:', err);
+    return false;
+  }
 }
 
 // Bir etkinlik için bildirim kur
 export async function scheduleEventNotification(event: CalendarEvent) {
-  if (Platform.OS === 'web') return;
+  if (!Notifications || isExpoGo || Platform.OS === 'web') return;
   // Eski bildirimi varsa iptal et (güncelleme durumları için)
   await cancelEventNotification(event.id);
 
@@ -79,50 +99,190 @@ export async function scheduleEventNotification(event: CalendarEvent) {
   const title = `Yaklaşan Etkinlik: ${event.title}`;
   const body = `${event.title} etkinliği ${reminderText} başlayacak. ${event.location ? 'Konum: ' + event.location : ''}`;
 
-  await Notifications.scheduleNotificationAsync({
-    content: {
-      title,
-      body,
-      data: { eventId: event.id },
-      sound: true,
-    },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DATE,
-      date: triggerDate,
-    },
-    identifier: event.id, // ID'yi identifier olarak veriyoruz ki sonra iptal edebilelim
-  });
-  
-  console.log(`Bildirim kuruldu: ${title} - Zaman: ${triggerDate}`);
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        data: { eventId: event.id },
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: triggerDate,
+      },
+      identifier: event.id, // ID'yi identifier olarak veriyoruz ki sonra iptal edebilelim
+    });
+    console.log(`Bildirim kuruldu: ${title} - Zaman: ${triggerDate}`);
+  } catch (e) {
+    console.warn('Error scheduling event notification:', e);
+  }
 }
 
 // Belirli bir etkinliğin bildirimini iptal et
 export async function cancelEventNotification(eventId: string) {
-  if (Platform.OS === 'web') return;
-  await Notifications.cancelScheduledNotificationAsync(eventId);
+  if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  try {
+    await Notifications.cancelScheduledNotificationAsync(eventId);
+  } catch (e) {
+    console.warn('Error cancelling event notification:', e);
+  }
 }
+
+let lastEventFingerprint: string | null = null;
+let lastBillFingerprint: string | null = null;
 
 // Firebase'den gelen tüm etkinlikleri senkronize et (Silinmişleri iptal et, yenileri kur)
 export async function syncLocalNotifications(events: CalendarEvent[]) {
-  if (Platform.OS === 'web') return;
-  // Şu anki kurulu tüm bildirimleri al
-  const scheduledNotifications = await Notifications.getAllScheduledNotificationsAsync();
-  const scheduledIds = scheduledNotifications.map(n => n.identifier);
+  if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  try {
+    const fingerprint = events
+      .filter(e => e.reminderMinutes && e.reminderMinutes > 0)
+      .map(e => `${e.id}|${e.startDate}|${e.startTime || ''}|${e.reminderMinutes}|${e.title}|${e.location || ''}`)
+      .sort()
+      .join(';');
+    if (fingerprint === lastEventFingerprint) return;
+    lastEventFingerprint = fingerprint;
 
-  // Gelen etkinliklerdeki ID'leri al
-  const eventIds = events.map(e => e.id);
+    // Şu anki kurulu tüm bildirimleri al
+    const scheduledNotifications = await Notifications.getAllScheduledNotificationsAsync();
+    const scheduledIds = scheduledNotifications.map((n: any) => n.identifier);
 
-  // Silinmiş etkinliklerin bildirimlerini iptal et
-  for (const id of scheduledIds) {
-    if (!eventIds.includes(id)) {
-      await cancelEventNotification(id);
-    }
-  }
+    // Gelen etkinliklerdeki ID'leri al
+    const eventIds = new Set(events.map(e => e.id));
 
-  // Aktif etkinlikler için (eğer hatırlatıcı varsa) bildirim kur
-  for (const event of events) {
-    if (event.reminderMinutes && event.reminderMinutes > 0) {
-       await scheduleEventNotification(event);
-    }
+    // Silinmiş etkinliklerin bildirimlerini iptal et (yalnızca fatura olmayanlar)
+    await Promise.allSettled(
+      scheduledIds
+        .filter((id: string) => !id.startsWith('bill-') && !eventIds.has(id))
+        .map((id: string) => cancelEventNotification(id))
+    );
+
+    // Aktif etkinlikler için (eğer hatırlatıcı varsa) paralel bildirim kur
+    await Promise.allSettled(
+      events
+        .filter(e => e.reminderMinutes && e.reminderMinutes > 0)
+        .map(e => scheduleEventNotification(e))
+    );
+  } catch (e) {
+    console.warn('Error syncing local notifications:', e);
   }
 }
+
+// ─── FATURA BİLDİRİMLERİ (SON ÖDEME GÜNÜ) ──────────────────────────
+
+// Bir fatura için son ödeme günü bildirim kur (Sabah 09:00 veya son gün ise anında)
+export async function scheduleBillNotification(bill: Bill) {
+  if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  if (!bill || !bill.dueDate || bill.isPaid) {
+    if (bill?.id) await cancelBillNotification(bill.id);
+    return;
+  }
+
+  const billIdentifier = `bill-${bill.id}`;
+  await cancelBillNotification(bill.id);
+
+  try {
+    const rawDueDate = parseISO(bill.dueDate);
+    if (!isValid(rawDueDate)) return;
+
+    const now = new Date();
+    const today = startOfDay(now);
+    const dueDay = startOfDay(rawDueDate);
+
+    let triggerDate: Date;
+
+    if (isSameDay(dueDay, today)) {
+      // Faturanın son günü BUGÜN!
+      const morningNine = new Date(now);
+      morningNine.setHours(9, 0, 0, 0);
+
+      if (isAfter(morningNine, now)) {
+        // Sabah 09:00'dan önceyse 09:00'da çal
+        triggerDate = morningNine;
+      } else {
+        // Sabah 09:00 geçmiş ama gün henüz bitmemişse (saat 22:00'ye kadar)
+        // Kullanıcı son günü kaçırmasın diye 10 saniye sonra bildir
+        if (now.getHours() < 22) {
+          triggerDate = new Date(Date.now() + 10 * 1000);
+        } else {
+          return; // Gece rahatsız etme
+        }
+      }
+    } else if (isAfter(dueDay, today)) {
+      // Gelecek bir gün: son günün sabahı saat 09:00'da bildirim
+      triggerDate = new Date(dueDay);
+      triggerDate.setHours(9, 0, 0, 0);
+    } else {
+      // Vadesi geçmiş faturalar için gelecek bildirim planlanmaz
+      return;
+    }
+
+    const formattedAmount = Number(bill.amount || 0).toLocaleString('tr-TR');
+    const title = `⚠️ Fatura Son Ödeme Günü!`;
+    const body = `Bugün "${bill.title}" faturanızın son günüdür (₺${formattedAmount}). Gecikme ve kesinti yaşamamak için ödemeyi unutmayın.`;
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        data: { billId: bill.id, type: 'bill_due_date' },
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: triggerDate,
+      },
+      identifier: billIdentifier,
+    });
+
+    console.log(`Fatura bildirimi kuruldu: ${title} - Hedef: ${triggerDate.toLocaleString('tr-TR')}`);
+  } catch (e) {
+    console.log('Error scheduling bill notification:', e);
+  }
+}
+
+// Belirli bir faturanın bildirimini iptal et (Ödendiğinde veya silindiğinde)
+export async function cancelBillNotification(billId: string) {
+  if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  try {
+    await Notifications.cancelScheduledNotificationAsync(`bill-${billId}`);
+  } catch (e) {
+    console.log('Error cancelling bill notification:', e);
+  }
+}
+
+// Tüm faturaları senkronize et (Ödenmiş/silinmişleri iptal et, bekleyenler için bildirim kur)
+export async function syncBillNotifications(bills: Bill[]) {
+  if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  try {
+    const fingerprint = bills
+      .map(b => `${b.id}|${b.dueDate || ''}|${b.amount || 0}|${b.isPaid ? 1 : 0}|${b.title}`)
+      .sort()
+      .join(';');
+    if (fingerprint === lastBillFingerprint) return;
+    lastBillFingerprint = fingerprint;
+
+    const scheduledNotifications = await Notifications.getAllScheduledNotificationsAsync();
+    const scheduledBillIds = scheduledNotifications
+      .filter((n: any) => n.identifier.startsWith('bill-'))
+      .map((n: any) => n.identifier);
+
+    const unpaidBillIdentifiers = new Set(bills.filter(b => !b.isPaid).map(b => `bill-${b.id}`));
+
+    await Promise.allSettled(
+      scheduledBillIds
+        .filter((ident: string) => !unpaidBillIdentifiers.has(ident))
+        .map((ident: string) => Notifications.cancelScheduledNotificationAsync(ident))
+    );
+
+    await Promise.allSettled(
+      bills
+        .filter(b => !b.isPaid)
+        .map(b => scheduleBillNotification(b))
+    );
+  } catch (e) {
+    console.log('Error syncing bill notifications:', e);
+  }
+}
+

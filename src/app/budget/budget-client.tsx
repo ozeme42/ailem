@@ -195,7 +195,12 @@ export function getBillCategoryInfo(bill: Bill) {
     title.includes("turkcell") ||
     title.includes("vodafone") ||
     title.includes("telekom") ||
-    cat.includes("telefon")
+    title.includes("cep") ||
+    title.includes("avea") ||
+    cat.includes("telefon") ||
+    cat.includes("gsm") ||
+    cat.includes("mobil") ||
+    cat.includes("cep")
   ) {
     return { name: "Telefon", IconComp: Smartphone, color: "#7C3AED", bgColor: "rgba(124,58,237,0.14)" };
   }
@@ -348,7 +353,22 @@ export function BudgetClient() {
     const unsubAccounts = onAccountsUpdate(setAccounts);
     const unsubTransactions = onTransactionsUpdate(setAllTransactions, subYears(new Date(), 5), addYears(new Date(), 5));
     const unsubCategories = onBudgetCategoriesUpdate(setCategories);
-    const unsubBills = onBillsUpdate(setBills);
+    const unsubBills = onBillsUpdate((data) => {
+      setBills(data);
+      const cepBills = data.filter((b) => {
+        const t = (b.title || "").trim().toLowerCase();
+        return t === "cep" || t === "cep telefonu" || t === "cep tel" || t === "cep fatura";
+      });
+      if (cepBills.length > 0) {
+        cepBills.forEach(async (b) => {
+          try {
+            await updateBill(b.id, { title: "Telefon" });
+          } catch (err) {
+            console.warn("Error auto-migrating cep bill:", err);
+          }
+        });
+      }
+    });
     const unsubTemplates = onTransactionTemplatesUpdate(setTransactionTemplates);
     return () => {
       unsubAccounts(); unsubTransactions(); unsubCategories(); unsubBills(); unsubTemplates();
@@ -521,9 +541,34 @@ export function BudgetClient() {
         const startStr = format(startDate, "yyyy-MM-dd");
         const endStr = format(endDate, "yyyy-MM-dd");
 
-        const cardTxs = allTransactions.filter(
+        const directTxs = allTransactions.filter(
           (t) => t.accountId === card.id && t.date >= startStr && t.date <= endStr
         );
+        const cardTxs = [...directTxs];
+        const anchors = [
+          new Date(startDate.getFullYear(), startDate.getMonth(), 1),
+          ...(startDate.getFullYear() !== endDate.getFullYear() || startDate.getMonth() !== endDate.getMonth()
+            ? [new Date(endDate.getFullYear(), endDate.getMonth(), 1)]
+            : []),
+        ];
+        const todayStr = format(new Date(), "yyyy-MM-dd");
+        for (const rtx of allTransactions) {
+          if (!rtx.isRecurring || rtx.accountId !== card.id || !rtx.date) continue;
+          const origDay = parseInt(rtx.date.substring(8, 10), 10) || 1;
+          for (const anchor of anchors) {
+            const y = anchor.getFullYear();
+            const m = anchor.getMonth();
+            const daysInMonth = new Date(y, m + 1, 0).getDate();
+            const monthKey = `${y}-${String(m + 1).padStart(2, "0")}`;
+            const projDate = `${monthKey}-${String(Math.min(origDay, daysInMonth)).padStart(2, "0")}`;
+            if (projDate <= rtx.date || projDate < startStr || projDate > endStr) continue;
+            if (rtx.skippedMonths?.includes(monthKey)) continue;
+            const virtualId = `${rtx.id}_rec_${monthKey}`;
+            if (!cardTxs.some((o) => o.id === virtualId || o.installmentDetails?.originalTransactionId === rtx.id)) {
+              cardTxs.push({ ...rtx, id: virtualId, date: projDate, isApplied: projDate <= todayStr, isRecurring: true });
+            }
+          }
+        }
 
         const expenses = cardTxs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0);
         const incomes = cardTxs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0);
@@ -587,7 +632,7 @@ export function BudgetClient() {
   };
 
     const handleTransactionSubmit = async (data: any) => {
-    const calculateNewBalance = (acc, type, amount, isRevert = false) => {
+    const calculateNewBalance = (acc: Account, type: Transaction['type'], amount: number, isRevert = false) => {
         let multiplier = type === 'income' ? 1 : -1;
         if (acc.type === 'credit-card' || acc.type === 'debt') {
             multiplier = type === 'expense' ? 1 : -1;
@@ -684,14 +729,27 @@ export function BudgetClient() {
     }
     
     const handleDeleteTransaction = async (id: string) => {
-        try { 
+        try {
+            if (id.includes('_rec_')) {
+                const [origId, monthKey] = id.split('_rec_');
+                const origTx = allTransactions.find(t => t.id === origId);
+                if (origTx && monthKey) {
+                    const nextSkipped = Array.from(new Set([...(origTx.skippedMonths || []), monthKey]));
+                    await updateTransaction(origId, { skippedMonths: nextSkipped });
+                    toast({ title: "Düzenli işlem bu ay için atlandı" });
+                }
+                return;
+            }
             const tx = allTransactions.find(t => t.id === id);
             if (tx) {
-                if (tx.isApplied || tx.isApplied === undefined) {
+                if ((tx.isApplied || tx.isApplied === undefined) && tx.isAppliedToAccount !== false) {
                     const acc = accounts.find(a => a.id === tx.accountId);
                     if (acc) {
-                        const newBalance = tx.type === 'income' ? acc.balance - tx.amount : acc.balance + tx.amount;
-                        await updateAccount(acc.id, { balance: newBalance });
+                        const isDebtAcc = acc.type === 'credit-card' || acc.type === 'debt';
+                        let multiplier = tx.type === 'income' ? 1 : -1;
+                        if (isDebtAcc) multiplier = tx.type === 'expense' ? 1 : -1;
+                        const revertedBalance = acc.balance - (tx.amount * multiplier);
+                        await updateAccount(acc.id, { balance: revertedBalance });
                     }
                 }
             }
@@ -706,11 +764,31 @@ export function BudgetClient() {
         setInitialAccountType(type);
         setIsAccountFormOpen(true); 
     }
-    const openTransactionForm = (transaction: Transaction | null) => { setEditingTransaction(transaction); setIsTransactionFormOpen(true); }
+    const openTransactionForm = (transaction: Transaction | null) => {
+        if (transaction && transaction.id.includes('_rec_')) {
+            const origId = transaction.id.split('_rec_')[0];
+            const orig = allTransactions.find(t => t.id === origId);
+            setEditingTransaction(orig || transaction);
+        } else {
+            setEditingTransaction(transaction);
+        }
+        setIsTransactionFormOpen(true);
+    }
 
     const handleBillSubmit = async (data: any) => {
         try {
-            if (editingBill) { await updateBill(editingBill.id, data); toast({ title: "Fatura güncellendi" }); } 
+            if (editingBill) {
+                await updateBill(editingBill.id, data);
+                toast({ title: "Fatura güncellendi" });
+                const oldTitle = (editingBill.title || "").trim().toLowerCase();
+                const newTitle = (data.title || "").trim();
+                if (oldTitle && newTitle && oldTitle !== newTitle.toLowerCase()) {
+                    const related = bills.filter(b => b.id !== editingBill.id && (b.title || "").trim().toLowerCase() === oldTitle);
+                    related.forEach(async (rb) => {
+                        try { await updateBill(rb.id, { title: newTitle }); } catch (e) {}
+                    });
+                }
+            } 
             else { await addBill(data); toast({ title: "Yeni fatura eklendi" }); }
             setIsBillFormOpen(false); setEditingBill(null);
         } catch (error) { toast({ variant: "destructive", title: "Hata oluştu" }); }
@@ -728,17 +806,20 @@ export function BudgetClient() {
         try {
             const acc = accounts.find(a => a.id === paymentAccountId);
             if (acc) {
-                await updateAccount(acc.id, { balance: acc.balance - payingBill.amount });
+                const isDebtAcc = acc.type === 'credit-card' || acc.type === 'debt';
+                const nextBal = isDebtAcc ? acc.balance + payingBill.amount : acc.balance - payingBill.amount;
+                await updateAccount(acc.id, { balance: nextBal });
             }
             
             const txData = {
                 amount: payingBill.amount,
                 type: 'expense' as const,
                 accountId: paymentAccountId,
-                category: 'Fatura',
+                category: payingBill.category || 'Fatura',
                 date: format(new Date(), 'yyyy-MM-dd'),
                 isInstallment: false,
                 isRecurring: false,
+                isAppliedToAccount: true,
                 isApplied: true,
                 description: payingBill.title
             };
@@ -748,6 +829,21 @@ export function BudgetClient() {
                 paidDate: new Date().toISOString(),
                 paidAccountId: paymentAccountId
             });
+            if (payingBill.isRecurring && payingBill.dueDate) {
+                try {
+                    const parsedDue = parseISO(payingBill.dueDate);
+                    if (!isNaN(parsedDue.getTime())) {
+                        await addBill({
+                            title: payingBill.title,
+                            amount: payingBill.amount,
+                            dueDate: format(addMonths(parsedDue, 1), 'yyyy-MM-dd'),
+                            category: payingBill.category || 'Fatura',
+                            isRecurring: true,
+                            isPaid: false
+                        });
+                    }
+                } catch {}
+            }
             toast({ title: "Fatura başarıyla ödendi" });
             setPayingBill(null);
             setPaymentAccountId("");
@@ -1087,7 +1183,7 @@ export function BudgetClient() {
                                             const iconBg = `${iconColor}22`;
                                             
                                             return (
-                                                <div key={tx.id} onClick={() => openEditTransaction(tx)} className="flex justify-between items-center p-3 cursor-pointer hover:bg-black/5 active:bg-black/10 transition-colors">
+                                                <div key={tx.id} onClick={() => openTransactionForm(tx)} className="flex justify-between items-center p-3 cursor-pointer hover:bg-black/5 active:bg-black/10 transition-colors">
                                                     <div className="flex items-center gap-3 min-w-0 flex-1">
                                                         <div className="w-[38px] h-[38px] rounded-[12px] flex items-center justify-center shrink-0" style={{ backgroundColor: iconBg, color: iconColor }}>
                                                             {(() => {

@@ -12,7 +12,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { onShoppingListsUpdate, addShoppingList, updateShoppingList, deleteShoppingList, addShoppingListItemToList, deleteShoppingListItemFromList, toggleShoppingListItemStatusInList, moveItemToBought, moveItemToPending } from '@/lib/dataService';
+import { onShoppingListsUpdate, addShoppingList, updateShoppingList, deleteShoppingList, addShoppingListItemToList, addShoppingListItemsBatchToList, updateShoppingListItemInList, clearBoughtItemsInList, deleteShoppingListItemFromList, toggleShoppingListItemStatusInList, moveItemToBought, moveItemToPending } from '@/lib/dataService';
 import { type ShoppingList, type ShoppingItem as ShoppingListItemType } from '@/lib/data';
 import { defaultShoppingItems } from "@/lib/shopping-suggestions";
 import { generateShoppingListItems } from '@/ai/flows/generate-shopping-list-flow';
@@ -228,25 +228,25 @@ function ListCard({ list, idx, onClick, onEdit, onDelete, onMove, isFirst, isLas
 }
 
 // ─── ITEM ROW (inside list detail) ── vibrant category colored ────────────────
-function ItemRow({ item, onToggle, onConfirmBuy, onDelete, isBought }: {
+function ItemRow({ item, onToggle, onEdit, onDelete, isBought, isOddRow }: {
   item: ShoppingListItemType;
-  onToggle: () => void; onConfirmBuy: () => void; onDelete: () => void; isBought: boolean;
+  onToggle: () => void; onEdit?: () => void; onDelete: () => void; isBought: boolean; isOddRow?: boolean;
 }) {
   const cat = CATEGORY_CONFIG[item.category || 'Diğer'] || CATEGORY_CONFIG['Diğer'];
   const CatIcon = cat.icon;
 
   if (isBought) {
     return (
-      <div className="flex items-center gap-3 px-4 py-3 bg-white/60 dark:bg-slate-900/60 border border-white/80 dark:border-slate-800 rounded-2xl group opacity-70">
-        <button onClick={e => { e.stopPropagation(); onConfirmBuy(); }}
+      <div onClick={onToggle} className={cn("flex items-center gap-3 px-4 py-3 border rounded-2xl group cursor-pointer transition-all hover:opacity-100 opacity-80", isOddRow ? "bg-slate-100/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700" : "bg-white/80 dark:bg-slate-900/60 border-white/80 dark:border-slate-800")}>
+        <button type="button" onClick={e => { e.stopPropagation(); onToggle(); }}
           className="w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center flex-shrink-0 hover:bg-emerald-600 active:scale-90 transition-all shadow-sm">
           <Check className="h-3.5 w-3.5 text-white stroke-[3]" />
         </button>
-        <div className={cn("p-1.5 rounded-lg flex-shrink-0 opacity-50", cat.lightBg)}>
+        <div className={cn("p-1.5 rounded-lg flex-shrink-0 opacity-60", cat.lightBg)}>
           <CatIcon className={cn("h-3.5 w-3.5", cat.solidText)} />
         </div>
         <span className="flex-grow font-semibold text-sm line-through text-slate-400 dark:text-slate-500 truncate">{item.name}</span>
-        <button onClick={e => { e.stopPropagation(); onDelete(); }}
+        <button type="button" onClick={e => { e.stopPropagation(); onDelete(); }}
           className="h-8 w-8 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 md:opacity-0 md:group-hover:opacity-100 transition-all active:scale-90">
           <X className="h-4 w-4" />
         </button>
@@ -257,30 +257,41 @@ function ItemRow({ item, onToggle, onConfirmBuy, onDelete, isBought }: {
   return (
     <div onClick={onToggle}
       className={cn(
-        "group relative flex items-center gap-3 px-4 py-3.5 rounded-2xl cursor-pointer transition-all duration-200 active:scale-[0.99] border-2 hover:shadow-md",
-        cat.cardBg, cat.lightBorder
+        "group relative flex items-center gap-3 px-4 py-3 rounded-2xl cursor-pointer transition-all duration-150 active:scale-[0.99] border-2 hover:shadow-md",
+        isOddRow ? cat.lightBg : cat.cardBg, cat.lightBorder
       )}>
-      {/* Unchecked circle — category color border */}
-      <div className={cn(
-        "w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all bg-white dark:bg-slate-900",
-        cat.lightBorder
-      )} />
+      {/* Check circle */}
+      <button type="button" onClick={e => { e.stopPropagation(); onToggle(); }}
+        className={cn(
+          "w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all bg-white dark:bg-slate-900 hover:border-emerald-500 hover:bg-emerald-50",
+          cat.lightBorder
+        )}>
+        <Check className="h-3 w-3 text-emerald-500 opacity-0 group-hover:opacity-60 transition-opacity" />
+      </button>
 
-      {/* Category icon badge — solid color */}
+      {/* Category icon badge */}
       <div className={cn("p-2 rounded-xl flex-shrink-0 shadow-sm", cat.lightBg, "border", cat.lightBorder)}>
         <CatIcon className={cn("h-4 w-4", cat.solidText)} />
       </div>
 
       {/* Name */}
-      <span className={cn("flex-grow font-bold text-sm", cat.cardText)}>
+      <span className={cn("flex-grow font-bold text-sm truncate", cat.cardText)}>
         {item.name}
       </span>
 
-      {/* Delete */}
-      <button onClick={e => { e.stopPropagation(); onDelete(); }}
-        className="h-8 w-8 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-white/80 dark:hover:bg-rose-950/30 md:opacity-0 md:group-hover:opacity-100 transition-all active:scale-90">
-        <X className="h-4 w-4" />
-      </button>
+      {/* Actions */}
+      <div className="flex items-center gap-1">
+        {onEdit && (
+          <button type="button" onClick={e => { e.stopPropagation(); onEdit(); }}
+            className="h-8 w-8 rounded-full flex items-center justify-center text-slate-400 hover:text-indigo-600 hover:bg-white/80 dark:hover:bg-slate-800 md:opacity-0 md:group-hover:opacity-100 transition-all">
+            <Edit className="h-3.5 w-3.5" />
+          </button>
+        )}
+        <button type="button" onClick={e => { e.stopPropagation(); onDelete(); }}
+          className="h-8 w-8 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-white/80 dark:hover:bg-rose-950/30 md:opacity-0 md:group-hover:opacity-100 transition-all active:scale-90">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -298,6 +309,10 @@ export default function ShoppingPage() {
 
   const [isAddItemOpen, setIsAddItemOpen] = useState(false);
   const [newItemName, setNewItemName] = useState('');
+  const [newItemCategory, setNewItemCategory] = useState<string>('Diğer');
+  const [editingItem, setEditingItem] = useState<ShoppingListItemType | null>(null);
+  const [editItemName, setEditItemName] = useState('');
+  const [editItemCat, setEditItemCat] = useState('Diğer');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -363,22 +378,81 @@ export default function ShoppingPage() {
     } catch { toast({ title: "Hata", variant: 'destructive' }); }
   };
 
-  const handleAddItem = async (e?: React.FormEvent, name?: string) => {
+  const [optimisticAdds, setOptimisticAdds] = useState<Record<string, ShoppingListItemType[]>>({});
+
+  const handleAddItem = async (e?: React.FormEvent, name?: string, explicitCategory?: string) => {
     e?.preventDefault();
     const itemName = name || newItemName;
     if (!itemName.trim() || !selectedList) return;
-    setIsAiProcessing(true);
-    try {
-      const complex = itemName.includes(',') || itemName.includes('malzemeleri') || itemName.includes('için');
-      if (complex) {
-        const res = await generateShoppingListItems(itemName.trim());
-        if (res?.items?.length > 0) { for (const it of res.items) await addShoppingListItemToList(selectedList.id, it); toast({ title: `✨ ${res.items.length} ürün eklendi` }); }
-        else await addShoppingListItemToList(selectedList.id, { name: itemName.trim(), category: 'Diğer' });
-      } else {
-        await addShoppingListItemToList(selectedList.id, { name: itemName.trim(), category: 'Diğer' });
+    const listId = selectedList.id;
+    const trimmed = itemName.trim();
+    const chosenCat = explicitCategory || newItemCategory || 'Diğer';
+    const isAiPrompt = trimmed.includes('malzemeleri') || trimmed.includes('için') || trimmed.includes('tarifi');
+
+    if (!isAiPrompt) {
+      const names = trimmed.includes(',')
+        ? trimmed.split(',').map(s => s.trim()).filter(Boolean)
+        : [trimmed];
+      if (!name) {
+        setNewItemName('');
+        setSuggestions([]);
+        inputRef.current?.focus();
       }
-    } catch { await addShoppingListItemToList(selectedList.id, { name: itemName.trim(), category: 'Diğer' }); }
-    finally { setNewItemName(''); setIsAiProcessing(false); inputRef.current?.focus(); }
+      const newTemps: ShoppingListItemType[] = names.map((n, idx) => ({
+        id: `opt_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        name: n,
+        category: chosenCat,
+        isBought: false,
+        createdAt: new Date(Date.now() + idx).toISOString(),
+      }));
+      setOptimisticAdds(prev => ({ ...prev, [listId]: [...newTemps, ...(prev[listId] || [])] }));
+      try {
+        if (names.length > 1) {
+          await addShoppingListItemsBatchToList(listId, names.map(n => ({ name: n, category: chosenCat })));
+        } else {
+          await addShoppingListItemToList(listId, { name: names[0], category: chosenCat });
+        }
+      } catch {
+        toast({ title: "Ürün eklenemedi", variant: "destructive" });
+      } finally {
+        const tempIds = new Set(newTemps.map(t => t.id));
+        setOptimisticAdds(prev => ({ ...prev, [listId]: (prev[listId] || []).filter(it => !tempIds.has(it.id)) }));
+      }
+      return;
+    }
+
+    setIsAiProcessing(true);
+    setNewItemName('');
+    setSuggestions([]);
+    try {
+      const res = await generateShoppingListItems(trimmed);
+      if (res?.items?.length > 0) {
+        await addShoppingListItemsBatchToList(listId, res.items);
+        toast({ title: `✨ ${res.items.length} ürün eklendi` });
+      } else {
+        await addShoppingListItemToList(listId, { name: trimmed, category: chosenCat });
+      }
+    } catch {
+      await addShoppingListItemToList(listId, { name: trimmed, category: chosenCat });
+    } finally {
+      setIsAiProcessing(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  const handleSaveEditedItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedList || !editingItem || !editItemName.trim()) return;
+    try {
+      await updateShoppingListItemInList(selectedList.id, editingItem.id, {
+        name: editItemName.trim(),
+        category: editItemCat,
+      });
+      setEditingItem(null);
+      toast({ title: "Ürün güncellendi ✅" });
+    } catch {
+      toast({ title: "Hata", variant: "destructive" });
+    }
   };
 
   const handleDeleteList = async (id: string) => {
@@ -406,7 +480,10 @@ export default function ShoppingPage() {
   // ══════════════════════════════════════════════════════════════════════════
   if (selectedList) {
     const theme = getTheme(selectedList.colorId);
-    const pendingItems = (selectedList.items || []).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    const serverItems = selectedList.items || [];
+    const serverNames = new Set(serverItems.map(i => i.name.trim().toLowerCase()));
+    const extraOpt = (optimisticAdds[selectedList.id] || []).filter(o => !serverNames.has(o.name.trim().toLowerCase()));
+    const pendingItems = [...extraOpt, ...serverItems].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
     const boughtItems  = (selectedList.boughtItems || []).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
     const total = pendingItems.length + boughtItems.length;
     const progress = total === 0 ? 0 : Math.round((boughtItems.length / total) * 100);
@@ -466,27 +543,108 @@ export default function ShoppingPage() {
         </div>
 
         {/* Content */}
-        <div className="flex-1 max-w-2xl mx-auto w-full px-4 pt-5">
+        <div className="flex-1 max-w-5xl mx-auto w-full px-4 md:px-6 pt-5 space-y-6">
+          {/* Web Always-On Inline Add Bar */}
+          {activeTab === 'pending' && (
+            <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-3xl p-4 md:p-5 border border-white/80 dark:border-slate-800 shadow-lg space-y-3">
+              <form onSubmit={handleAddItem} className="flex flex-col sm:flex-row gap-2.5">
+                <div className="relative flex-1">
+                  <Input
+                    ref={inputRef}
+                    value={newItemName}
+                    onChange={e => setNewItemName(e.target.value)}
+                    placeholder="Ürün ekle (Örn: 2 ekmek, süt, domates veya 'kahvaltı için')..."
+                    autoComplete="off"
+                    className="pl-4 pr-20 h-12 rounded-2xl bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 focus:border-indigo-500 text-sm font-medium"
+                  />
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    <button type="button" onClick={toggleVoice}
+                      className={cn("h-8 w-8 rounded-xl flex items-center justify-center transition-all",
+                        isListening ? "bg-rose-100 text-rose-600 animate-pulse" : "text-slate-400 hover:text-indigo-600 hover:bg-indigo-50")}
+                      title="Sesle yaz">
+                      <Mic className="h-4 w-4" />
+                    </button>
+                    {isAiProcessing && <Sparkles className="h-4 w-4 text-indigo-500 animate-pulse" />}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={newItemCategory}
+                    onChange={e => setNewItemCategory(e.target.value)}
+                    className="h-12 px-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 outline-none"
+                  >
+                    {CATEGORY_ORDER.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  <Button type="submit"
+                    className={cn("h-12 px-5 rounded-2xl shadow-md text-white font-bold active:scale-95 transition-all bg-gradient-to-br shrink-0", theme.gradient)}
+                    disabled={!newItemName.trim() || isAiProcessing}>
+                    <Plus className="h-4 w-4 mr-1.5" /> Ekle
+                  </Button>
+                </div>
+              </form>
+
+              {suggestions.length > 0 && newItemName.length > 0 && (
+                <div className="border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 shadow-lg overflow-hidden max-h-44 overflow-y-auto">
+                  {suggestions.map((s, i) => (
+                    <button key={i} type="button" onClick={() => { handleAddItem(undefined, s); setNewItemName(''); setSuggestions([]); }}
+                      className="w-full px-4 py-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 last:border-0">
+                      <Search className="h-3.5 w-3.5 text-slate-400" />{s}
+                      <ChevronRight className="h-3.5 w-3.5 text-slate-300 ml-auto" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Quick-add chips */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[10px] font-black tracking-wider uppercase text-slate-400 mr-1">⚡ HIZLI EKLE:</span>
+                {[
+                  { name: 'Süt', emoji: '🥛', cat: 'Süt Ürünleri' },
+                  { name: 'Ekmek', emoji: '🍞', cat: 'Unlu Mamüller' },
+                  { name: 'Yumurta', emoji: '🥚', cat: 'Süt Ürünleri' },
+                  { name: 'Peynir', emoji: '🧀', cat: 'Süt Ürünleri' },
+                  { name: 'Domates', emoji: '🍅', cat: 'Meyve ve Sebze' },
+                  { name: 'Salatalık', emoji: '🥒', cat: 'Meyve ve Sebze' },
+                  { name: 'Yoğurt', emoji: '🥣', cat: 'Süt Ürünleri' },
+                  { name: 'Su', emoji: '💧', cat: 'İçecekler' },
+                  { name: 'Kahve', emoji: '☕', cat: 'İçecekler' },
+                  { name: 'Elma', emoji: '🍎', cat: 'Meyve ve Sebze' },
+                ].map((q) => (
+                  <button
+                    key={q.name}
+                    type="button"
+                    onClick={() => handleAddItem(undefined, q.name, q.cat)}
+                    className="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-all active:scale-95"
+                  >
+                    <span>{q.emoji}</span>
+                    <span>{q.name}</span>
+                    <Plus className="w-3 h-3 text-indigo-500" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {activeTab === 'pending' && (
             <>
               {pendingItems.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-24 text-center">
+                <div className="flex flex-col items-center justify-center py-20 text-center">
                   <div className="w-20 h-20 rounded-full bg-white/80 dark:bg-slate-900/80 shadow-lg flex items-center justify-center mb-4">
                     <ListChecks className="h-10 w-10 text-slate-400" />
                   </div>
                   <p className="font-bold text-slate-700 dark:text-slate-300 text-lg">Liste boş!</p>
-                  <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">+ butonuna basarak ürün ekle.</p>
+                  <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">Yukarıdaki kutudan veya hızlı butonlardan ürün ekleyebilirsiniz.</p>
                 </div>
               ) : (
-                <div className="space-y-5 pb-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pb-4 items-start">
                   {sortedCategories.map(([category, items]) => {
                     const cat = CATEGORY_CONFIG[category] || CATEGORY_CONFIG['Diğer'];
                     const CatIcon = cat.icon;
                     return (
-                      <div key={category}>
+                      <div key={category} className="bg-white/60 dark:bg-slate-900/50 backdrop-blur-sm p-3.5 rounded-3xl border border-white/80 dark:border-slate-800/80 shadow-sm">
                         {/* Colored category header pill */}
-                        <div className={cn("flex items-center gap-3 px-4 py-3 rounded-2xl mb-2 shadow-sm", cat.lightBg, "border-2", cat.lightBorder)}>
-                          <div className={cn("p-2 rounded-xl shadow-sm", cat.solidBg)}>
+                        <div className={cn("flex items-center gap-3 px-4 py-2.5 rounded-2xl mb-2.5 shadow-sm", cat.lightBg, "border", cat.lightBorder)}>
+                          <div className={cn("p-1.5 rounded-xl shadow-sm", cat.solidBg)}>
                             <CatIcon className="h-4 w-4 text-white" />
                           </div>
                           <span className={cn("text-xs font-black uppercase tracking-widest", cat.solidText)}>{category}</span>
@@ -497,9 +655,9 @@ export default function ShoppingPage() {
                         {/* Items */}
                         <div className="space-y-2">
                           {items.map((item, idx) => (
-                            <ItemRow key={`${item.id}-${idx}`} item={item} isBought={!!item.isBought}
-                              onToggle={() => toggleShoppingListItemStatusInList(selectedList.id, item.id, !item.isBought)}
-                              onConfirmBuy={() => moveItemToBought(selectedList.id, item.id)}
+                            <ItemRow key={`${item.id}-${idx}`} item={item} isBought={false} isOddRow={idx % 2 === 1}
+                              onToggle={() => moveItemToBought(selectedList.id, item.id)}
+                              onEdit={() => { setEditingItem(item); setEditItemName(item.name); setEditItemCat(item.category || 'Diğer'); }}
                               onDelete={() => deleteShoppingListItemFromList(selectedList.id, item.id, false)}
                             />
                           ))}
@@ -520,40 +678,131 @@ export default function ShoppingPage() {
                   <p className="font-bold text-slate-500 dark:text-slate-400">Henüz alınan ürün yok.</p>
                 </div>
               ) : (
-                <div className="space-y-2 pb-4">
-                  {boughtItems.map((item, idx) => (
-                    <ItemRow key={`${item.id}-${idx}`} item={item} isBought={true}
-                      onToggle={() => moveItemToPending(selectedList.id, item.id)}
-                      onConfirmBuy={() => moveItemToPending(selectedList.id, item.id)}
-                      onDelete={() => deleteShoppingListItemFromList(selectedList.id, item.id, true)}
-                    />
-                  ))}
+                <div className="space-y-4 pb-4">
+                  <div className="flex justify-end">
+                    <Button variant="outline" size="sm"
+                      onClick={() => clearBoughtItemsInList(selectedList.id)}
+                      className="rounded-xl text-rose-600 border-rose-200 hover:bg-rose-50 font-bold text-xs">
+                      <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Alınanları Temizle ({boughtItems.length})
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {boughtItems.map((item, idx) => (
+                      <ItemRow key={`${item.id}-${idx}`} item={item} isBought={true} isOddRow={idx % 2 === 1}
+                        onToggle={() => moveItemToPending(selectedList.id, item.id)}
+                        onDelete={() => deleteShoppingListItemFromList(selectedList.id, item.id, true)}
+                      />
+                    ))}
+                  </div>
                 </div>
               )}
             </>
           )}
         </div>
 
-        {/* FAB */}
-        <div className="fixed bottom-24 right-4 md:bottom-8 md:right-8 z-50">
+        {/* Mobile FAB only (desktop uses inline bar above) */}
+        <div className="fixed bottom-24 right-4 md:hidden z-50">
           <Button className={cn("rounded-[1.2rem] w-14 h-14 shadow-xl text-white active:scale-90 transition-all bg-gradient-to-br", theme.gradient, "shadow-black/20")}
             size="icon" onClick={() => setIsAddItemOpen(true)}>
             <Plus className="h-6 w-6" />
           </Button>
         </div>
 
+        {/* Edit Item Dialog */}
+        <Dialog open={!!editingItem} onOpenChange={(o) => { if (!o) setEditingItem(null); }}>
+          <DialogContent className="w-[95%] sm:max-w-md rounded-3xl p-6">
+            <DialogHeader>
+              <DialogTitle className="font-black">✏️ Ürünü Düzenle</DialogTitle>
+            </DialogHeader>
+            <form onSubmit={handleSaveEditedItem} className="space-y-4 pt-2">
+              <div>
+                <label className="text-xs font-bold text-slate-500 block mb-1">Ürün Adı</label>
+                <Input value={editItemName} onChange={e => setEditItemName(e.target.value)} className="h-11 rounded-xl" autoFocus />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 block mb-1">Kategori</label>
+                <select value={editItemCat} onChange={e => setEditItemCat(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold">
+                  {CATEGORY_ORDER.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setEditingItem(null)} className="rounded-xl">İptal</Button>
+                <Button type="submit" className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Kaydet</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
         {/* Add Item Dialog */}
         <Dialog open={isAddItemOpen} onOpenChange={setIsAddItemOpen}>
-          <DialogContent className="w-[95%] sm:max-w-md rounded-[2rem] border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 top-[40%] p-5">
+          <DialogContent className="w-[95%] sm:max-w-lg rounded-[2rem] border-slate-200 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 top-[42%] p-5">
             <DialogHeader className="text-left">
-              <DialogTitle className="text-lg font-black text-slate-900 dark:text-white">🛒 Ürün Ekle</DialogTitle>
-              <DialogDescription className="text-slate-500 dark:text-slate-400 text-xs font-medium">Hızlı ekle veya yapay zeka ile liste oluştur.</DialogDescription>
+              <DialogTitle className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">🛒 Ürün Ekle <span className="text-xs font-bold text-indigo-500">({selectedList.name})</span></DialogTitle>
+              <DialogDescription className="text-slate-500 dark:text-slate-400 text-xs font-medium">Hızlı dokunuşla ekleyin, kategori seçin veya virgülle birden fazla ürün yazın.</DialogDescription>
             </DialogHeader>
-            <div className="pt-2 space-y-3">
+            <div className="pt-2 space-y-3.5">
+              {/* Quick Add Chips */}
+              <div>
+                <p className="text-[10px] font-black tracking-wider uppercase text-slate-400 mb-2">⚡ HIZLI EKLE (TEK TIKLAMA):</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { name: 'Süt', emoji: '🥛', cat: 'Süt Ürünleri' },
+                    { name: 'Ekmek', emoji: '🍞', cat: 'Unlu Mamüller' },
+                    { name: 'Yumurta', emoji: '🥚', cat: 'Süt Ürünleri' },
+                    { name: 'Peynir', emoji: '🧀', cat: 'Süt Ürünleri' },
+                    { name: 'Domates', emoji: '🍅', cat: 'Meyve ve Sebze' },
+                    { name: 'Salatalık', emoji: '🥒', cat: 'Meyve ve Sebze' },
+                    { name: 'Yoğurt', emoji: '🥣', cat: 'Süt Ürünleri' },
+                    { name: 'Su', emoji: '💧', cat: 'İçecekler' },
+                    { name: 'Kahve', emoji: '☕', cat: 'İçecekler' },
+                    { name: 'Elma', emoji: '🍎', cat: 'Meyve ve Sebze' },
+                  ].map((q) => (
+                    <button
+                      key={q.name}
+                      type="button"
+                      onClick={() => handleAddItem(undefined, q.name, q.cat)}
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 transition-all active:scale-95"
+                    >
+                      <span>{q.emoji}</span>
+                      <span>{q.name}</span>
+                      <Plus className="w-3 h-3 text-indigo-500" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Category Picker */}
+              <div>
+                <p className="text-[10px] font-black tracking-wider uppercase text-slate-400 mb-1.5">🏷️ Kategori:</p>
+                <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
+                  {CATEGORY_ORDER.map((catName) => {
+                    const c = CATEGORY_CONFIG[catName] || CATEGORY_CONFIG['Diğer'];
+                    const CIcon = c.icon;
+                    const active = newItemCategory === catName;
+                    return (
+                      <button
+                        key={catName}
+                        type="button"
+                        onClick={() => setNewItemCategory(catName)}
+                        className={cn(
+                          "px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap border flex items-center gap-1.5 transition-all shrink-0",
+                          active
+                            ? cn(c.solidBg, "text-white border-transparent shadow-sm")
+                            : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                        )}
+                      >
+                        <CIcon className="w-3 h-3" />
+                        <span>{catName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <form onSubmit={handleAddItem} className="flex items-center gap-2">
                 <div className="relative flex-grow">
                   <Input ref={inputRef} value={newItemName} onChange={e => setNewItemName(e.target.value)}
-                    placeholder="2kg domates, süt, ekmek..." autoComplete="off"
+                    placeholder="Örn: 2 ekmek, süt, elma..." autoComplete="off"
                     className="pl-4 pr-20 h-12 rounded-2xl bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 focus:border-indigo-500 transition-all text-sm" />
                   <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
                     <button type="button" onClick={toggleVoice}
@@ -571,7 +820,7 @@ export default function ShoppingPage() {
                 </Button>
               </form>
               {suggestions.length > 0 && newItemName.length > 0 && (
-                <div className="border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 shadow-xl overflow-hidden max-h-44 overflow-y-auto">
                   {suggestions.map((s, i) => (
                     <button key={i} type="button" onClick={() => { handleAddItem(undefined, s); setNewItemName(''); setSuggestions([]); }}
                       className="w-full px-4 py-2.5 text-left text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-3 transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0">
