@@ -111,6 +111,7 @@ export interface StickerRecord {
   type: 'sticker_awarded' | 'big_reward_awarded' | 'sticker_removed';
   count: number;
   starsSpent?: number;
+  starsRefunded?: number;
   note?: string;
   createdAt: string;
   createdBy: string;

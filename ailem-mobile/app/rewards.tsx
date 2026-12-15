@@ -414,6 +414,13 @@ export default function RewardsScreen() {
   const [targetEmoji, setTargetEmoji] = useState('🎁');
   const [targetStickers, setTargetStickers] = useState('10');
 
+  // Remove / Undo Sticker Modal
+  const [showRemoveStickerModal, setShowRemoveStickerModal] = useState(false);
+  const [removingStickerMember, setRemovingStickerMember] = useState<FamilyMember | null>(null);
+  const [removeStickerCount, setRemoveStickerCount] = useState(1);
+  const [refundStarsOnRemove, setRefundStarsOnRemove] = useState(false);
+  const [removeStickerNote, setRemoveStickerNote] = useState('');
+
   const childMembers = useMemo(
     () => (familyMembers || []).filter((m) => m.role === 'Kız Çocuk' || m.role === 'Erkek Çocuk'),
     [familyMembers]
@@ -685,22 +692,46 @@ export default function RewardsScreen() {
     );
   };
 
-  const handleRemoveSticker = async (member: FamilyMember) => {
+  const handleRemoveSticker = (member: FamilyMember) => {
     if (!familyId) return;
     if ((member.stickerBalance ?? 0) <= 0) {
-      Alert.alert('Etiket yok', `${member.name} etiket bakiyesi zaten 0.`);
+      Alert.alert('Etiket Yok', `${member.name} için geri alınacak etiket bulunmuyor (Bakiye: 0).`);
       return;
     }
-    Alert.alert('Etiket Geri Al', `${member.name} için 1 etiket geri alınsın mı?`, [
-      { text: 'İptal', style: 'cancel' },
-      {
-        text: 'Geri Al',
-        style: 'destructive',
-        onPress: async () => {
-          await removeSticker(familyId, member.id, member.name, 1, user?.displayName || user?.email || 'Ebeveyn');
-        },
-      },
-    ]);
+    setRemovingStickerMember(member);
+    setRemoveStickerCount(1);
+    setRefundStarsOnRemove(false);
+    setRemoveStickerNote('');
+    setShowRemoveStickerModal(true);
+  };
+
+  const handleConfirmRemoveSticker = async () => {
+    if (!familyId || !removingStickerMember || saving) return;
+    const count = Math.max(1, Math.min(removeStickerCount, removingStickerMember.stickerBalance ?? 1));
+    const refundStars = refundStarsOnRemove ? count * (Number(settings.starsPerSticker) || 10) : 0;
+    setSaving(true);
+    try {
+      await removeSticker(
+        familyId,
+        removingStickerMember.id,
+        removingStickerMember.name,
+        count,
+        user?.displayName || user?.email || 'Ebeveyn',
+        refundStars,
+        removeStickerNote.trim() || undefined
+      );
+      setShowRemoveStickerModal(false);
+      showToast(
+        refundStars > 0
+          ? `${removingStickerMember.name.split(' ')[0]} için ${count} etiket geri alındı (+${refundStars} ⭐ iade)`
+          : `${removingStickerMember.name.split(' ')[0]} için ${count} etiket geri alındı`,
+        'negative'
+      );
+    } catch (err: any) {
+      Alert.alert('Hata', err?.message || 'Etiket geri alınamadı.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveSettings = async () => {
@@ -1000,35 +1031,40 @@ export default function RewardsScreen() {
                     <Text style={{ fontSize: 19 }}>{settings.stickerEmoji}</Text>
                   </TouchableOpacity>
                 </View>
-                <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: 7 }}>
                   <TouchableOpacity
                     onPress={() => handleAwardSticker(member, false)}
+                    activeOpacity={0.8}
                     style={{
-                      width: 26,
-                      height: 26,
-                      borderRadius: 13,
-                      backgroundColor: 'rgba(255,255,255,0.22)',
+                      flexDirection: 'row',
                       alignItems: 'center',
-                      justifyContent: 'center',
+                      gap: 3,
+                      paddingHorizontal: 9,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: 'rgba(255,255,255,0.24)',
                     }}
                   >
-                    <Plus size={14} color="#fff" strokeWidth={2.5} />
+                    <Plus size={12} color="#fff" strokeWidth={2.8} />
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#fff' }}>Ekle</Text>
                   </TouchableOpacity>
-                  {stickerBalance > 0 && (
-                    <TouchableOpacity
-                      onPress={() => handleRemoveSticker(member)}
-                      style={{
-                        width: 26,
-                        height: 26,
-                        borderRadius: 13,
-                        backgroundColor: 'rgba(0,0,0,0.2)',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Minus size={14} color="#fff" strokeWidth={2.5} />
-                    </TouchableOpacity>
-                  )}
+                  <TouchableOpacity
+                    onPress={() => handleRemoveSticker(member)}
+                    activeOpacity={0.8}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 3,
+                      paddingHorizontal: 9,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: stickerBalance > 0 ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.12)',
+                      opacity: stickerBalance > 0 ? 1 : 0.55,
+                    }}
+                  >
+                    <RotateCcw size={11} color="#fff" strokeWidth={2.6} />
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#fff' }}>Geri Al</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             </View>
@@ -2208,6 +2244,140 @@ export default function RewardsScreen() {
               textMuted={textMuted}
               maxHeight={290}
             />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ─── REMOVE / UNDO STICKER MODAL ─── */}
+      <Modal visible={showRemoveStickerModal} transparent animationType="slide" onRequestClose={() => setShowRemoveStickerModal(false)}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, backgroundColor: 'rgba(2, 6, 23, 0.55)', justifyContent: 'flex-end' }}>
+          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setShowRemoveStickerModal(false)} />
+          <View style={{ backgroundColor: cardBg, borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 24, paddingBottom: Math.max(insets.bottom, 20) + 12 }}>
+            <View style={{ width: 38, height: 4, backgroundColor: isDark ? 'rgba(255,255,255,0.18)' : '#CBD5E1', borderRadius: 2, alignSelf: 'center', marginBottom: 14 }} />
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <View>
+                <Text style={{ fontSize: 18, fontWeight: '900', color: textMain }}>Etiket Geri Al</Text>
+                <Text style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
+                  {removingStickerMember?.name} • Mevcut: {removingStickerMember?.stickerBalance ?? 0} {settings.stickerEmoji}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowRemoveStickerModal(false)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: subtleBg, alignItems: 'center', justifyContent: 'center' }}>
+                <X size={17} color={textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Count stepper */}
+            <Text style={{ fontSize: 11.5, fontWeight: '700', color: textMuted, marginBottom: 6 }}>Geri Alınacak Adet</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+              <TouchableOpacity
+                onPress={() => setRemoveStickerCount((c) => Math.max(1, c - 1))}
+                disabled={removeStickerCount <= 1}
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 13,
+                  backgroundColor: subtleBg,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: removeStickerCount <= 1 ? 0.45 : 1,
+                }}
+              >
+                <Minus size={18} color={textMain} />
+              </TouchableOpacity>
+              <Text style={{ fontSize: 22, fontWeight: '900', color: textMain, minWidth: 32, textAlign: 'center' }}>
+                {removeStickerCount}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setRemoveStickerCount((c) => Math.min(removingStickerMember?.stickerBalance ?? 1, c + 1))}
+                disabled={removeStickerCount >= (removingStickerMember?.stickerBalance ?? 1)}
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 13,
+                  backgroundColor: subtleBg,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: removeStickerCount >= (removingStickerMember?.stickerBalance ?? 1) ? 0.45 : 1,
+                }}
+              >
+                <Plus size={18} color={textMain} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Mode choices */}
+            <Text style={{ fontSize: 11.5, fontWeight: '700', color: textMuted, marginBottom: 6 }}>Geri Alma Şekli</Text>
+            <View style={{ gap: 8, marginBottom: 14 }}>
+              <TouchableOpacity
+                onPress={() => setRefundStarsOnRemove(false)}
+                activeOpacity={0.8}
+                style={{
+                  padding: 13,
+                  borderRadius: 14,
+                  backgroundColor: !refundStarsOnRemove ? (isDark ? 'rgba(244,63,94,0.16)' : '#FFF1F2') : subtleBg,
+                  borderWidth: 1.5,
+                  borderColor: !refundStarsOnRemove ? '#F43F5E' : 'transparent',
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '800', color: textMain }}>Sadece Etiketi Geri Al</Text>
+                <Text style={{ fontSize: 11.5, color: textMuted, marginTop: 2 }}>
+                  Yıldız bakiyesi değişmeden {removeStickerCount} etiket düşülür.
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setRefundStarsOnRemove(true)}
+                activeOpacity={0.8}
+                style={{
+                  padding: 13,
+                  borderRadius: 14,
+                  backgroundColor: refundStarsOnRemove ? (isDark ? 'rgba(245,158,11,0.18)' : '#FFFBEB') : subtleBg,
+                  borderWidth: 1.5,
+                  borderColor: refundStarsOnRemove ? '#F59E0B' : 'transparent',
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '800', color: textMain }}>
+                  Etiketi Geri Al & +{removeStickerCount * (Number(settings.starsPerSticker) || 10)} ⭐ İade Et
+                </Text>
+                <Text style={{ fontSize: 11.5, color: textMuted, marginTop: 2 }}>
+                  Yıldız harcanarak alınan etiketi iptal edip yıldızları geri yükler.
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              placeholder="Not (opsiyonel)"
+              placeholderTextColor={textMuted}
+              value={removeStickerNote}
+              onChangeText={setRemoveStickerNote}
+              style={{
+                backgroundColor: subtleBg,
+                borderRadius: 14,
+                paddingHorizontal: 14,
+                height: 44,
+                color: textMain,
+                fontSize: 13.5,
+                marginBottom: 16,
+              }}
+            />
+
+            <TouchableOpacity
+              onPress={handleConfirmRemoveSticker}
+              disabled={saving}
+              style={{
+                height: 50,
+                backgroundColor: '#F43F5E',
+                borderRadius: 16,
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 8,
+                opacity: saving ? 0.6 : 1,
+              }}
+            >
+              <RotateCcw size={16} color="#fff" strokeWidth={2.5} />
+              <Text style={{ color: '#fff', fontWeight: '900', fontSize: 15 }}>Etiketi Geri Al</Text>
+            </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
       </Modal>

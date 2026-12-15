@@ -1000,6 +1000,7 @@ export interface StickerRecord {
   type: 'sticker_awarded' | 'big_reward_awarded' | 'sticker_removed';
   count: number;          // Kaç etiket verildi/alındı
   starsSpent?: number;    // Etiket verilirken harcanan yıldız
+  starsRefunded?: number; // Etiket geri alınırken iade edilen yıldız
   note?: string;
   createdAt: string;
   createdBy: string;

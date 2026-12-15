@@ -988,6 +988,21 @@ export const saveMemberRewardTarget = async (
   }, { merge: true });
 };
 
+export const onStickerRecordsUpdate = (
+  familyId: string,
+  callback: (records: StickerRecord[]) => void
+): (() => void) => {
+  const q = query(
+    collection(db, 'stickerRecords'),
+    where('familyId', '==', familyId),
+    orderBy('createdAt', 'desc'),
+    limit(50)
+  );
+  return onSnapshot(q, (snap) => {
+    callback(snap.docs.map((d) => ({ id: d.id, ...d.data() } as StickerRecord)));
+  });
+};
+
 export const awardSticker = async (
   familyId: string,
   memberId: string,
@@ -1007,7 +1022,9 @@ export const awardSticker = async (
   if (!familySnap.exists()) throw new Error('Aile bulunamadı');
 
   const members: FamilyMember[] = familySnap.data().members || [];
-  const memberIndex = members.findIndex((m) => m.id === memberId);
+  const memberIndex = members.findIndex(
+    (m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId))
+  );
   if (memberIndex === -1) throw new Error('Üye bulunamadı');
 
   const currentStarBalance = members[memberIndex].starBalance ?? 0;
@@ -1034,7 +1051,7 @@ export const awardSticker = async (
     type: 'sticker_awarded',
     count: safeCount,
     starsSpent: starsNeeded,
-    note: note || (deductStars ? `${starsNeeded} yıldız ile 1 etiket alındı` : 'Doğrudan etiket eklendi'),
+    note: note || (deductStars ? `${starsNeeded} yıldız ile ${safeCount} etiket alındı` : `Doğrudan ${safeCount} etiket eklendi`),
     createdAt: new Date().toISOString(),
     createdBy,
   });
@@ -1089,33 +1106,53 @@ export const removeSticker = async (
   memberId: string,
   memberName: string,
   count: number = 1,
-  createdBy: string = 'Ebeveyn'
+  createdBy: string = 'Ebeveyn',
+  refundStars: number = 0,
+  note?: string
 ): Promise<void> => {
-  const safeCount = Number(count) || 1;
+  const safeCount = Math.max(1, Number(count) || 1);
+  const safeRefundStars = Math.max(0, Number(refundStars) || 0);
   const familyRef = doc(db, 'families', familyId);
   const familySnap = await getDoc(familyRef);
   if (!familySnap.exists()) throw new Error('Aile bulunamadı');
 
   const members: FamilyMember[] = familySnap.data().members || [];
-  const memberIndex = members.findIndex((m) => m.id === memberId);
+  const memberIndex = members.findIndex(
+    (m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId))
+  );
   if (memberIndex === -1) throw new Error('Üye bulunamadı');
 
   const currentStickerBalance = members[memberIndex].stickerBalance ?? 0;
+  if (currentStickerBalance <= 0) {
+    throw new Error('Geri alınacak etiket bulunmuyor.');
+  }
+
+  const actualRemoved = Math.min(safeCount, currentStickerBalance);
+  const currentTotalStickers = members[memberIndex].totalStickersEarned ?? 0;
+  const currentStarBalance = members[memberIndex].starBalance ?? 0;
 
   members[memberIndex] = {
     ...members[memberIndex],
-    stickerBalance: Math.max(0, currentStickerBalance - safeCount),
+    stickerBalance: Math.max(0, currentStickerBalance - actualRemoved),
+    totalStickersEarned: Math.max(0, currentTotalStickers - actualRemoved),
+    starBalance: currentStarBalance + safeRefundStars,
   };
 
   await updateDoc(familyRef, { members });
+
+  const defaultNote =
+    safeRefundStars > 0
+      ? `${actualRemoved} etiket geri alındı (+${safeRefundStars} ⭐ iade edildi)`
+      : `${actualRemoved} etiket geri alındı`;
 
   await addDoc(collection(db, 'stickerRecords'), {
     familyId,
     memberId,
     memberName,
     type: 'sticker_removed',
-    count: safeCount,
-    note: `${safeCount} etiket geri alındı`,
+    count: actualRemoved,
+    ...(safeRefundStars > 0 ? { starsRefunded: safeRefundStars } : {}),
+    note: note || defaultNote,
     createdAt: new Date().toISOString(),
     createdBy,
   });

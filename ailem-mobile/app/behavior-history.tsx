@@ -3,12 +3,12 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Dimensions, Alert
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, TrendingUp, TrendingDown, Star, Trash2 } from 'lucide-react-native';
+import { ChevronLeft, TrendingUp, TrendingDown, Star, Trash2, RotateCcw } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { useAuth } from '../context/auth-context';
-import { onBehaviorRecordsUpdate, deleteBehaviorRecord } from '../lib/dataService';
-import { BehaviorRecord, FamilyMember } from '../lib/data';
+import { onBehaviorRecordsUpdate, deleteBehaviorRecord, onStickerRecordsUpdate, removeSticker } from '../lib/dataService';
+import { BehaviorRecord, FamilyMember, StickerRecord } from '../lib/data';
 import { format, isToday, isThisWeek, parseISO, subDays, startOfDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
 
@@ -18,10 +18,12 @@ export default function BehaviorHistoryScreen() {
   const router = useRouter();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const { familyId, familyMembers } = useAuth();
+  const { familyId, familyMembers, user } = useAuth();
   const params = useLocalSearchParams<{ memberId?: string; memberName?: string }>();
 
   const [records, setRecords] = useState<BehaviorRecord[]>([]);
+  const [stickerRecords, setStickerRecords] = useState<StickerRecord[]>([]);
+  const [historyTab, setHistoryTab] = useState<'stars' | 'stickers'>('stars');
   const [filterMemberId, setFilterMemberId] = useState<string | null>(params.memberId || null);
   const [filterType, setFilterType] = useState<'all' | 'positive' | 'negative'>('all');
   const [viewMode, setViewMode] = useState<'list' | 'chart'>('list');
@@ -33,9 +35,49 @@ export default function BehaviorHistoryScreen() {
 
   useEffect(() => {
     if (!familyId) return;
-    const unsub = onBehaviorRecordsUpdate(familyId, setRecords);
-    return () => unsub();
+    const unsub1 = onBehaviorRecordsUpdate(familyId, setRecords);
+    const unsub2 = onStickerRecordsUpdate(familyId, setStickerRecords);
+    return () => { unsub1(); unsub2(); };
   }, [familyId]);
+
+  const handleUndoStickerRecord = (rec: StickerRecord) => {
+    if (!familyId) return;
+    const member = familyMembers?.find(m => m.id === rec.memberId);
+    if (!member || (member.stickerBalance ?? 0) < rec.count) {
+      Alert.alert('Yetersiz Bakiye', `${rec.memberName} için yeterli etiket bakiyesi kalmamış.`);
+      return;
+    }
+    const spent = rec.starsSpent ?? 0;
+    const buttons: any[] = [{ text: 'İptal', style: 'cancel' }];
+    buttons.push({
+      text: 'Sadece Etiket Sil',
+      style: 'destructive',
+      onPress: async () => {
+        try {
+          await removeSticker(familyId, rec.memberId, rec.memberName, rec.count, user?.displayName || user?.email || 'Ebeveyn', 0, 'Geçmişten geri alındı');
+        } catch (err: any) {
+          Alert.alert('Hata', err?.message || 'Etiket geri alınamadı.');
+        }
+      },
+    });
+    if (spent > 0) {
+      buttons.push({
+        text: `+${spent}⭐ İade Et`,
+        onPress: async () => {
+          try {
+            await removeSticker(familyId, rec.memberId, rec.memberName, rec.count, user?.displayName || user?.email || 'Ebeveyn', spent, `Geçmişten iptal (+${spent} ⭐ iade)`);
+          } catch (err: any) {
+            Alert.alert('Hata', err?.message || 'Etiket geri alınamadı.');
+          }
+        },
+      });
+    }
+    Alert.alert(
+      'Etiketi Geri Al',
+      `${rec.memberName} için ${rec.count} etiket geri alınsın mı?${spent > 0 ? `\n(Alınırken ${spent} ⭐ harcanmıştı)` : ''}`,
+      buttons
+    );
+  };
 
   const handleDeleteRecord = (rec: BehaviorRecord) => {
     if (!familyId) return;
@@ -57,6 +99,11 @@ export default function BehaviorHistoryScreen() {
       ]
     );
   };
+
+  const filteredStickerRecords = useMemo(() => {
+    if (!filterMemberId) return stickerRecords;
+    return stickerRecords.filter(rec => rec.memberId === filterMemberId);
+  }, [stickerRecords, filterMemberId]);
 
   const filteredRecords = useMemo(() => {
     let r = records;
@@ -145,6 +192,26 @@ export default function BehaviorHistoryScreen() {
           </View>
         </View>
 
+        {/* History Tabs: Stars vs Stickers */}
+        <View style={{ flexDirection: 'row', paddingHorizontal: 16, gap: 8, paddingBottom: 10 }}>
+          <TouchableOpacity
+            onPress={() => setHistoryTab('stars')}
+            style={{ flex: 1, paddingVertical: 8, borderRadius: 12, alignItems: 'center', backgroundColor: historyTab === 'stars' ? '#00C853' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)') }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '800', color: historyTab === 'stars' ? 'white' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>
+              ⭐ Yıldızlar ({filteredRecords.length})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setHistoryTab('stickers')}
+            style={{ flex: 1, paddingVertical: 8, borderRadius: 12, alignItems: 'center', backgroundColor: historyTab === 'stickers' ? '#8B5CF6' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)') }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '800', color: historyTab === 'stickers' ? 'white' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>
+              🌟 Etiketler ({filteredStickerRecords.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         {/* Filters */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingBottom: 12, flexDirection: 'row' }}>
           {/* Member filter */}
@@ -179,6 +246,68 @@ export default function BehaviorHistoryScreen() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+        {historyTab === 'stickers' ? (
+          filteredStickerRecords.length === 0 ? (
+            <View style={{ alignItems: 'center', paddingVertical: 60 }}>
+              <Text style={{ fontSize: 52, marginBottom: 16 }}>🌟</Text>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: isDark ? '#E0FFE8' : '#1B5E20', marginBottom: 8 }}>Etiket kaydı yok</Text>
+              <Text style={{ fontSize: 14, color: isDark ? '#00C853' : '#2E7D32', textAlign: 'center', lineHeight: 20 }}>Etiket eklendikçe veya geri alındıkça burada görünür.</Text>
+            </View>
+          ) : (
+            <View style={{ gap: 10 }}>
+              {filteredStickerRecords.map((rec) => {
+                const isRemoved = rec.type === 'sticker_removed';
+                const isBig = rec.type === 'big_reward_awarded';
+                const accent = isRemoved ? '#FF3D00' : isBig ? '#F59E0B' : '#8B5CF6';
+                const member = familyMembers?.find(m => m.id === rec.memberId);
+                const canUndo = rec.type === 'sticker_awarded' && member && (member.stickerBalance ?? 0) >= rec.count;
+                return (
+                  <View
+                    key={rec.id}
+                    style={{
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.85)',
+                      borderRadius: 16,
+                      padding: 14,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      borderLeftWidth: 4,
+                      borderLeftColor: accent,
+                    }}
+                  >
+                    <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: `${accent}20`, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '900', color: accent }}>
+                        {isRemoved ? `-${rec.count}` : isBig ? `🏆` : `+${rec.count}`}🌟
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: isDark ? '#E0FFE8' : '#1B5E20' }}>
+                        {isRemoved ? 'Etiket Geri Alındı' : isBig ? 'Büyük Ödül Verildi' : 'Etiket Verildi'}
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: isDark ? '#9B7EC8' : '#7B5CB8', marginTop: 2 }}>
+                        {rec.memberName}{rec.note ? ` • ${rec.note}` : ''}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                      <Text style={{ fontSize: 10, color: isDark ? '#5B4A7A' : '#B0A0D0' }}>
+                        {format(parseISO(rec.createdAt), 'd MMM HH:mm', { locale: tr })}
+                      </Text>
+                      {canUndo && (
+                        <TouchableOpacity
+                          onPress={() => handleUndoStickerRecord(rec)}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,61,0,0.12)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}
+                        >
+                          <RotateCcw size={12} color="#FF3D00" />
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#FF3D00' }}>Geri Al</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )
+        ) : (
+        <>
 
         {/* Stats Row */}
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
@@ -271,6 +400,8 @@ export default function BehaviorHistoryScreen() {
               </View>
             </View>
           ))
+        )}
+        </>
         )}
       </ScrollView>
     </View>

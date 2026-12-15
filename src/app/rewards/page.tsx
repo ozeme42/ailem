@@ -18,14 +18,15 @@ import { useToast } from '@/hooks/use-toast';
 import { 
   FamilyMember, BehaviorRecord, FamilyRewardSettings, DEFAULT_REWARD_SETTINGS, 
   DEFAULT_POSITIVE_BEHAVIORS, DEFAULT_NEGATIVE_BEHAVIORS, BehaviorOption, getLevelInfo,
-  RewardItem, RewardClaim
+  RewardItem, RewardClaim, StickerRecord
 } from '@/lib/data';
 import { 
   addBehaviorRecord, onBehaviorRecordsUpdate, onRewardSettingsUpdate, 
   saveFamilyRewardSettings, awardSticker, awardBigReward, removeSticker, 
   addOrUpdateBehaviorOption, deleteBehaviorOption, saveMemberRewardTarget, deleteBehaviorRecord,
   onRewardItemsUpdate, addRewardItem, updateRewardItem, deleteRewardItem,
-  onRewardClaimsUpdate, claimReward, approveRewardClaim, rejectRewardClaim
+  onRewardClaimsUpdate, claimReward, approveRewardClaim, rejectRewardClaim,
+  onStickerRecordsUpdate
 } from '@/lib/dataService';
 import { printRewardChartOnWeb } from '@/lib/printRewardChart';
 import { cn } from '@/lib/utils';
@@ -69,9 +70,11 @@ export default function RewardsPage() {
 
   const [settings, setSettings] = useState<FamilyRewardSettings>(DEFAULT_REWARD_SETTINGS);
   const [behaviorRecords, setBehaviorRecords] = useState<BehaviorRecord[]>([]);
+  const [stickerRecords, setStickerRecords] = useState<StickerRecord[]>([]);
   const [rewardItems, setRewardItems] = useState<RewardItem[]>([]);
   const [claims, setClaims] = useState<RewardClaim[]>([]);
   const [activeTab, setActiveTab] = useState<'board' | 'market' | 'pending'>('board');
+  const [historyTab, setHistoryTab] = useState<'stars' | 'stickers'>('stars');
 
   // Modals
   const [showSettings, setShowSettings] = useState(false);
@@ -79,6 +82,11 @@ export default function RewardsPage() {
   const [showMemberTarget, setShowMemberTarget] = useState(false);
   const [showManageBehaviors, setShowManageBehaviors] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showRemoveStickerModal, setShowRemoveStickerModal] = useState(false);
+  const [removingStickerMember, setRemovingStickerMember] = useState<FamilyMember | null>(null);
+  const [removeStickerCount, setRemoveStickerCount] = useState(1);
+  const [refundStarsOnRemove, setRefundStarsOnRemove] = useState(false);
+  const [removeStickerNote, setRemoveStickerNote] = useState('');
   const [showAddReward, setShowAddReward] = useState(false);
   const [editingReward, setEditingReward] = useState<RewardItem | null>(null);
   const [rewardTitleInput, setRewardTitleInput] = useState('');
@@ -126,11 +134,13 @@ export default function RewardsPage() {
     });
 
     const unsubRecords = onBehaviorRecordsUpdate(familyId, setBehaviorRecords);
+    const unsubStickers = onStickerRecordsUpdate(familyId, setStickerRecords);
     const unsubItems = onRewardItemsUpdate(familyId, setRewardItems);
     const unsubClaims = onRewardClaimsUpdate(familyId, setClaims);
     return () => {
       unsubSettings();
       unsubRecords();
+      unsubStickers();
       unsubItems();
       unsubClaims();
     };
@@ -268,11 +278,54 @@ export default function RewardsPage() {
     }
   };
 
-  const handleAwardStickerDirect = async (member: FamilyMember) => {
+  const handleAwardStickerDirect = async (member: FamilyMember, deductStars: boolean = true) => {
     if (!familyId) return;
     try {
-      await awardSticker(familyId, member.id, member.name, settings.starsPerSticker, 1, user?.name || 'Ebeveyn', undefined, true);
-      toast({ title: 'Etiket Kazanıldı! 🌟', description: `${member.name} 1 etiket kazandı!` });
+      await awardSticker(familyId, member.id, member.name, settings.starsPerSticker, 1, user?.name || 'Ebeveyn', undefined, deductStars);
+      toast({
+        title: 'Etiket Kazanıldı! 🌟',
+        description: deductStars
+          ? `${member.name} ${settings.starsPerSticker} yıldızla 1 etiket kazandı!`
+          : `${member.name} için doğrudan 1 etiket eklendi!`,
+      });
+    } catch (err: any) {
+      toast({ title: 'İşlem Başarısız', description: err?.message, variant: 'destructive' });
+    }
+  };
+
+  const openRemoveStickerModal = (member: FamilyMember) => {
+    if ((member.stickerBalance ?? 0) <= 0) {
+      toast({ title: 'Etiket Yok', description: `${member.name} için geri alınacak etiket bulunmuyor.`, variant: 'destructive' });
+      return;
+    }
+    setRemovingStickerMember(member);
+    setRemoveStickerCount(1);
+    setRefundStarsOnRemove(false);
+    setRemoveStickerNote('');
+    setShowRemoveStickerModal(true);
+  };
+
+  const handleConfirmRemoveSticker = async () => {
+    if (!familyId || !removingStickerMember) return;
+    const count = Math.max(1, Math.min(removeStickerCount, removingStickerMember.stickerBalance ?? 1));
+    const refundStars = refundStarsOnRemove ? count * (settings.starsPerSticker || 10) : 0;
+    try {
+      await removeSticker(
+        familyId,
+        removingStickerMember.id,
+        removingStickerMember.name,
+        count,
+        user?.name || 'Ebeveyn',
+        refundStars,
+        removeStickerNote.trim() || undefined
+      );
+      setShowRemoveStickerModal(false);
+      toast({
+        title: 'Etiket Geri Alındı',
+        description: refundStars > 0
+          ? `${removingStickerMember.name} için ${count} etiket geri alındı (+${refundStars} ⭐ iade edildi).`
+          : `${removingStickerMember.name} için ${count} etiket geri alındı.`,
+      });
     } catch (err: any) {
       toast({ title: 'İşlem Başarısız', description: err?.message, variant: 'destructive' });
     }
@@ -536,8 +589,31 @@ export default function RewardsPage() {
                   {/* Sticker Collection Grid */}
                   <div className="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-100 dark:border-white/5">
                     <div className="flex justify-between items-center text-xs font-bold text-slate-500 mb-1">
-                      <span>Etiket Koleksiyonu</span>
-                      <span>{stickerBalance} / {memberStickersNeeded}</span>
+                      <span>Etiket Koleksiyonu ({stickerBalance} / {memberStickersNeeded})</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleAwardStickerDirect(member, false)}
+                          className="px-2 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-500/30 transition-colors flex items-center gap-1 text-[11px] font-bold"
+                          title="Yıldız harcamadan doğrudan 1 etiket ekle"
+                        >
+                          <Plus className="w-3 h-3" /> Etiket Ver
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openRemoveStickerModal(member)}
+                          disabled={stickerBalance <= 0}
+                          className={cn(
+                            "px-2 py-1 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-bold",
+                            stickerBalance > 0
+                              ? "bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-500/30"
+                              : "bg-slate-200/60 dark:bg-white/5 text-slate-400 cursor-not-allowed opacity-60"
+                          )}
+                          title="Etiketi geri al"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Geri Al
+                        </button>
+                      </div>
                     </div>
                     <StickerGrid count={stickerBalance} max={memberStickersNeeded} emoji={settings.stickerEmoji || '🌟'} />
                   </div>
@@ -563,10 +639,10 @@ export default function RewardsPage() {
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                     {canClaimSticker && (
                       <Button
-                        onClick={() => handleAwardStickerDirect(member)}
+                        onClick={() => handleAwardStickerDirect(member, true)}
                         className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold rounded-xl text-xs py-5 animate-pulse shadow-md"
                       >
-                        <Sparkles className="w-4 h-4 mr-2" /> 10 Yıldızı {settings.stickerEmoji} Etikete Dönüştür!
+                        <Sparkles className="w-4 h-4 mr-2" /> {settings.starsPerSticker} Yıldızı {settings.stickerEmoji} Etikete Dönüştür!
                       </Button>
                     )}
 
@@ -984,55 +1060,238 @@ export default function RewardsPage() {
       <Dialog open={showHistory} onOpenChange={setShowHistory}>
         <DialogContent className="max-w-lg rounded-2xl">
           <DialogHeader>
-            <DialogTitle>📜 Davranış ve Ödül Geçmişi</DialogTitle>
+            <DialogTitle>📜 Davranış ve Etiket Geçmişi</DialogTitle>
             <DialogDescription>
-              Son eklenen yıldız ve davranış kayıtları.
+              Son eklenen yıldız, davranış ve etiket kayıtları.
             </DialogDescription>
           </DialogHeader>
 
+          <div className="flex gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+            <button
+              onClick={() => setHistoryTab('stars')}
+              className={cn(
+                'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all',
+                historyTab === 'stars'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              )}
+            >
+              ⭐ Yıldız Geçmişi ({behaviorRecords.length})
+            </button>
+            <button
+              onClick={() => setHistoryTab('stickers')}
+              className={cn(
+                'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all',
+                historyTab === 'stickers'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              )}
+            >
+              {settings.stickerEmoji || '🌟'} Etiket Geçmişi ({stickerRecords.length})
+            </button>
+          </div>
+
           <div className="max-h-80 overflow-y-auto space-y-2 pr-1 py-2">
-            {behaviorRecords.length === 0 ? (
-              <div className="text-center py-8 text-slate-400 text-xs font-medium">
-                Henüz kayıt bulunmuyor.
-              </div>
-            ) : (
-              behaviorRecords.map((record) => (
-                <div
-                  key={record.id}
-                  className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl">{record.emoji}</span>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100">{record.memberName}</span>
-                        <span className="text-[10px] text-slate-400 font-medium">
-                          {new Date(record.createdAt).toLocaleDateString('tr-TR')}
-                        </span>
+            {historyTab === 'stars' ? (
+              behaviorRecords.length === 0 ? (
+                <div className="text-center py-8 text-slate-400 text-xs font-medium">
+                  Henüz yıldız kaydı bulunmuyor.
+                </div>
+              ) : (
+                behaviorRecords.map((record) => (
+                  <div
+                    key={record.id}
+                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="text-2xl">{record.emoji}</span>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100">{record.memberName}</span>
+                          <span className="text-[10px] text-slate-400 font-medium">
+                            {new Date(record.createdAt).toLocaleDateString('tr-TR')}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">{record.title}</p>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">{record.title}</p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Badge variant={record.type === 'positive' ? 'default' : 'destructive'} className="font-bold">
+                        {record.type === 'positive' ? `+${record.stars}` : `-${record.stars}`} ⭐
+                      </Badge>
+                      {familyId && record.id && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => deleteBehaviorRecord(familyId, record.id!, record.memberId, record.stars, record.type)}
+                          className="text-slate-400 hover:text-rose-500 rounded-lg p-1.5 h-auto"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                     </div>
                   </div>
+                ))
+              )
+            ) : stickerRecords.length === 0 ? (
+              <div className="text-center py-8 text-slate-400 text-xs font-medium">
+                Henüz etiket kaydı bulunmuyor.
+              </div>
+            ) : (
+              stickerRecords.map((rec) => {
+                const isRemoved = rec.type === 'sticker_removed';
+                const isBigReward = rec.type === 'big_reward_awarded';
+                const targetMember = familyMembers.find((m) => m.id === rec.memberId);
+                const canUndo =
+                  rec.type === 'sticker_awarded' &&
+                  targetMember &&
+                  (targetMember.stickerBalance ?? 0) >= rec.count;
+                return (
+                  <div
+                    key={rec.id}
+                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="text-2xl">
+                        {isBigReward ? (settings.bigRewardEmoji || '🎁') : isRemoved ? '↩️' : (settings.stickerEmoji || '🌟')}
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100">{rec.memberName}</span>
+                          <span className="text-[10px] text-slate-400 font-medium">
+                            {new Date(rec.createdAt).toLocaleDateString('tr-TR')}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+                          {rec.note || (isRemoved ? `${rec.count} etiket geri alındı` : isBigReward ? 'Büyük ödül verildi' : `${rec.count} etiket verildi`)}
+                        </p>
+                      </div>
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    <Badge variant={record.type === 'positive' ? 'default' : 'destructive'} className="font-bold">
-                      {record.type === 'positive' ? `+${record.stars}` : `-${record.stars}`} ⭐
-                    </Badge>
-                    {familyId && record.id && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => deleteBehaviorRecord(familyId, record.id!, record.memberId, record.stars, record.type)}
-                        className="text-slate-400 hover:text-rose-500 rounded-lg p-1.5 h-auto"
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge
+                        variant={isRemoved ? 'destructive' : isBigReward ? 'secondary' : 'default'}
+                        className="font-bold"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    )}
+                        {isRemoved ? `-${rec.count}` : isBigReward ? `🏆 -${rec.count}` : `+${rec.count}`} {settings.stickerEmoji || '🌟'}
+                      </Badge>
+                      {canUndo && targetMember && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setShowHistory(false);
+                            setRemovingStickerMember(targetMember);
+                            setRemoveStickerCount(rec.count);
+                            setRefundStarsOnRemove((rec.starsSpent ?? 0) > 0);
+                            setRemoveStickerNote('Geçmişten geri alındı');
+                            setShowRemoveStickerModal(true);
+                          }}
+                          className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg px-2 py-1 h-auto text-[11px] font-bold"
+                        >
+                          <RotateCcw className="w-3 h-3 mr-1" /> Geri Al
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Remove / Undo Sticker Modal */}
+      <Dialog open={showRemoveStickerModal} onOpenChange={setShowRemoveStickerModal}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RotateCcw className="w-5 h-5 text-rose-500" /> Etiket Geri Al
+            </DialogTitle>
+            <DialogDescription>
+              {removingStickerMember?.name} için mevcut etiket bakiyesi: <strong>{removingStickerMember?.stickerBalance ?? 0} {settings.stickerEmoji}</strong>
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div>
+              <label className="text-xs font-bold text-slate-600 dark:text-slate-400 block mb-1.5">Geri Alınacak Etiket Adedi</label>
+              <div className="flex items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="rounded-xl"
+                  disabled={removeStickerCount <= 1}
+                  onClick={() => setRemoveStickerCount((c) => Math.max(1, c - 1))}
+                >
+                  <Minus className="w-4 h-4" />
+                </Button>
+                <span className="text-xl font-black w-12 text-center">{removeStickerCount}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="rounded-xl"
+                  disabled={removeStickerCount >= (removingStickerMember?.stickerBalance ?? 1)}
+                  onClick={() => setRemoveStickerCount((c) => Math.min(removingStickerMember?.stickerBalance ?? 1, c + 1))}
+                >
+                  <Plus className="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-600 dark:text-slate-400 block">Geri Alma Şekli</label>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRefundStarsOnRemove(false)}
+                  className={cn(
+                    "p-3 rounded-xl border text-left transition-all",
+                    !refundStarsOnRemove
+                      ? "border-rose-500 bg-rose-50 dark:bg-rose-950/30"
+                      : "border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900"
+                  )}
+                >
+                  <div className="font-bold text-xs text-slate-900 dark:text-white">Sadece Etiketi Geri Al</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Yıldız bakiyesi değişmez, sadece {removeStickerCount} etiket düşülür.</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRefundStarsOnRemove(true)}
+                  className={cn(
+                    "p-3 rounded-xl border text-left transition-all",
+                    refundStarsOnRemove
+                      ? "border-amber-500 bg-amber-50 dark:bg-amber-950/30"
+                      : "border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900"
+                  )}
+                >
+                  <div className="font-bold text-xs text-slate-900 dark:text-white">
+                    Etiketi Geri Al ve Yıldızları İade Et (+{removeStickerCount * (settings.starsPerSticker || 10)} ⭐)
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Yanlışlıkla dönüştürülen yıldızları çocuğun hesabına geri ekler.</div>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 dark:text-slate-400 block mb-1">Not (Opsiyonel)</label>
+              <Input
+                value={removeStickerNote}
+                onChange={(e) => setRemoveStickerNote(e.target.value)}
+                placeholder="Örn: Yanlışlıkla eklendi..."
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowRemoveStickerModal(false)}>İptal</Button>
+            <Button onClick={handleConfirmRemoveSticker} className="bg-rose-600 hover:bg-rose-700 text-white font-bold">
+              <RotateCcw className="w-4 h-4 mr-1.5" /> Etiketi Geri Al
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
