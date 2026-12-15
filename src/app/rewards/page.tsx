@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { 
   ArrowLeft, Star, Plus, Minus, Settings, Gift, Printer, 
   Trash2, Edit3, RotateCcw, Target, Award, Sparkles, CheckCircle2, 
-  AlertCircle, History, ShoppingBag, ChevronRight, X
+  AlertCircle, History, ShoppingBag, ChevronRight, X, Store, Search
 } from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,8 @@ import { useToast } from '@/hooks/use-toast';
 import { 
   FamilyMember, BehaviorRecord, FamilyRewardSettings, DEFAULT_REWARD_SETTINGS, 
   DEFAULT_POSITIVE_BEHAVIORS, DEFAULT_NEGATIVE_BEHAVIORS, BehaviorOption, getLevelInfo,
-  RewardItem, RewardClaim, StickerRecord
+  RewardItem, RewardClaim, StickerRecord, DEFAULT_STICKER_SHOP_CATALOG,
+  getShopStickerPrice, ShopSticker, EarnedSticker
 } from '@/lib/data';
 import { 
   addBehaviorRecord, onBehaviorRecordsUpdate, onRewardSettingsUpdate, 
@@ -26,7 +27,7 @@ import {
   addOrUpdateBehaviorOption, deleteBehaviorOption, saveMemberRewardTarget, deleteBehaviorRecord,
   onRewardItemsUpdate, addRewardItem, updateRewardItem, deleteRewardItem,
   onRewardClaimsUpdate, claimReward, approveRewardClaim, rejectRewardClaim,
-  onStickerRecordsUpdate
+  onStickerRecordsUpdate, addOrUpdateCustomShopSticker, deleteCustomShopSticker
 } from '@/lib/dataService';
 import { printRewardChartOnWeb } from '@/lib/printRewardChart';
 import { cn } from '@/lib/utils';
@@ -40,23 +41,36 @@ const MEMBER_GRADIENTS = [
   'from-fuchsia-500 to-purple-600',
 ];
 
-function StickerGrid({ count, max, emoji }: { count: number; max: number; emoji: string }) {
-  const displaySlots = Math.min(Math.max(max, 1), 20);
+const SHOP_CATEGORIES: { id: 'all' | ShopSticker['category']; label: string; emoji: string }[] = [
+  { id: 'all', label: 'Tümü', emoji: '✨' },
+  { id: 'islamic', label: 'İslami Değerler', emoji: '🕌' },
+  { id: 'animals', label: 'Hayvanlar', emoji: '🦁' },
+  { id: 'space', label: 'Uzay & Doğa', emoji: '🚀' },
+  { id: 'heroes', label: 'Kahraman & Spor', emoji: '🏆' },
+  { id: 'games', label: 'Oyun & Hobi', emoji: '🎮' },
+  { id: 'treats', label: 'Tatlı & İkram', emoji: '🍦' },
+  { id: 'custom', label: 'Özel Etiketler', emoji: '🎨' },
+];
+
+function StickerGrid({ count, max, emoji, collection }: { count: number; max: number; emoji: string; collection?: EarnedSticker[] }) {
+  const displaySlots = Math.min(Math.max(max, count, 1), 20);
   return (
     <div className="flex flex-wrap gap-1.5 py-2">
       {Array.from({ length: displaySlots }).map((_, i) => {
         const isEarned = i < count;
+        const earnedItem = isEarned ? collection?.[i] : undefined;
         return (
           <div
             key={i}
+            title={earnedItem ? `${earnedItem.emoji} ${earnedItem.name}` : isEarned ? 'Etiket' : `Slot ${i + 1}`}
             className={cn(
-              "w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold transition-all border",
+              "w-8 h-8 rounded-xl flex items-center justify-center text-sm font-bold transition-all border",
               isEarned
                 ? "bg-amber-100 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/40 text-amber-600 dark:text-amber-300 shadow-sm scale-105"
-                : "bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400"
+                : "bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400 text-xs"
             )}
           >
-            {isEarned ? emoji : i + 1}
+            {isEarned ? (earnedItem?.emoji || emoji) : i + 1}
           </div>
         );
       })}
@@ -73,8 +87,19 @@ export default function RewardsPage() {
   const [stickerRecords, setStickerRecords] = useState<StickerRecord[]>([]);
   const [rewardItems, setRewardItems] = useState<RewardItem[]>([]);
   const [claims, setClaims] = useState<RewardClaim[]>([]);
-  const [activeTab, setActiveTab] = useState<'board' | 'market' | 'pending'>('board');
+  const [activeTab, setActiveTab] = useState<'board' | 'shop' | 'market' | 'pending'>('board');
   const [historyTab, setHistoryTab] = useState<'stars' | 'stickers'>('stars');
+
+  // Sticker Shop States
+  const [shopMemberId, setShopMemberId] = useState<string>('');
+  const [shopPurchaseMode, setShopPurchaseMode] = useState<'stars' | 'gift'>('stars');
+  const [shopCategory, setShopCategory] = useState<'all' | ShopSticker['category']>('all');
+  const [shopSearch, setShopSearch] = useState('');
+  const [showAddCustomStickerModal, setShowAddCustomStickerModal] = useState(false);
+  const [customStickerEmoji, setCustomStickerEmoji] = useState('🦄');
+  const [customStickerName, setCustomStickerName] = useState('');
+  const [customStickerCost, setCustomStickerCost] = useState('20');
+  const [isBuyingStickerId, setIsBuyingStickerId] = useState<string | null>(null);
 
   // Modals
   const [showSettings, setShowSettings] = useState(false);
@@ -118,7 +143,7 @@ export default function RewardsPage() {
   const [presetType, setPresetType] = useState<'positive' | 'negative'>('positive');
 
   // Settings Form
-  const [starsPerStickerInput, setStarsPerStickerInput] = useState('10');
+  const [starsPerStickerInput, setStarsPerStickerInput] = useState('20');
   const [stickersPerBigRewardInput, setStickersPerBigRewardInput] = useState('10');
   const [stickerEmojiInput, setStickerEmojiInput] = useState('🌟');
   const [bigRewardTitleInput, setBigRewardTitleInput] = useState('Özel Hedef / Oyuncak');
@@ -127,7 +152,7 @@ export default function RewardsPage() {
     if (!familyId) return;
     const unsubSettings = onRewardSettingsUpdate(familyId, (newSettings) => {
       setSettings(newSettings);
-      setStarsPerStickerInput(String(newSettings.starsPerSticker || 10));
+      setStarsPerStickerInput(String(newSettings.starsPerSticker || 20));
       setStickersPerBigRewardInput(String(newSettings.stickersPerBigReward || 10));
       setStickerEmojiInput(newSettings.stickerEmoji || '🌟');
       setBigRewardTitleInput(newSettings.bigRewardTitle || 'Özel Hedef');
@@ -278,18 +303,83 @@ export default function RewardsPage() {
     }
   };
 
-  const handleAwardStickerDirect = async (member: FamilyMember, deductStars: boolean = true) => {
+  const handleAwardStickerDirect = async (member: FamilyMember, deductStars: boolean = true, picked?: { emoji: string; name: string }, customCost?: number) => {
     if (!familyId) return;
+    const cost = customCost ?? 20;
     try {
-      await awardSticker(familyId, member.id, member.name, settings.starsPerSticker, 1, user?.name || 'Ebeveyn', undefined, deductStars);
+      await awardSticker(familyId, member.id, member.name, cost, 1, user?.name || 'Ebeveyn', undefined, deductStars, picked);
+      const label = picked ? `${picked.emoji} ${picked.name}` : '1 etiket';
       toast({
-        title: 'Etiket Kazanıldı! 🌟',
+        title: `Etiket Eklendi! ${picked?.emoji || '🌟'}`,
         description: deductStars
-          ? `${member.name} ${settings.starsPerSticker} yıldızla 1 etiket kazandı!`
-          : `${member.name} için doğrudan 1 etiket eklendi!`,
+          ? `${member.name}, ${cost} yıldızla ${label} aldı!`
+          : `${member.name} koleksiyonuna ${label} eklendi!`,
       });
     } catch (err: any) {
       toast({ title: 'İşlem Başarısız', description: err?.message, variant: 'destructive' });
+    }
+  };
+
+  const openStickerShopForMember = (member: FamilyMember, mode: 'stars' | 'gift' = 'stars') => {
+    setShopMemberId(member.id);
+    setShopPurchaseMode(mode);
+    setActiveTab('shop');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const allShopStickers = useMemo(() => {
+    const customList = settings.customShopStickers || [];
+    return [...customList, ...DEFAULT_STICKER_SHOP_CATALOG];
+  }, [settings.customShopStickers]);
+
+  const filteredShopStickers = useMemo(() => {
+    const q = shopSearch.trim().toLowerCase();
+    return allShopStickers.filter((s) => {
+      if (shopCategory !== 'all' && s.category !== shopCategory) return false;
+      if (q && !`${s.name} ${s.emoji}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [allShopStickers, shopCategory, shopSearch]);
+
+  const selectedShopMember = useMemo(() => {
+    return childMembers.find((m) => m.id === shopMemberId) || childMembers[0] || null;
+  }, [childMembers, shopMemberId]);
+
+  const handleBuyShopSticker = async (sticker: ShopSticker) => {
+    if (!familyId || !selectedShopMember || isBuyingStickerId) return;
+    const cost = getShopStickerPrice(sticker, settings.starsPerSticker);
+    const deductStars = shopPurchaseMode === 'stars';
+    setIsBuyingStickerId(sticker.id);
+    try {
+      await handleAwardStickerDirect(
+        selectedShopMember,
+        deductStars,
+        { emoji: sticker.emoji, name: sticker.name },
+        cost
+      );
+    } finally {
+      setIsBuyingStickerId(null);
+    }
+  };
+
+  const handleSaveCustomShopSticker = async () => {
+    if (!familyId || !customStickerName.trim()) return;
+    try {
+      await addOrUpdateCustomShopSticker(familyId, {
+        id: `custom_st_${Date.now()}`,
+        emoji: customStickerEmoji.trim() || '🌟',
+        name: customStickerName.trim(),
+        category: 'custom',
+        starCost: Math.max(1, parseInt(customStickerCost, 10) || 20),
+      });
+      setCustomStickerName('');
+      setCustomStickerEmoji('🦄');
+      setCustomStickerCost('20');
+      setShowAddCustomStickerModal(false);
+      setShopCategory('all');
+      toast({ title: 'Özel Etiket Dükkana Eklendi! ✨' });
+    } catch (err: any) {
+      toast({ title: 'Hata', description: err?.message, variant: 'destructive' });
     }
   };
 
@@ -308,7 +398,7 @@ export default function RewardsPage() {
   const handleConfirmRemoveSticker = async () => {
     if (!familyId || !removingStickerMember) return;
     const count = Math.max(1, Math.min(removeStickerCount, removingStickerMember.stickerBalance ?? 1));
-    const refundStars = refundStarsOnRemove ? count * (settings.starsPerSticker || 10) : 0;
+    const refundStars = refundStarsOnRemove ? count * 20 : 0;
     try {
       await removeSticker(
         familyId,
@@ -353,7 +443,7 @@ export default function RewardsPage() {
     if (!familyId) return;
     try {
       await saveFamilyRewardSettings(familyId, {
-        starsPerSticker: parseInt(starsPerStickerInput) || 10,
+        starsPerSticker: parseInt(starsPerStickerInput) || 20,
         stickersPerBigReward: parseInt(stickersPerBigRewardInput) || 10,
         stickerEmoji: stickerEmojiInput.trim() || '🌟',
         bigRewardTitle: bigRewardTitleInput.trim() || 'Büyük Ödül',
@@ -410,7 +500,7 @@ export default function RewardsPage() {
                 ⭐ Davranış & Ödül Sistemi
               </h1>
               <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 font-medium">
-                {settings.starsPerSticker}⭐ → 1 {settings.stickerEmoji} Etiket → {settings.stickersPerBigReward} {settings.stickerEmoji} → {settings.bigRewardTitle}
+                20⭐ → 1 {settings.stickerEmoji} Etiket → {settings.stickersPerBigReward} {settings.stickerEmoji} → {settings.bigRewardTitle}
               </p>
             </div>
           </div>
@@ -461,6 +551,20 @@ export default function RewardsPage() {
             ⭐ Yıldız & Etiket Panosu
           </button>
           <button
+            onClick={() => {
+              if (!shopMemberId && childMembers[0]) setShopMemberId(childMembers[0].id);
+              setActiveTab('shop');
+            }}
+            className={cn(
+              'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center gap-1.5',
+              activeTab === 'shop'
+                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            )}
+          >
+            <Store className="w-4 h-4" /> Etiket Dükkanı ({allShopStickers.length})
+          </button>
+          <button
             onClick={() => setActiveTab('market')}
             className={cn(
               'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center gap-1.5',
@@ -503,9 +607,9 @@ export default function RewardsPage() {
 
             const levelInfo = getLevelInfo(member.totalStarsEarned || 0);
 
-            const progressToSticker = Math.min(100, Math.round((starBalance / settings.starsPerSticker) * 100));
+            const progressToSticker = Math.min(100, Math.round((starBalance / 20) * 100));
             const progressToBigReward = Math.min(100, Math.round((stickerBalance / memberStickersNeeded) * 100));
-            const canClaimSticker = starBalance >= settings.starsPerSticker;
+            const canClaimSticker = starBalance >= 20;
             const canClaimBigReward = stickerBalance >= memberStickersNeeded;
 
             const gradientClass = MEMBER_GRADIENTS[index % MEMBER_GRADIENTS.length];
@@ -568,7 +672,7 @@ export default function RewardsPage() {
                         <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
                       </div>
                       <div className="text-2xl font-extrabold text-amber-900 dark:text-amber-200">
-                        {starBalance} <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">/ {settings.starsPerSticker} ⭐</span>
+                        {starBalance} <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">/ 20 ⭐</span>
                       </div>
                       <Progress value={progressToSticker} className="h-2 mt-2 bg-amber-200 dark:bg-amber-900" />
                     </div>
@@ -588,16 +692,16 @@ export default function RewardsPage() {
 
                   {/* Sticker Collection Grid */}
                   <div className="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-100 dark:border-white/5">
-                    <div className="flex justify-between items-center text-xs font-bold text-slate-500 mb-1">
+                    <div className="flex justify-between items-center text-xs font-bold text-slate-500 mb-1 gap-2 flex-wrap">
                       <span>Etiket Koleksiyonu ({stickerBalance} / {memberStickersNeeded})</span>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleAwardStickerDirect(member, false)}
-                          className="px-2 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-500/30 transition-colors flex items-center gap-1 text-[11px] font-bold"
-                          title="Yıldız harcamadan doğrudan 1 etiket ekle"
+                          onClick={() => openStickerShopForMember(member, 'gift')}
+                          className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-500/30 transition-colors flex items-center gap-1 text-[11px] font-bold"
+                          title="Etiket Dükkanından seçip ekle"
                         >
-                          <Plus className="w-3 h-3" /> Etiket Ver
+                          <Store className="w-3 h-3" /> Dükkandan Seç
                         </button>
                         <button
                           type="button"
@@ -615,7 +719,7 @@ export default function RewardsPage() {
                         </button>
                       </div>
                     </div>
-                    <StickerGrid count={stickerBalance} max={memberStickersNeeded} emoji={settings.stickerEmoji || '🌟'} />
+                    <StickerGrid count={stickerBalance} max={memberStickersNeeded} emoji={settings.stickerEmoji || '🌟'} collection={member.stickerCollection} />
                   </div>
 
                   {/* Primary Action Buttons */}
@@ -639,10 +743,10 @@ export default function RewardsPage() {
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                     {canClaimSticker && (
                       <Button
-                        onClick={() => handleAwardStickerDirect(member, true)}
-                        className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold rounded-xl text-xs py-5 animate-pulse shadow-md"
+                        onClick={() => openStickerShopForMember(member, 'stars')}
+                        className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold rounded-xl text-xs py-5 shadow-md"
                       >
-                        <Sparkles className="w-4 h-4 mr-2" /> {settings.starsPerSticker} Yıldızı {settings.stickerEmoji} Etikete Dönüştür!
+                        <Store className="w-4 h-4 mr-2" /> Yıldızlarınla Etiket Dükkanından Seç! ({starBalance} ⭐)
                       </Button>
                     )}
 
@@ -660,6 +764,246 @@ export default function RewardsPage() {
             );
           })}
         </div>}
+
+        {/* STICKER SHOP TAB */}
+        {activeTab === 'shop' && (
+          <div className="space-y-6">
+            {/* Shop Top Header & Controls */}
+            <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 md:p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
+                    🏪 Etiket Dükkanı
+                  </h2>
+                  <p className="text-xs md:text-sm text-slate-500 font-medium mt-0.5">
+                    Beğendiğiniz çıkartmayı seçip çocuğun koleksiyonuna hemen ekleyin.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setShopPurchaseMode('stars')}
+                      className={cn(
+                        "px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+                        shopPurchaseMode === 'stars'
+                          ? "bg-amber-500 text-white shadow-sm"
+                          : "text-slate-600 dark:text-slate-300"
+                      )}
+                    >
+                      ⭐ Yıldızla Al
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShopPurchaseMode('gift')}
+                      className={cn(
+                        "px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+                        shopPurchaseMode === 'gift'
+                          ? "bg-emerald-600 text-white shadow-sm"
+                          : "text-slate-600 dark:text-slate-300"
+                      )}
+                    >
+                      🎁 Hediye Et (Ücretsiz)
+                    </button>
+                  </div>
+
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setCustomStickerCost('20');
+                      setShowAddCustomStickerModal(true);
+                    }}
+                    variant="outline"
+                    className="rounded-xl font-bold text-xs border-purple-200 dark:border-purple-900 text-purple-600 dark:text-purple-400"
+                  >
+                    <Plus className="w-3.5 h-3.5 mr-1" /> Özel Etiket Ekle
+                  </Button>
+                </div>
+              </div>
+
+              {/* Member Selector */}
+              {childMembers.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {childMembers.map((m) => {
+                    const isSelected = selectedShopMember?.id === m.id;
+                    const targetCount = settings.memberTargets?.[m.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setShopMemberId(m.id)}
+                        className={cn(
+                          "p-3.5 rounded-2xl border text-left flex items-center justify-between transition-all",
+                          isSelected
+                            ? "border-amber-500 bg-amber-50/70 dark:bg-amber-950/30 shadow-sm ring-1 ring-amber-400"
+                            : "border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                        )}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-2xl shrink-0">
+                            {m.avatar || '🌟'}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-extrabold text-sm text-slate-900 dark:text-white truncate">{m.name}</p>
+                            <p className="text-[11px] font-bold text-slate-500">
+                              Koleksiyon: {m.stickerBalance ?? 0} / {targetCount}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-black text-xs shrink-0">
+                          {m.starBalance ?? 0} ⭐
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Live Collection Preview */}
+              {selectedShopMember && (
+                <div className="bg-slate-50 dark:bg-white/5 rounded-2xl p-3.5 border border-slate-100 dark:border-white/5">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-extrabold text-slate-600 dark:text-slate-300">
+                      {selectedShopMember.name} — Güncel Etiket Panosu ({selectedShopMember.stickerBalance ?? 0} / {settings.memberTargets?.[selectedShopMember.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openRemoveStickerModal(selectedShopMember)}
+                      disabled={(selectedShopMember.stickerBalance ?? 0) <= 0}
+                      className="text-[11px] font-bold text-rose-600 disabled:opacity-40 hover:underline flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Son Etiketi Geri Al
+                    </button>
+                  </div>
+                  <StickerGrid
+                    count={selectedShopMember.stickerBalance ?? 0}
+                    max={settings.memberTargets?.[selectedShopMember.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10}
+                    emoji={settings.stickerEmoji || '🌟'}
+                    collection={selectedShopMember.stickerCollection}
+                  />
+                </div>
+              )}
+
+              {/* Category Tabs & Search */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  {SHOP_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setShopCategory(cat.id)}
+                      className={cn(
+                        "px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border",
+                        shopCategory === cat.id
+                          ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white"
+                          : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
+                      )}
+                    >
+                      {cat.emoji} {cat.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-full md:w-64 shrink-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Input
+                    value={shopSearch}
+                    onChange={(e) => setShopSearch(e.target.value)}
+                    placeholder="Etiket ara (ör. Aslan, Roket)..."
+                    className="pl-9 h-9 rounded-xl text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Sticker Catalog Cards */}
+            {filteredShopStickers.length === 0 ? (
+              <Card className="p-10 text-center">
+                <p className="font-bold text-slate-500">Bu filtrede etiket bulunamadı.</p>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                {filteredShopStickers.map((sticker) => {
+                  const price = getShopStickerPrice(sticker, settings.starsPerSticker);
+                  const memberStars = selectedShopMember?.starBalance ?? 0;
+                  const canAfford = shopPurchaseMode === 'gift' || memberStars >= price;
+                  const isCustom = sticker.category === 'custom';
+                  const tierLabel = isCustom ? 'Özel' : sticker.tier === 'legendary' ? 'Efsane' : sticker.tier === 'rare' ? 'Nadir' : 'Standart';
+                  const tierStyle = isCustom
+                    ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300'
+                    : sticker.tier === 'legendary'
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                    : sticker.tier === 'rare'
+                    ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+                  const ownedCount = (selectedShopMember?.stickerCollection || []).filter((s) => s.emoji === sticker.emoji).length;
+
+                  return (
+                    <Card
+                      key={sticker.id}
+                      className="p-4 flex flex-col items-center justify-between text-center gap-3 border border-slate-200 dark:border-slate-800 hover:shadow-md transition-all relative group"
+                    >
+                      <div className="w-full flex items-center justify-between">
+                        <span className={cn("text-[10px] font-extrabold px-2 py-0.5 rounded-full", tierStyle)}>
+                          {tierLabel}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {ownedCount > 0 && (
+                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                              ×{ownedCount}
+                            </span>
+                          )}
+                          {isCustom && familyId && (
+                            <button
+                              type="button"
+                              onClick={() => deleteCustomShopSticker(familyId, sticker.id)}
+                              className="text-slate-400 hover:text-rose-500 p-0.5"
+                              title="Özel etiketi sil"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-500/10 dark:to-orange-500/10 border border-amber-200/70 dark:border-amber-500/20 flex items-center justify-center text-4xl shadow-inner group-hover:scale-110 transition-transform">
+                        {sticker.emoji}
+                      </div>
+
+                      <div>
+                        <p className="font-extrabold text-sm text-slate-900 dark:text-white leading-tight">{sticker.name}</p>
+                        <p className="text-xs font-black text-amber-600 dark:text-amber-400 mt-1">
+                          {shopPurchaseMode === 'gift' ? 'Ücretsiz Hediye' : `${price} ⭐`}
+                        </p>
+                      </div>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!selectedShopMember || !canAfford || isBuyingStickerId === sticker.id}
+                        onClick={() => handleBuyShopSticker(sticker)}
+                        className={cn(
+                          "w-full rounded-xl font-bold text-xs h-9",
+                          shopPurchaseMode === 'gift'
+                            ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                            : canAfford
+                            ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white"
+                            : "bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-500"
+                        )}
+                      >
+                        {shopPurchaseMode === 'gift'
+                          ? '🎁 Koleksiyona Ekle'
+                          : canAfford
+                          ? `⭐ ${price} Yıldızla Al`
+                          : `${price - memberStars} ⭐ Eksik`}
+                      </Button>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* REWARD MARKET TAB */}
         {activeTab === 'market' && (
@@ -1269,7 +1613,7 @@ export default function RewardsPage() {
                   )}
                 >
                   <div className="font-bold text-xs text-slate-900 dark:text-white">
-                    Etiketi Geri Al ve Yıldızları İade Et (+{removeStickerCount * (settings.starsPerSticker || 10)} ⭐)
+                    Etiketi Geri Al ve Yıldızları İade Et (+{removeStickerCount * 20} ⭐)
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">Yanlışlıkla dönüştürülen yıldızları çocuğun hesabına geri ekler.</div>
                 </button>
@@ -1365,6 +1709,36 @@ export default function RewardsPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowClaimModal(false)}>Vazgeç</Button>
             <Button onClick={handleClaimSubmit} className="bg-amber-500 hover:bg-amber-600 text-white font-bold">Talebi Gönder</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Custom Sticker Modal */}
+      <Dialog open={showAddCustomStickerModal} onOpenChange={setShowAddCustomStickerModal}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>✨ Dükkana Özel Etiket Ekle</DialogTitle>
+            <DialogDescription>Ailenize özel yeni bir koleksiyon etiketi oluşturun.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <label className="text-xs font-bold block mb-1">Etiket Adı</label>
+              <Input value={customStickerName} onChange={(e) => setCustomStickerName(e.target.value)} placeholder="Örn: Altın Ejderha" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-bold block mb-1">Emoji</label>
+                <Input value={customStickerEmoji} onChange={(e) => setCustomStickerEmoji(e.target.value)} className="text-center text-2xl" />
+              </div>
+              <div>
+                <label className="text-xs font-bold block mb-1">Yıldız Fiyatı ⭐</label>
+                <Input type="number" min={1} value={customStickerCost} onChange={(e) => setCustomStickerCost(e.target.value)} />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowAddCustomStickerModal(false)}>İptal</Button>
+            <Button onClick={handleSaveCustomShopSticker} className="bg-purple-600 hover:bg-purple-700 text-white font-bold">Dükkana Ekle</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

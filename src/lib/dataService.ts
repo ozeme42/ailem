@@ -2,7 +2,7 @@
 import { db, storage } from './firebase';
 import { collection, getDocs, doc, getDoc, addDoc, updateDoc, deleteDoc, setDoc, writeBatch, query, where, onSnapshot, arrayUnion, arrayRemove, orderBy, limit, Unsubscribe, serverTimestamp } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
-import type { Book, Task, CalendarEvent, ShoppingList, ShoppingItem, Test, PracticeExam, MealPlan, Recipe, User, FamilyMember, UserLibrary, UserLibraryBook, BookReadingStatus, Mistake, StudyPlan, StudyAssignment, Goal, GoalSection, ReadingSession, AmbientSound, MemorizationItem, MemorizationProgress, Notebook, Note, PrayerProgress, Video, CalorieLog, DailyTracking, BankQuestion, TrackedBook, TrackedBookTest, BudgetCategory, PomodoroProject, PomodoroSession, Summary, PerformanceGoal, Bill, TransactionTemplate, BehaviorRecord, FamilyRewardSettings, StickerRecord, BehaviorOption, RewardItem, RewardClaim } from './data';
+import type { Book, Task, CalendarEvent, ShoppingList, ShoppingItem, Test, PracticeExam, MealPlan, Recipe, User, FamilyMember, UserLibrary, UserLibraryBook, BookReadingStatus, Mistake, StudyPlan, StudyAssignment, Goal, GoalSection, ReadingSession, AmbientSound, MemorizationItem, MemorizationProgress, Notebook, Note, PrayerProgress, Video, CalorieLog, DailyTracking, BankQuestion, TrackedBook, TrackedBookTest, BudgetCategory, PomodoroProject, PomodoroSession, Summary, PerformanceGoal, Bill, TransactionTemplate, BehaviorRecord, FamilyRewardSettings, StickerRecord, BehaviorOption, RewardItem, RewardClaim, EarnedSticker, ShopSticker } from './data';
 import { DEFAULT_REWARD_SETTINGS } from './data';
 import { isPast, parseISO, isSameDay, subDays, format, startOfWeek, endOfWeek, subWeeks, isWithinInterval, differenceInDays, startOfMonth, endOfMonth, isFuture, subMonths, addMonths } from 'date-fns';
 import { tr } from 'date-fns/locale';
@@ -1011,7 +1011,8 @@ export const awardSticker = async (
   count: number = 1,
   createdBy: string = 'Ebeveyn',
   note?: string,
-  deductStars: boolean = true
+  deductStars: boolean = true,
+  pickedSticker?: { emoji: string; name: string }
 ): Promise<void> => {
   const safeCount = Number(count) || 1;
   const safeStarsPerSticker = Number(starsPerSticker) || 10;
@@ -1035,15 +1036,39 @@ export const awardSticker = async (
     throw new Error(`Yetersiz Yıldız! Gereken: ${starsNeeded}, Mevcut: ${currentStarBalance}`);
   }
 
+  const nextCollection: EarnedSticker[] = Array.isArray(members[memberIndex].stickerCollection)
+    ? [...members[memberIndex].stickerCollection!]
+    : [];
+  while (nextCollection.length < currentStickerBalance) {
+    nextCollection.push({
+      id: `legacy_${nextCollection.length}`,
+      emoji: '🌟',
+      name: 'Etiket',
+      earnedAt: new Date().toISOString(),
+    });
+  }
+  const nowIso = new Date().toISOString();
+  for (let i = 0; i < safeCount; i++) {
+    nextCollection.push({
+      id: `${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+      emoji: pickedSticker?.emoji || '🌟',
+      name: pickedSticker?.name || 'Yıldız Etiketi',
+      earnedAt: nowIso,
+      starsSpent: deductStars ? safeStarsPerSticker : 0,
+    });
+  }
+
   members[memberIndex] = {
     ...members[memberIndex],
     starBalance: deductStars ? Math.max(0, currentStarBalance - starsNeeded) : currentStarBalance,
     stickerBalance: currentStickerBalance + safeCount,
     totalStickersEarned: currentTotalStickers + safeCount,
+    stickerCollection: nextCollection,
   };
 
   await updateDoc(familyRef, { members });
 
+  const stickerLabel = pickedSticker ? `${pickedSticker.emoji} ${pickedSticker.name}` : `${safeCount} etiket`;
   await addDoc(collection(db, 'stickerRecords'), {
     familyId,
     memberId,
@@ -1051,8 +1076,9 @@ export const awardSticker = async (
     type: 'sticker_awarded',
     count: safeCount,
     starsSpent: starsNeeded,
-    note: note || (deductStars ? `${starsNeeded} yıldız ile ${safeCount} etiket alındı` : `Doğrudan ${safeCount} etiket eklendi`),
-    createdAt: new Date().toISOString(),
+    ...(pickedSticker ? { stickerEmoji: pickedSticker.emoji, stickerName: pickedSticker.name } : {}),
+    note: note || (deductStars ? `${starsNeeded} yıldız ile ${stickerLabel} alındı` : `Doğrudan ${stickerLabel} eklendi`),
+    createdAt: nowIso,
     createdBy,
   });
 };
@@ -1081,10 +1107,16 @@ export const awardBigReward = async (
     throw new Error(`Yetersiz Etiket! Gereken: ${safeStickersNeeded}, Mevcut: ${currentStickerBalance}`);
   }
 
+  const prevCollection: EarnedSticker[] = Array.isArray(members[memberIndex].stickerCollection)
+    ? [...members[memberIndex].stickerCollection!]
+    : [];
+  const nextCollection = prevCollection.slice(safeStickersNeeded);
+
   members[memberIndex] = {
     ...members[memberIndex],
     stickerBalance: Math.max(0, currentStickerBalance - safeStickersNeeded),
     totalBigRewardsEarned: currentBigRewards + 1,
+    stickerCollection: nextCollection,
   };
 
   await updateDoc(familyRef, { members });
@@ -1130,12 +1162,18 @@ export const removeSticker = async (
   const actualRemoved = Math.min(safeCount, currentStickerBalance);
   const currentTotalStickers = members[memberIndex].totalStickersEarned ?? 0;
   const currentStarBalance = members[memberIndex].starBalance ?? 0;
+  const prevCollection: EarnedSticker[] = Array.isArray(members[memberIndex].stickerCollection)
+    ? [...members[memberIndex].stickerCollection!]
+    : [];
+  const nextStickerBalance = Math.max(0, currentStickerBalance - actualRemoved);
+  const nextCollection = prevCollection.slice(0, Math.min(prevCollection.length, nextStickerBalance));
 
   members[memberIndex] = {
     ...members[memberIndex],
-    stickerBalance: Math.max(0, currentStickerBalance - actualRemoved),
+    stickerBalance: nextStickerBalance,
     totalStickersEarned: Math.max(0, currentTotalStickers - actualRemoved),
     starBalance: currentStarBalance + safeRefundStars,
+    stickerCollection: nextCollection,
   };
 
   await updateDoc(familyRef, { members });
@@ -1156,6 +1194,28 @@ export const removeSticker = async (
     createdAt: new Date().toISOString(),
     createdBy,
   });
+};
+
+export const addOrUpdateCustomShopSticker = async (
+  familyId: string,
+  sticker: ShopSticker
+): Promise<void> => {
+  const currentSettings = await getFamilyRewardSettings(familyId);
+  const currentCustom = currentSettings.customShopStickers || [];
+  const index = currentCustom.findIndex((s) => s.id === sticker.id);
+  const updated = index !== -1
+    ? currentCustom.map((s, i) => (i === index ? sticker : s))
+    : [...currentCustom, sticker];
+  await saveFamilyRewardSettings(familyId, { customShopStickers: updated });
+};
+
+export const deleteCustomShopSticker = async (
+  familyId: string,
+  stickerId: string
+): Promise<void> => {
+  const currentSettings = await getFamilyRewardSettings(familyId);
+  const updated = (currentSettings.customShopStickers || []).filter((s) => s.id !== stickerId);
+  await saveFamilyRewardSettings(familyId, { customShopStickers: updated });
 };
 
 export const addOrUpdateBehaviorOption = async (

@@ -36,6 +36,24 @@ export interface FamilyMember {
   stickerBalance?: number;
   totalStickersEarned?: number;
   totalBigRewardsEarned?: number;
+  stickerCollection?: EarnedSticker[];
+}
+
+export interface EarnedSticker {
+  id: string;
+  emoji: string;
+  name: string;
+  earnedAt: string;
+  starsSpent?: number;
+}
+
+export interface ShopSticker {
+  id: string;
+  emoji: string;
+  name: string;
+  category: 'islamic' | 'animals' | 'space' | 'heroes' | 'games' | 'treats' | 'custom';
+  tier?: 'standard' | 'rare' | 'legendary';
+  starCost?: number;
 }
 
 export interface MemberRewardTarget {
@@ -61,6 +79,7 @@ export interface FamilyRewardSettings {
   stickerEmoji: string;
   memberTargets?: Record<string, MemberRewardTarget>;
   customBehaviors?: BehaviorOption[];
+  customShopStickers?: ShopSticker[];
 }
 
 export interface BehaviorRecord {
@@ -112,13 +131,132 @@ export interface StickerRecord {
   count: number;
   starsSpent?: number;
   starsRefunded?: number;
+  stickerEmoji?: string;
+  stickerName?: string;
   note?: string;
   createdAt: string;
   createdBy: string;
 }
 
+export const DEFAULT_STICKER_SHOP_CATALOG: ShopSticker[] = [
+  // İslami Değerler & İbadet
+  { id: 'st_mosque', emoji: '🕌', name: 'Cami Kahramanı', category: 'islamic', tier: 'rare' },
+  { id: 'st_kaaba', emoji: '🕋', name: 'Kabe Sevgisi', category: 'islamic', tier: 'legendary' },
+  { id: 'st_ramadan_moon', emoji: '🌙', name: 'Ramazan Hilali', category: 'islamic', tier: 'standard' },
+  { id: 'st_tasbih', emoji: '📿', name: 'Zikir & Tesbih', category: 'islamic', tier: 'standard' },
+  { id: 'st_dua', emoji: '🤲', name: 'Dua Çiçeği', category: 'islamic', tier: 'standard' },
+  { id: 'st_quran', emoji: '📖', name: "Kur'an Okuyucu", category: 'islamic', tier: 'rare' },
+  { id: 'st_hafiz', emoji: '🌟', name: 'Hafızlık Yıldızı', category: 'islamic', tier: 'legendary' },
+  { id: 'st_bismillah', emoji: '✨', name: 'Bismillah Işığı', category: 'islamic', tier: 'standard' },
+  { id: 'st_peace', emoji: '🕊️', name: 'Merhamet Güvercini', category: 'islamic', tier: 'rare' },
+  { id: 'st_ahlak', emoji: '🌿', name: 'Güzel Ahlak', category: 'islamic', tier: 'standard' },
+  { id: 'st_sadaka', emoji: '💎', name: 'Sadaka & Paylaşım', category: 'islamic', tier: 'rare' },
+  { id: 'st_fajr', emoji: '🌅', name: 'Sabah Namazı', category: 'islamic', tier: 'rare' },
+  { id: 'st_kandil', emoji: '🕯️', name: 'Kandil Işığı', category: 'islamic', tier: 'standard' },
+  { id: 'st_dates', emoji: '🌴', name: 'Hurma İkramı', category: 'islamic', tier: 'standard' },
+  { id: 'st_respect', emoji: '🤝', name: 'Anne-Baba Saygısı', category: 'islamic', tier: 'standard' },
+  { id: 'st_shukr', emoji: '🌸', name: 'Şükür Çiçeği', category: 'islamic', tier: 'standard' },
+  { id: 'st_goodness', emoji: '💚', name: 'İyilik Kalbi', category: 'islamic', tier: 'standard' },
+  { id: 'st_compass', emoji: '🧭', name: 'Doğruluk Pusulası', category: 'islamic', tier: 'rare' },
+
+  // Hayvanlar
+  { id: 'st_lion', emoji: '🦁', name: 'Aslan Kral', category: 'animals', tier: 'standard' },
+  { id: 'st_panda', emoji: '🐼', name: 'Sevimli Panda', category: 'animals', tier: 'standard' },
+  { id: 'st_unicorn', emoji: '🦄', name: 'Tek Boynuz', category: 'animals', tier: 'rare' },
+  { id: 'st_fox', emoji: '🦊', name: 'Kurnaz Tilki', category: 'animals', tier: 'standard' },
+  { id: 'st_dolphin', emoji: '🐬', name: 'Mavi Yunus', category: 'animals', tier: 'standard' },
+  { id: 'st_butterfly', emoji: '🦋', name: 'Kelebek', category: 'animals', tier: 'standard' },
+  { id: 'st_dino', emoji: '🦖', name: 'Süper Dino', category: 'animals', tier: 'rare' },
+  { id: 'st_penguin', emoji: '🐧', name: 'Penguen', category: 'animals', tier: 'standard' },
+  { id: 'st_owl', emoji: '🦉', name: 'Bilge Baykuş', category: 'animals', tier: 'standard' },
+  { id: 'st_koala', emoji: '🐨', name: 'Koala', category: 'animals', tier: 'standard' },
+  { id: 'st_dog', emoji: '🐶', name: 'Sevimli Köpek', category: 'animals', tier: 'standard' },
+  { id: 'st_cat', emoji: '🐱', name: 'Minik Kedi', category: 'animals', tier: 'standard' },
+  { id: 'st_rabbit', emoji: '🐰', name: 'Tavşan', category: 'animals', tier: 'standard' },
+  { id: 'st_bee', emoji: '🐝', name: 'Çalışkan Arı', category: 'animals', tier: 'standard' },
+  { id: 'st_frog', emoji: '🐸', name: 'Kurbağa', category: 'animals', tier: 'standard' },
+  { id: 'st_giraffe', emoji: '🦒', name: 'Zürafa', category: 'animals', tier: 'standard' },
+  { id: 'st_elephant', emoji: '🐘', name: 'Büyük Fil', category: 'animals', tier: 'rare' },
+  { id: 'st_turtle', emoji: '🐢', name: 'Kaplumbağa', category: 'animals', tier: 'standard' },
+
+  // Uzay & Doğa
+  { id: 'st_rocket', emoji: '🚀', name: 'Uzay Roketi', category: 'space', tier: 'rare' },
+  { id: 'st_astronaut', emoji: '🧑‍🚀', name: 'Astronot', category: 'space', tier: 'legendary' },
+  { id: 'st_planet', emoji: '🪐', name: 'Satürn', category: 'space', tier: 'standard' },
+  { id: 'st_star', emoji: '⭐', name: 'Altın Yıldız', category: 'space', tier: 'standard' },
+  { id: 'st_rainbow', emoji: '🌈', name: 'Gökkuşağı', category: 'space', tier: 'rare' },
+  { id: 'st_lightning', emoji: '⚡', name: 'Şimşek', category: 'space', tier: 'standard' },
+  { id: 'st_comet', emoji: '☄️', name: 'Kuyruklu Yıldız', category: 'space', tier: 'rare' },
+  { id: 'st_sun', emoji: '☀️', name: 'Parlak Güneş', category: 'space', tier: 'standard' },
+  { id: 'st_earth', emoji: '🌍', name: 'Dünya Kaşifi', category: 'space', tier: 'standard' },
+  { id: 'st_ufo', emoji: '🛸', name: 'Uçan Daire', category: 'space', tier: 'rare' },
+  { id: 'st_clover', emoji: '🍀', name: 'Dört Yaprak Yonca', category: 'space', tier: 'standard' },
+  { id: 'st_snow', emoji: '❄️', name: 'Kar Tanesi', category: 'space', tier: 'standard' },
+  { id: 'st_fire', emoji: '🔥', name: 'Süper Enerji', category: 'space', tier: 'rare' },
+  { id: 'st_wave', emoji: '🌊', name: 'Okyanus Dalgası', category: 'space', tier: 'standard' },
+  { id: 'st_mountain', emoji: '🏔️', name: 'Zirve Dağı', category: 'space', tier: 'rare' },
+  { id: 'st_galaxy', emoji: '🌌', name: 'Samanyolu', category: 'space', tier: 'legendary' },
+
+  // Kahraman & Spor
+  { id: 'st_hero', emoji: '🦸', name: 'Süper Kahraman', category: 'heroes', tier: 'legendary' },
+  { id: 'st_ninja', emoji: '🥷', name: 'Gölge Ninja', category: 'heroes', tier: 'rare' },
+  { id: 'st_crown', emoji: '👑', name: 'Kral Tacı', category: 'heroes', tier: 'legendary' },
+  { id: 'st_trophy', emoji: '🏆', name: 'Altın Kupa', category: 'heroes', tier: 'legendary' },
+  { id: 'st_gem', emoji: '💎', name: 'Mavi Elmas', category: 'heroes', tier: 'rare' },
+  { id: 'st_medal', emoji: '🥇', name: 'Şampiyon Madalya', category: 'heroes', tier: 'rare' },
+  { id: 'st_soccer', emoji: '⚽', name: 'Altın Gol', category: 'heroes', tier: 'standard' },
+  { id: 'st_target', emoji: '🎯', name: 'Tam İsabet', category: 'heroes', tier: 'standard' },
+  { id: 'st_basketball', emoji: '🏀', name: 'Basketbol Yıldızı', category: 'heroes', tier: 'standard' },
+  { id: 'st_swim', emoji: '🏊', name: 'Yüzme Şampiyonu', category: 'heroes', tier: 'standard' },
+  { id: 'st_runner', emoji: '🏃', name: 'Hızlı Koşucu', category: 'heroes', tier: 'standard' },
+  { id: 'st_wizard', emoji: '🧙‍♂️', name: 'Bilge Kahraman', category: 'heroes', tier: 'rare' },
+  { id: 'st_princess', emoji: '👸', name: 'Prenses', category: 'heroes', tier: 'rare' },
+  { id: 'st_prince', emoji: '🤴', name: 'Prens', category: 'heroes', tier: 'rare' },
+  { id: 'st_muscle', emoji: '💪', name: 'Güçlü Kahraman', category: 'heroes', tier: 'standard' },
+  { id: 'st_badge', emoji: '🎖️', name: 'Onur Nişanı', category: 'heroes', tier: 'rare' },
+
+  // Oyun & Hobi
+  { id: 'st_gamepad', emoji: '🎮', name: 'Oyun Ustası', category: 'games', tier: 'rare' },
+  { id: 'st_robot', emoji: '🤖', name: 'Süper Robot', category: 'games', tier: 'rare' },
+  { id: 'st_bike', emoji: '🚲', name: 'Bisiklet', category: 'games', tier: 'standard' },
+  { id: 'st_skate', emoji: '🛹', name: 'Kaykay', category: 'games', tier: 'standard' },
+  { id: 'st_guitar', emoji: '🎸', name: 'Rock Gitar', category: 'games', tier: 'standard' },
+  { id: 'st_magic', emoji: '🪄', name: 'Sihirli Değnek', category: 'games', tier: 'rare' },
+  { id: 'st_art', emoji: '🎨', name: 'Küçük Ressam', category: 'games', tier: 'standard' },
+  { id: 'st_book', emoji: '📚', name: 'Bilgi Kurdu', category: 'games', tier: 'standard' },
+  { id: 'st_car', emoji: '🏎️', name: 'Yarış Arabası', category: 'games', tier: 'rare' },
+  { id: 'st_train', emoji: '🚂', name: 'Hızlı Tren', category: 'games', tier: 'standard' },
+  { id: 'st_plane', emoji: '✈️', name: 'Kaptan Pilot', category: 'games', tier: 'rare' },
+  { id: 'st_teddy', emoji: '🧸', name: 'Oyuncak Ayı', category: 'games', tier: 'standard' },
+  { id: 'st_puzzle', emoji: '🧩', name: 'Zeka Küpü', category: 'games', tier: 'standard' },
+  { id: 'st_chess', emoji: '♟️', name: 'Satranç Ustası', category: 'games', tier: 'rare' },
+  { id: 'st_microscope', emoji: '🔬', name: 'Bilim İnsanı', category: 'games', tier: 'rare' },
+  { id: 'st_headphones', emoji: '🎧', name: 'Müzik Keyfi', category: 'games', tier: 'standard' },
+
+  // Tatlı & İkram
+  { id: 'st_icecream', emoji: '🍦', name: 'Dondurma', category: 'treats', tier: 'standard' },
+  { id: 'st_donut', emoji: '🍩', name: 'Çikolatalı Donut', category: 'treats', tier: 'standard' },
+  { id: 'st_cupcake', emoji: '🧁', name: 'Cupcake', category: 'treats', tier: 'standard' },
+  { id: 'st_strawberry', emoji: '🍓', name: 'Tatlı Çilek', category: 'treats', tier: 'standard' },
+  { id: 'st_pizza', emoji: '🍕', name: 'Pizza Dilimi', category: 'treats', tier: 'standard' },
+  { id: 'st_popcorn', emoji: '🍿', name: 'Sinema Mısırı', category: 'treats', tier: 'standard' },
+  { id: 'st_watermelon', emoji: '🍉', name: 'Karpuz', category: 'treats', tier: 'standard' },
+  { id: 'st_apple', emoji: '🍎', name: 'Kırmızı Elma', category: 'treats', tier: 'standard' },
+  { id: 'st_milk', emoji: '🥛', name: 'Sağlıklı Süt', category: 'treats', tier: 'standard' },
+  { id: 'st_cookie', emoji: '🍪', name: 'Kurabiye', category: 'treats', tier: 'standard' },
+  { id: 'st_cake', emoji: '🎂', name: 'Kutlama Pastası', category: 'treats', tier: 'rare' },
+  { id: 'st_honey', emoji: '🍯', name: 'Şifalı Bal', category: 'treats', tier: 'standard' },
+  { id: 'st_juice', emoji: '🧃', name: 'Meyve Suyu', category: 'treats', tier: 'standard' },
+  { id: 'st_choc', emoji: '🍫', name: 'Çikolata', category: 'treats', tier: 'standard' },
+];
+
+export function getShopStickerPrice(sticker: ShopSticker, _baseStarsPerSticker?: number): number {
+  if (sticker.category === 'custom' && sticker.starCost && sticker.starCost > 0) return sticker.starCost;
+  return 20;
+}
+
 export const DEFAULT_REWARD_SETTINGS: FamilyRewardSettings = {
-  starsPerSticker: 10,
+  starsPerSticker: 20,
   stickersPerBigReward: 10,
   bigRewardTitle: 'Özel Hedef / Oyuncak',
   bigRewardEmoji: '🎁',
