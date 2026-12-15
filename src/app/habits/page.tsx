@@ -94,21 +94,23 @@ export default function HabitsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-24">
-      <div className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-            <ChevronLeft className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-          </Link>
-          <h1 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <Flame className="w-5 h-5 text-orange-500" /> Alışkanlıklar
-          </h1>
+      <div className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-4 md:px-6 py-3">
+        <div className="max-w-6xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+              <ChevronLeft className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+            </Link>
+            <h1 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <Flame className="w-5 h-5 text-orange-500" /> Alışkanlıklar
+            </h1>
+          </div>
+          <Button onClick={() => setModalOpen(true)} className="rounded-full bg-violet-600 hover:bg-violet-700 text-white font-bold gap-1.5">
+            <Plus className="w-4 h-4" /> Yeni Alışkanlık
+          </Button>
         </div>
-        <Button onClick={() => setModalOpen(true)} className="rounded-full bg-violet-600 hover:bg-violet-700 text-white font-bold gap-1.5">
-          <Plus className="w-4 h-4" /> Yeni Alışkanlık
-        </Button>
       </div>
 
-      <div className="max-w-3xl mx-auto px-4 pt-5 space-y-5">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-6 space-y-6">
         {familyMembers.length > 0 && (
           <div className="flex gap-2 overflow-x-auto pb-1">
             {familyMembers.map((m) => (
@@ -128,70 +130,76 @@ export default function HabitsPage() {
           </div>
         )}
 
-        <div className="bg-gradient-to-br from-violet-600 to-indigo-600 rounded-3xl p-6 text-white shadow-lg flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase text-violet-200">Bugünkü İlerleme</p>
-            <p className="text-3xl font-black mt-1">
-              {completedCount} / {habits.length}
-            </p>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-4 lg:sticky lg:top-24">
+            <div className="bg-gradient-to-br from-violet-600 to-indigo-600 rounded-3xl p-6 text-white shadow-lg flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold uppercase text-violet-200">Bugünkü İlerleme</p>
+                <p className="text-3xl font-black mt-1">
+                  {completedCount} / {habits.length}
+                </p>
+              </div>
+              <div className="w-16 h-16 rounded-full bg-white/20 border-4 border-white/30 flex items-center justify-center font-black text-lg">
+                %{progressPct}
+              </div>
+            </div>
           </div>
-          <div className="w-16 h-16 rounded-full bg-white/20 border-4 border-white/30 flex items-center justify-center font-black text-lg">
-            %{progressPct}
-          </div>
-        </div>
 
-        {habits.length === 0 ? (
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-800">
-            <Target className="w-10 h-10 text-violet-400 mx-auto mb-3" />
-            <p className="text-slate-500 font-medium">Henüz alışkanlık eklenmemiş.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {habits.map((h) => {
-              const done = h.completedDates?.includes(todayStr) || false;
-              return (
-                <div
-                  key={h.id}
-                  onClick={() => handleToggle(h)}
-                  className={cn(
-                    "flex items-center justify-between p-4 rounded-3xl border cursor-pointer transition-all",
-                    done
-                      ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800"
-                      : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
-                  )}
-                >
-                  <div className="flex items-center gap-3">
+          <div className="lg:col-span-8">
+            {habits.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-800">
+                <Target className="w-10 h-10 text-violet-400 mx-auto mb-3" />
+                <p className="text-slate-500 font-medium">Henüz alışkanlık eklenmemiş.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {habits.map((h) => {
+                  const done = h.completedDates?.includes(todayStr) || false;
+                  return (
                     <div
+                      key={h.id}
+                      onClick={() => handleToggle(h)}
                       className={cn(
-                        "w-8 h-8 rounded-full flex items-center justify-center border-2",
-                        done ? "bg-emerald-500 border-emerald-500 text-white" : "border-slate-300 dark:border-slate-600"
+                        "flex items-center justify-between p-4 rounded-3xl border cursor-pointer transition-all hover:shadow-sm",
+                        done
+                          ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800"
+                          : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
                       )}
                     >
-                      {done && <Check className="w-4 h-4" />}
+                      <div className="flex items-center gap-3 min-w-0 pr-2">
+                        <div
+                          className={cn(
+                            "w-8 h-8 rounded-full flex items-center justify-center border-2 shrink-0",
+                            done ? "bg-emerald-500 border-emerald-500 text-white" : "border-slate-300 dark:border-slate-600"
+                          )}
+                        >
+                          {done && <Check className="w-4 h-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className={cn("font-bold truncate", done ? "line-through text-slate-400" : "text-slate-900 dark:text-white")}>
+                            {h.title}
+                          </p>
+                          <p className="text-xs text-orange-500 font-bold flex items-center gap-1">
+                            <Flame className="w-3.5 h-3.5" /> {h.streak || 0} gün seri · +{h.points || 10} XP
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteTask(h.id);
+                        }}
+                        className="text-slate-400 hover:text-rose-500 p-2 shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
-                    <div>
-                      <p className={cn("font-bold", done ? "line-through text-slate-400" : "text-slate-900 dark:text-white")}>
-                        {h.title}
-                      </p>
-                      <p className="text-xs text-orange-500 font-bold flex items-center gap-1">
-                        <Flame className="w-3.5 h-3.5" /> {h.streak || 0} gün seri · +{h.points || 10} XP
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteTask(h.id);
-                    }}
-                    className="text-slate-400 hover:text-rose-500 p-2"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>

@@ -5,12 +5,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { CalendarIcon, FileText, ChevronLeft, ChevronRight } from "lucide-react";
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths, getDay, isSameDay, isToday } from "date-fns";
+import { format, parseISO, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths, getDay, isSameDay, isToday } from "date-fns";
 import { tr } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { DialogTitle } from "@/components/ui/dialog";
 import { Bill } from "@/lib/data";
@@ -73,6 +74,7 @@ const formSchema = z.object({
   title: z.string().min(1, "Fatura adı giriniz"),
   amount: z.coerce.number().positive("Tutar giriniz"),
   dueDate: z.date({ required_error: "Son ödeme tarihi seçiniz" }),
+  isRecurring: z.boolean().default(false),
 });
 
 type NewBillFormProps = {
@@ -89,15 +91,31 @@ export function NewBillForm({ onSubmit, initialData }: NewBillFormProps) {
       title: "",
       amount: undefined,
       dueDate: new Date(),
+      isRecurring: false,
     },
   });
   
   React.useEffect(() => {
     if (initialData) {
+      let parsedDue = new Date();
+      if (initialData.dueDate) {
+        try {
+          const p = parseISO(initialData.dueDate);
+          if (!isNaN(p.getTime())) parsedDue = p;
+        } catch {}
+      }
       form.reset({
         title: initialData.title || "",
         amount: initialData.amount || undefined,
-        dueDate: initialData.dueDate ? new Date(initialData.dueDate) : new Date(),
+        dueDate: parsedDue,
+        isRecurring: initialData.isRecurring || false,
+      });
+    } else {
+      form.reset({
+        title: "",
+        amount: undefined,
+        dueDate: new Date(),
+        isRecurring: false,
       });
     }
   }, [initialData, form]);
@@ -108,10 +126,16 @@ export function NewBillForm({ onSubmit, initialData }: NewBillFormProps) {
       amount: values.amount,
       dueDate: format(values.dueDate, 'yyyy-MM-dd'),
       isPaid: initialData ? initialData.isPaid : false,
-      category: 'Fatura'
+      isRecurring: values.isRecurring,
+      category: initialData?.category || 'Fatura'
     };
     onSubmit(dataToSend);
-    form.reset();
+    form.reset({
+      title: "",
+      amount: undefined,
+      dueDate: new Date(),
+      isRecurring: false,
+    });
   }
   
   return (
@@ -197,6 +221,21 @@ export function NewBillForm({ onSubmit, initialData }: NewBillFormProps) {
                         </FormItem>
                     )}/>
                 </div>
+
+                {/* Aylık Tekrarlı Fatura */}
+                <FormField
+                  control={form.control}
+                  name="isRecurring"
+                  render={({ field }) => (
+                    <FormItem className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 space-y-0">
+                      <div>
+                        <FormLabel className="text-sm font-bold">Her Ay Tekrarla</FormLabel>
+                        <p className="text-[11px] text-slate-500 mt-0.5">Ödendiğinde sonraki ay için otomatik oluşturulur</p>
+                      </div>
+                      <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} /></FormControl>
+                    </FormItem>
+                  )}
+                />
             </div>
             
             {/* Footer */}

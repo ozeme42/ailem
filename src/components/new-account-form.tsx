@@ -21,6 +21,7 @@ const formSchema = z.object({
   statementDate: z.coerce.number().min(1).max(31).optional(),
   dueDate: z.coerce.number().min(1).max(31).optional(),
   targetLimit: z.coerce.number().optional(),
+  color: z.string().optional(),
 });
 
 type NewAccountFormProps = {
@@ -42,6 +43,7 @@ export function NewAccountForm({ familyMembers, onSubmit, initialData, initialTy
       statementDate: initialData?.statementDate || undefined,
       dueDate: initialData?.dueDate || undefined,
       targetLimit: initialData?.targetLimit || undefined,
+      color: (initialData as any)?.color || "#6B3A57",
     },
   });
 
@@ -51,17 +53,26 @@ export function NewAccountForm({ familyMembers, onSubmit, initialData, initialTy
     form.reset({
       name: initialData?.name || "",
       type: initialData?.type || initialType || "bank",
-      ownerId: initialData?.ownerId || undefined,
-      balance: initialData?.balance || 0,
+      ownerId: initialData?.ownerId || (familyMembers.length === 1 ? familyMembers[0].id : undefined),
+      balance: initialData?.balance ?? 0,
       creditLimit: initialData?.creditLimit,
       statementDate: initialData?.statementDate,
       dueDate: initialData?.dueDate,
       targetLimit: initialData?.targetLimit,
+      color: (initialData as any)?.color || "#6B3A57",
     });
-  }, [initialData, initialType, form]);
+  }, [initialData, initialType, familyMembers, form]);
 
   function handleFormSubmit(values: z.infer<typeof formSchema>) {
-    onSubmit(values as Omit<Account, 'id' | 'familyId'>);
+    const cleanValues: any = { ...values };
+    (['creditLimit', 'statementDate', 'dueDate', 'targetLimit'] as const).forEach((k) => {
+      if (cleanValues[k] === undefined || cleanValues[k] === null || cleanValues[k] === '' || Number.isNaN(Number(cleanValues[k]))) {
+        delete cleanValues[k];
+      } else {
+        cleanValues[k] = Number(cleanValues[k]);
+      }
+    });
+    onSubmit(cleanValues as Omit<Account, 'id' | 'familyId'>);
     form.reset();
   }
 
@@ -133,29 +144,67 @@ export function NewAccountForm({ familyMembers, onSubmit, initialData, initialTy
 
         {accountType === 'credit-card' && (
             <div className="p-4 border rounded-lg space-y-4 bg-slate-50 dark:bg-slate-900/50">
-                 <FormField control={form.control} name="targetLimit" render={({ field }) => (
-                    <FormItem>
-                        <FormLabel>Aylık Harcama Hedefi (İsteğe Bağlı)</FormLabel>
-                        <FormControl><Input type="number" step="any" placeholder="Örn: 10000" {...field} value={field.value ?? ''} /></FormControl>
-                        <FormMessage />
-                    </FormItem>
-                )}/>
+                 <div className="grid grid-cols-2 gap-3">
+                     <FormField control={form.control} name="creditLimit" render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>Kart Limiti (₺)</FormLabel>
+                            <FormControl><Input type="number" step="any" placeholder="Örn: 50000" {...field} value={field.value ?? ''} /></FormControl>
+                            <FormMessage />
+                        </FormItem>
+                    )}/>
+                     <FormField control={form.control} name="targetLimit" render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>Aylık Hedef (₺)</FormLabel>
+                            <FormControl><Input type="number" step="any" placeholder="Örn: 15000" {...field} value={field.value ?? ''} /></FormControl>
+                            <FormMessage />
+                        </FormItem>
+                    )}/>
+                 </div>
                  <div className="grid grid-cols-2 gap-4">
                      <FormField control={form.control} name="statementDate" render={({ field }) => (
                         <FormItem>
                             <FormLabel>Hesap Kesim Günü</FormLabel>
-                            <FormControl><Input type="number" placeholder="Ayın 27'si ise 27 girin" {...field} value={field.value ?? ''} /></FormControl>
+                            <FormControl><Input type="number" min={1} max={31} placeholder="Örn: 27" {...field} value={field.value ?? ''} /></FormControl>
                         </FormItem>
                     )}/>
                      <FormField control={form.control} name="dueDate" render={({ field }) => (
                         <FormItem>
                             <FormLabel>Son Ödeme Günü</FormLabel>
-                            <FormControl><Input type="number" placeholder="Ayın 7'si ise 7 girin" {...field} value={field.value ?? ''} /></FormControl>
+                            <FormControl><Input type="number" min={1} max={31} placeholder="Örn: 7" {...field} value={field.value ?? ''} /></FormControl>
                         </FormItem>
                     )}/>
                 </div>
             </div>
         )}
+
+        <FormField
+          control={form.control}
+          name="color"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Kart / Hesap Rengi</FormLabel>
+              <div className="flex items-center gap-2.5 pt-1">
+                {[
+                  { hex: "#6B3A57", name: "Erik" },
+                  { hex: "#2F6F63", name: "Çam" },
+                  { hex: "#B5623F", name: "Toprak" },
+                  { hex: "#4A4A8E", name: "İndigo" },
+                  { hex: "#334155", name: "Antrasit" },
+                  { hex: "#B45309", name: "Kehribar" },
+                ].map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    title={c.name}
+                    onClick={() => field.onChange(c.hex)}
+                    className={`w-8 h-8 rounded-full transition-transform ${field.value === c.hex ? "ring-2 ring-offset-2 ring-slate-900 scale-110" : "opacity-80 hover:opacity-100"}`}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                ))}
+              </div>
+            </FormItem>
+          )}
+        />
 
         <DialogFooter>
           <Button type="submit" className="w-full">{initialData ? 'Değişiklikleri Kaydet' : 'Hesabı Oluştur'}</Button>

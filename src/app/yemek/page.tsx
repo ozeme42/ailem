@@ -129,7 +129,7 @@ function CalorieTracker() {
     }, [allLogs, statsDate, statsPeriod]);
 
     return (
-        <div className="space-y-6 pb-24">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pb-24 items-start">
             {/* Daily Entry Card */}
             <div className="bg-white dark:bg-[#1a1c23] rounded-3xl p-6 shadow-sm border border-slate-100 dark:border-white/5">
                 <div className="flex justify-between items-center mb-6">
@@ -338,7 +338,7 @@ export default function YemekPlanlamaPage() {
                         <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full bg-slate-50 dark:bg-white/5" onClick={() => setCurrentDate(addWeeks(currentDate, 1))}><ChevronRight className="w-4 h-4"/></Button>
                     </div>
                 </div>
-                <div className="flex gap-2 overflow-x-auto px-6 pb-2 scrollbar-hide snap-x">
+                <div className="flex gap-2 overflow-x-auto md:grid md:grid-cols-7 md:overflow-visible px-6 pb-2 scrollbar-hide snap-x">
                     {weekDays.map(day => {
                         const isSelected = isSameDay(day, selectedDay);
                         const isTodayDate = isSameDay(day, new Date());
@@ -347,9 +347,9 @@ export default function YemekPlanlamaPage() {
                                 key={day.toString()}
                                 onClick={() => setSelectedDay(day)}
                                 className={cn(
-                                    "snap-center flex-shrink-0 w-14 flex flex-col items-center justify-center py-3 rounded-full transition-all",
+                                    "snap-center flex-shrink-0 w-14 md:w-full flex flex-col items-center justify-center py-3 rounded-2xl md:rounded-2xl transition-all",
                                     isSelected 
-                                        ? "bg-slate-900 dark:bg-white text-white dark:text-black shadow-md scale-105" 
+                                        ? "bg-slate-900 dark:bg-white text-white dark:text-black shadow-md scale-[1.03]" 
                                         : "bg-slate-50 dark:bg-white/5 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10"
                                 )}
                             >
@@ -368,13 +368,14 @@ export default function YemekPlanlamaPage() {
                     <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest">{format(selectedDay, 'd MMMM EEEE', {locale: tr})}</h3>
                 </div>
 
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {mealTypes.map(meal => {
                     const mealData = todaysMeals[meal];
                     const isBreakfast = meal === "Kahvaltı";
                     
                     if (mealData) {
                         return (
-                            <div key={meal} className="relative group bg-white dark:bg-[#1a1c23] rounded-[2rem] p-5 shadow-sm border border-slate-100 dark:border-white/5 overflow-hidden">
+                            <div key={meal} className="relative group bg-white dark:bg-[#1a1c23] rounded-[2rem] p-5 shadow-sm border border-slate-100 dark:border-white/5 overflow-hidden hover:shadow-md transition-shadow">
                                 <div className={cn("absolute top-0 left-0 w-2 h-full", isBreakfast ? "bg-orange-400" : "bg-indigo-500")} />
                                 <div className="pl-4 flex justify-between items-start">
                                     <div>
@@ -404,6 +405,7 @@ export default function YemekPlanlamaPage() {
                         </button>
                     )
                 })}
+                </div>
             </div>
         </div>
     );
@@ -426,19 +428,24 @@ export default function YemekPlanlamaPage() {
             </div>
 
 
-            <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {filteredRecipes.map(recipe => (
-                    <div key={recipe.id} onClick={() => setViewingRecipe(recipe)} className="cursor-pointer bg-white dark:bg-[#1a1c23] rounded-xl p-2 shadow-sm border border-slate-100 dark:border-white/5 flex items-center gap-2 relative group hover:border-slate-300 dark:hover:border-white/20 transition-all">
-                         <div className="flex-grow min-w-0 flex items-center gap-2">
-                             <h4 className="font-bold text-[13px] truncate max-w-[130px] sm:max-w-xs">{recipe.title}</h4>
-                             {recipe.rating > 0 && <span className="text-[10px] text-amber-500 flex items-center font-bold bg-amber-50 dark:bg-amber-500/10 px-1 py-0.5 rounded"><Star className="w-2.5 h-2.5 fill-amber-400 mr-0.5" />{recipe.rating}</span>}
-                             {(allTimeRecipeCounts[recipe.id] || 0) > 0 && <span className="text-[10px] font-bold text-slate-400 bg-slate-50 dark:bg-white/5 px-1 py-0.5 rounded flex items-center gap-0.5"><span className="text-[8px]">🔥</span>{allTimeRecipeCounts[recipe.id]}</span>}
-                             {recipe.sourceUrl && <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                    <div key={recipe.id} onClick={() => setViewingRecipe(recipe)} className="cursor-pointer bg-white dark:bg-[#1a1c23] rounded-2xl p-3.5 shadow-sm border border-slate-100 dark:border-white/5 flex items-center gap-3 relative group hover:border-slate-300 dark:hover:border-white/20 hover:shadow-md transition-all">
+                         <div className="flex-grow min-w-0">
+                             <div className="flex items-center gap-2 mb-1">
+                                 <h4 className="font-bold text-sm truncate">{recipe.title}</h4>
+                                 {recipe.sourceUrl && <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                             </div>
+                             <div className="flex items-center gap-1.5 flex-wrap">
+                                 {recipe.category && <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 dark:bg-white/5 px-2 py-0.5 rounded-full">{recipe.category}</span>}
+                                 {recipe.rating > 0 && <span className="text-[10px] text-amber-500 flex items-center font-bold bg-amber-50 dark:bg-amber-500/10 px-1.5 py-0.5 rounded-full"><Star className="w-2.5 h-2.5 fill-amber-400 mr-0.5" />{recipe.rating}</span>}
+                                 {(allTimeRecipeCounts[recipe.id] || 0) > 0 && <span className="text-[10px] font-bold text-slate-500 bg-slate-50 dark:bg-white/5 px-1.5 py-0.5 rounded-full flex items-center gap-0.5"><span className="text-[9px]">🔥</span>{allTimeRecipeCounts[recipe.id]}</span>}
+                             </div>
                          </div>
 
                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button onClick={(e) => { e.stopPropagation(); setEditingRecipe(recipe); setIsNewRecipeOpen(true); }} className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-blue-500 rounded-lg hover:bg-slate-50 dark:hover:bg-white/5"><Edit className="w-3.5 h-3.5"/></button>
-                            <button onClick={(e) => { e.stopPropagation(); handleDeleteRecipe(recipe.id); }} className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-rose-500 rounded-lg hover:bg-slate-50 dark:hover:bg-white/5"><Trash2 className="w-3.5 h-3.5"/></button>
+                            <button onClick={(e) => { e.stopPropagation(); setEditingRecipe(recipe); setIsNewRecipeOpen(true); }} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-blue-500 rounded-lg hover:bg-slate-50 dark:hover:bg-white/5"><Edit className="w-3.5 h-3.5"/></button>
+                            <button onClick={(e) => { e.stopPropagation(); handleDeleteRecipe(recipe.id); }} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-rose-500 rounded-lg hover:bg-slate-50 dark:hover:bg-white/5"><Trash2 className="w-3.5 h-3.5"/></button>
                          </div>
                     </div>
                 ))}
@@ -506,34 +513,60 @@ export default function YemekPlanlamaPage() {
                     <button onClick={() => setMealStatsPeriod("all")} className={cn("flex-1 py-1.5 text-xs font-bold rounded-xl transition-all", mealStatsPeriod === "all" ? "bg-white dark:bg-[#1a1c23] shadow-sm text-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>Tümü</button>
                 </div>
 
-                <div className="bg-white dark:bg-[#1a1c23] rounded-3xl p-6 shadow-sm border border-slate-100 dark:border-white/5">
-                    <h2 className="text-xl font-extrabold mb-4 flex items-center gap-2"><PieChartIcon className="w-5 h-5 text-indigo-500" /> Yemek İstatistikleri</h2>
-                    <p className="text-sm text-slate-500 mb-6">{mealStatsPeriod === "monthly" ? "Son 30 güne ait" : mealStatsPeriod === "yearly" ? "Son 1 yıla ait" : "Tüm zamanlara ait"} planlanan menü analizleriniz.</p>
-                    
-                    <div className="grid grid-cols-2 gap-4 mb-8">
-                        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10 text-center">
-                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Planlanan Öğün</p>
-                            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{totalMeals}</p>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <div className="lg:col-span-7 bg-white dark:bg-[#1a1c23] rounded-3xl p-6 shadow-sm border border-slate-100 dark:border-white/5">
+                        <h2 className="text-xl font-extrabold mb-2 flex items-center gap-2"><PieChartIcon className="w-5 h-5 text-indigo-500" /> Yemek İstatistikleri</h2>
+                        <p className="text-sm text-slate-500 mb-6">{mealStatsPeriod === "monthly" ? "Son 30 güne ait" : mealStatsPeriod === "yearly" ? "Son 1 yıla ait" : "Tüm zamanlara ait"} planlanan menü analizleriniz.</p>
+                        
+                        <div className="grid grid-cols-2 gap-4 mb-6">
+                            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10 text-center">
+                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Planlanan Öğün</p>
+                                <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{totalMeals}</p>
+                            </div>
+                            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10 text-center">
+                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Farklı Tarif</p>
+                                <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{Object.keys(recipeCounts).length}</p>
+                            </div>
                         </div>
-                        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/10 text-center">
-                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Farklı Tarif</p>
-                            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{Object.keys(recipeCounts).length}</p>
+
+                        <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-4">Tercih Edilenler Listesi</h3>
+                        <div className="space-y-2.5 max-h-80 overflow-y-auto pr-2 scrollbar-hide">
+                            {topRecipes.length === 0 ? <p className="text-sm text-slate-400">Yeterli veri yok.</p> : topRecipes.map(({recipe, count}, i) => (
+                                <div key={recipe.id || `recipe-${i}`} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-white/5">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-500 font-bold flex items-center justify-center text-xs">{i+1}</div>
+                                        <div>
+                                            <p className="font-bold text-sm">{recipe.title}</p>
+                                        </div>
+                                    </div>
+                                    <div className="text-sm font-bold text-slate-500">{count} kez</div>
+                                </div>
+                            ))}
                         </div>
                     </div>
 
-                    <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-4">Tercih Edilenler Listesi</h3>
-                    <div className="space-y-3 max-h-64 overflow-y-auto pr-2 scrollbar-hide">
-                        {topRecipes.length === 0 ? <p className="text-sm text-slate-400">Yeterli veri yok.</p> : topRecipes.map(({recipe, count}, i) => (
-                            <div key={recipe.id || `recipe-${i}`} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-white/5">
-                                <div className="flex items-center gap-3">
-                                    <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-500 font-bold flex items-center justify-center text-xs">{i+1}</div>
-                                    <div>
-                                        <p className="font-bold text-sm">{recipe.title}</p>
-                                    </div>
-                                </div>
-                                <div className="text-sm font-bold text-slate-500">{count} kez</div>
-                            </div>
-                        ))}
+                    <div className="lg:col-span-5 bg-white dark:bg-[#1a1c23] rounded-3xl p-6 shadow-sm border border-slate-100 dark:border-white/5">
+                        <h3 className="text-base font-extrabold mb-4 flex items-center gap-2"><Utensils className="w-4 h-4 text-orange-500" /> Kategori Dağılımı</h3>
+                        <div className="space-y-3">
+                            {topCategories.length === 0 ? (
+                                <p className="text-sm text-slate-400">Kategori verisi yok.</p>
+                            ) : (
+                                topCategories.map(([category, count]) => {
+                                    const pct = totalMeals > 0 ? Math.round((count / totalMeals) * 100) : 0;
+                                    return (
+                                        <div key={category} className="space-y-1.5">
+                                            <div className="flex justify-between text-xs font-bold">
+                                                <span>{category}</span>
+                                                <span className="text-slate-500">{count} öğün (%{pct})</span>
+                                            </div>
+                                            <div className="h-2 rounded-full bg-slate-100 dark:bg-white/5 overflow-hidden">
+                                                <div className="h-full rounded-full bg-gradient-to-r from-orange-400 to-rose-500" style={{ width: `${pct}%` }} />
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -542,26 +575,29 @@ export default function YemekPlanlamaPage() {
 
     return (
         <div className="min-h-[100dvh] bg-[#f8fafc] dark:bg-[#0f1115] text-slate-900 dark:text-slate-100 font-sans pb-safe">
-            {/* Minimal Header */}
-            <div className="sticky top-0 z-40 bg-[#f8fafc]/80 dark:bg-[#0f1115]/80 backdrop-blur-xl px-6 py-4 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                    <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-full -ml-2">
-                        <ArrowLeft className="w-5 h-5" />
-                    </Button>
-                    <div>
-                        <h1 className="text-xl font-black tracking-tight">Yemek</h1>
+            {/* Header */}
+            <div className="sticky top-0 z-40 bg-[#f8fafc]/80 dark:bg-[#0f1115]/80 backdrop-blur-xl border-b border-slate-200/60 dark:border-white/5">
+                <div className="max-w-6xl mx-auto px-4 md:px-6 py-3.5 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                        <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-full -ml-2">
+                            <ArrowLeft className="w-5 h-5" />
+                        </Button>
+                        <div>
+                            <h1 className="text-xl font-black tracking-tight">Yemek</h1>
+                        </div>
                     </div>
+                    <button 
+                        onClick={() => { setEditingRecipe(null); setIsNewRecipeOpen(true); }}
+                        className="h-10 px-4 rounded-full bg-slate-900 dark:bg-white flex items-center justify-center gap-2 text-white dark:text-black shadow-lg hover:scale-[1.03] transition-transform font-bold text-sm"
+                    >
+                        <PlusCircle className="w-4 h-4" />
+                        <span className="hidden sm:inline">Yeni Tarif</span>
+                    </button>
                 </div>
-                <button 
-                    onClick={() => { setEditingRecipe(null); setIsNewRecipeOpen(true); }}
-                    className="w-10 h-10 rounded-full bg-slate-900 dark:bg-white flex items-center justify-center text-white dark:text-black shadow-lg hover:scale-105 transition-transform"
-                >
-                    <PlusCircle className="w-5 h-5" />
-                </button>
             </div>
 
-            <div className="px-6 pb-2">
-                <div className="bg-slate-200/50 dark:bg-white/5 p-1 rounded-2xl flex justify-between max-w-lg mx-auto overflow-x-auto scrollbar-hide">
+            <div className="px-4 md:px-6 pt-4 pb-2">
+                <div className="bg-slate-200/50 dark:bg-white/5 p-1 rounded-2xl flex justify-between max-w-xl mx-auto overflow-x-auto scrollbar-hide">
                     <button onClick={() => setActiveTab("plan")} className={cn("flex-1 px-2 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all whitespace-nowrap", activeTab === "plan" ? "bg-white dark:bg-[#1a1c23] shadow-sm text-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>
                         Plan
                     </button>
@@ -577,7 +613,7 @@ export default function YemekPlanlamaPage() {
                 </div>
             </div>
 
-            <div className="px-6 py-2 max-w-lg mx-auto">
+            <div className="px-4 md:px-6 py-4 max-w-6xl mx-auto">
                 {activeTab === "plan" && renderPlanner()}
                 {activeTab === "recipes" && renderRecipes()}
                 {activeTab === "calorie" && <CalorieTracker />}

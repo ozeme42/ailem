@@ -63,34 +63,36 @@ export default function AmbientSoundsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-24">
-      <div className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-            <ChevronLeft className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-          </Link>
-          <h1 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <Headphones className="w-5 h-5 text-teal-500" /> Odaklanma Sesleri
-          </h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <Volume2 className="w-4 h-4 text-slate-500" />
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            onChange={(e) => setVolume(parseFloat(e.target.value))}
-            className="w-24 accent-teal-500"
-          />
+      <div className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-4 md:px-6 py-3">
+        <div className="max-w-6xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+              <ChevronLeft className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+            </Link>
+            <h1 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <Headphones className="w-5 h-5 text-teal-500" /> Odaklanma Sesleri
+            </h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <Volume2 className="w-4 h-4 text-slate-500" />
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={volume}
+              onChange={(e) => setVolume(parseFloat(e.target.value))}
+              className="w-24 md:w-32 accent-teal-500"
+            />
+          </div>
         </div>
       </div>
 
-      <div className="max-w-3xl mx-auto px-4 pt-6 space-y-5">
-        <div className="bg-gradient-to-br from-teal-500 to-cyan-600 rounded-3xl p-6 text-white shadow-lg flex items-center justify-between">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-6 space-y-6">
+        <div className="bg-gradient-to-br from-teal-500 to-cyan-600 rounded-3xl p-6 md:p-8 text-white shadow-lg flex items-center justify-between">
           <div>
             <p className="text-xs font-bold uppercase text-teal-100">Odaklanmayı Artırın</p>
-            <h2 className="text-xl font-black mt-1">Çalışırken veya okurken rahatlatıcı sesler dinleyin.</h2>
+            <h2 className="text-xl md:text-2xl font-black mt-1">Çalışırken veya okurken rahatlatıcı sesler dinleyin.</h2>
           </div>
           <div className="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
             <Headphones className="w-7 h-7 text-white" />
@@ -102,7 +104,7 @@ export default function AmbientSoundsPage() {
             Ses kütüphanesi henüz boş.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {sounds.map((sound) => {
               const playing = playingId === sound.id;
               return (

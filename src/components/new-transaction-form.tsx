@@ -107,7 +107,7 @@ type NewTransactionFormProps = {
 
 const accountIcons: { [key: string]: React.ElementType } = { 'cash': Banknote, 'bank': Landmark, 'credit-card': CreditCard, 'other': Wallet, 'debt': Wallet };
 
-export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialData, transactionTemplates, onSaveTemplate }: NewTransactionFormProps) {
+export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialData, onAddNewAccount, transactionTemplates, onSaveTemplate }: NewTransactionFormProps) {
   const [categories, setCategories] = React.useState<BudgetCategory[]>([]);
   const [showCategorySelector, setShowCategorySelector] = React.useState(false);
   const [showAccountSelector, setShowAccountSelector] = React.useState(false);
@@ -148,6 +148,21 @@ export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialD
         description: initialData.description || "",
         isAppliedToAccount: initialData.isAppliedToAccount !== undefined ? initialData.isAppliedToAccount : true,
       });
+    } else {
+      form.reset({
+        amount: undefined,
+        type: 'expense',
+        accountId: undefined,
+        category: "",
+        date: new Date(),
+        isInstallment: false,
+        isRecurring: false,
+        installmentCount: 2,
+        description: "",
+        saveAsTemplate: false,
+        templateName: "",
+        isAppliedToAccount: true,
+      });
     }
   }, [initialData, form, user]);
 
@@ -187,7 +202,20 @@ export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialD
 
     const { saveAsTemplate, templateName, ...finalDataToSend } = dataToSend;
     onSubmit(finalDataToSend);
-    form.reset();
+    form.reset({
+      amount: undefined,
+      type: 'expense',
+      accountId: undefined,
+      category: "",
+      date: new Date(),
+      isInstallment: false,
+      isRecurring: false,
+      installmentCount: 2,
+      description: "",
+      saveAsTemplate: false,
+      templateName: "",
+      isAppliedToAccount: true,
+    });
   }
   
   const selectedCategory = categories.find(c => c.name === form.watch('category'));
@@ -197,7 +225,11 @@ export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialD
   const { errors } = form.formState;
 
   const filteredAccounts = React.useMemo(() => {
-    if (transactionType === 'income') return accounts.filter(acc => acc.type !== 'credit-card' && acc.type !== 'debt');
+    if (transactionType === 'income') {
+      const regular = accounts.filter(acc => acc.type !== 'credit-card' && acc.type !== 'debt');
+      const cardsAndDebts = accounts.filter(acc => acc.type === 'credit-card' || acc.type === 'debt');
+      return [...regular, ...cardsAndDebts];
+    }
     return accounts;
   }, [accounts, transactionType]);
   
@@ -214,7 +246,7 @@ export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialD
             {/* Header: Sabit */}
             <div className="p-4 pt-5 flex-shrink-0 bg-slate-50 dark:bg-white/5 border-b border-slate-100 dark:border-white/5">
                 <DialogTitle className="text-center text-lg font-bold mb-4">{initialData ? "İşlemi Düzenle" : "Yeni İşlem"}</DialogTitle>
-                <Tabs value={transactionType} onValueChange={(v) => { form.setValue('type', v as any); form.setValue('category', ''); form.setValue('accountId', undefined); }} className="w-full">
+                <Tabs value={transactionType} onValueChange={(v) => { form.setValue('type', v as any); form.setValue('category', ''); }} className="w-full">
                     <TabsList className="grid w-full grid-cols-2 h-11 rounded-xl bg-slate-200 dark:bg-black/40 p-1">
                         <TabsTrigger value="income" className="rounded-lg data-[state=active]:bg-emerald-600 data-[state=active]:text-white font-bold transition-all">Gelir</TabsTrigger>
                         <TabsTrigger value="expense" className="rounded-lg data-[state=active]:bg-rose-600 data-[state=active]:text-white font-bold transition-all">Gider</TabsTrigger>
@@ -325,7 +357,7 @@ export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialD
                             </div>
                         ))}
                     </div>
-                    {!selectedCategory && <p className="text-xs font-medium text-rose-500 ml-1">Kategori seçimi zorunludur</p>}
+                    {!selectedCategory && <p className="text-[11px] font-medium text-slate-400 ml-1">Kategori seçilmezse "Diğer" olarak kaydedilir</p>}
                 </div>
 
                 {/* Hesaba Yansıt */}
@@ -333,12 +365,15 @@ export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialD
                     <div className="p-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl space-y-3">
                         <FormField control={form.control} name="isAppliedToAccount" render={({ field }) => {
                             const acc = accounts.find(a => a.id === selectedAccountId);
-                            const isCreditCard = acc?.type === 'credit-card';
+                            const isDebt = acc?.type === 'credit-card' || acc?.type === 'debt';
+                            const helperText = isDebt
+                                ? (transactionType === 'income' ? 'Bu iade veya ödeme kart/borç bakiyesinden düşülsün mü?' : 'Bu harcama kartın veya borcun toplam tutarına eklensin mi?')
+                                : (transactionType === 'income' ? 'Bu gelir seçili hesabın bakiyesine eklensin mi?' : 'Bu harcama seçili hesap bakiyesinden düşülsün mü?');
                             return (
                                 <FormItem className="flex items-center justify-between space-y-0">
                                     <div>
-                                        <FormLabel className="text-sm font-medium">{isCreditCard ? 'Kredi Kartı Borcuna Ekle' : 'Hesap Bakiyesine Yansıt'}</FormLabel>
-                                        <p className="text-[11px] text-slate-500 mt-0.5">{isCreditCard ? 'Bu işlem kartın toplam borcuna eklensin mi?' : 'Bu işlem hesap bakiyesinden düşülsün mü?'}</p>
+                                        <FormLabel className="text-sm font-medium">{isDebt ? 'Kart / Borç Bakiyesine Yansıt' : 'Hesap Bakiyesine Yansıt'}</FormLabel>
+                                        <p className="text-[11px] text-slate-500 mt-0.5">{helperText}</p>
                                     </div>
                                     <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} /></FormControl>
                                 </FormItem>
@@ -367,40 +402,51 @@ export function NewTransactionForm({ accounts, familyMembers, onSubmit, initialD
                             Gelişmiş Seçenekler (Taksit, Şablon)
                         </AccordionTrigger>
                         <AccordionContent className="space-y-5 pt-2 pb-4">
-                            {/* Taksit ve Abonelik (Sadece Gider) */}
-                            {transactionType === 'expense' && (
-                                <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-sm space-y-3">
-                                    <FormField control={form.control} name="isRecurring" render={({ field }) => (
-                                        <FormItem className="flex items-center justify-between space-y-0">
-                                            <FormLabel className="text-sm font-medium">Sabit Gider (Abonelik vb.)</FormLabel>
+                            {/* Tekrarlı İşlem ve Taksit */}
+                            <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-sm space-y-3">
+                                <FormField control={form.control} name="isRecurring" render={({ field }) => (
+                                    <FormItem className="flex items-center justify-between space-y-0">
+                                        <div>
+                                            <FormLabel className="text-sm font-medium">
+                                                {transactionType === 'income' ? 'Sabit Gelir (Maaş, Kira vb.)' : 'Sabit Gider (Abonelik, Kira vb.)'}
+                                            </FormLabel>
+                                            <p className="text-[11px] text-slate-500">Her ay aynı gün otomatik tekrarlanır</p>
+                                        </div>
+                                        <FormControl>
+                                            <Switch
+                                                checked={field.value}
+                                                onCheckedChange={(checked) => {
+                                                    field.onChange(checked);
+                                                    if (checked) form.setValue('isInstallment', false);
+                                                }}
+                                            />
+                                        </FormControl>
+                                    </FormItem>
+                                )}/>
+                                
+                                {transactionType === 'expense' && !form.watch('isRecurring') && !initialData && (
+                                    <FormField control={form.control} name="isInstallment" render={({ field }) => (
+                                        <FormItem className="flex items-center justify-between space-y-0 pt-2 border-t border-dashed border-slate-200 dark:border-white/10">
+                                            <FormLabel className="text-sm font-medium">Taksitli İşlem</FormLabel>
                                             <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} /></FormControl>
                                         </FormItem>
                                     )}/>
-                                    
-                                    {!form.watch('isRecurring') && (
-                                        <FormField control={form.control} name="isInstallment" render={({ field }) => (
-                                            <FormItem className="flex items-center justify-between space-y-0 pt-2 border-t border-dashed border-slate-200 dark:border-white/10">
-                                                <FormLabel className="text-sm font-medium">Taksitli İşlem</FormLabel>
-                                                <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} /></FormControl>
-                                            </FormItem>
-                                        )}/>
-                                    )}
-                                    
-                                    {isInstallment && !form.watch('isRecurring') && (
-                                        <FormField control={form.control} name="installmentCount" render={({ field }) => (
-                                            <FormItem className="flex items-center gap-3 space-y-0 pt-2 border-t border-dashed border-slate-200 dark:border-white/10">
-                                                <FormLabel className="text-sm text-slate-500">Taksit Sayısı:</FormLabel>
-                                                <FormControl>
-                                                    <div className="flex items-center gap-2">
-                                                        <Input type="number" {...field} value={field.value ?? ''} className="w-16 h-8 text-center bg-slate-50 dark:bg-black/20 rounded-lg" />
-                                                        <span className="text-sm font-medium">Ay</span>
-                                                    </div>
-                                                </FormControl>
-                                            </FormItem>
-                                        )}/>
-                                    )}
-                                </div>
-                            )}
+                                )}
+                                
+                                {transactionType === 'expense' && isInstallment && !form.watch('isRecurring') && !initialData && (
+                                    <FormField control={form.control} name="installmentCount" render={({ field }) => (
+                                        <FormItem className="flex items-center gap-3 space-y-0 pt-2 border-t border-dashed border-slate-200 dark:border-white/10">
+                                            <FormLabel className="text-sm text-slate-500">Taksit Sayısı:</FormLabel>
+                                            <FormControl>
+                                                <div className="flex items-center gap-2">
+                                                    <Input type="number" min={2} max={48} {...field} value={field.value ?? ''} className="w-16 h-8 text-center bg-slate-50 dark:bg-black/20 rounded-lg" />
+                                                    <span className="text-sm font-medium">Ay</span>
+                                                </div>
+                                            </FormControl>
+                                        </FormItem>
+                                    )}/>
+                                )}
+                            </div>
 
                             {/* Şablon Olarak Kaydet */}
                             {!initialData && (

@@ -68,7 +68,10 @@ export function BudgetStatsClient() {
     }, []);
 
     const totalBalance = React.useMemo(() => 
-        accounts.reduce((sum, acc) => sum + acc.balance, 0),
+        accounts.reduce((sum, acc) => {
+            const isDebt = acc.type === 'credit-card' || acc.type === 'debt';
+            return sum + (isDebt ? -acc.balance : acc.balance);
+        }, 0),
     [accounts]);
 
     const overallStats = React.useMemo(() => {
@@ -113,12 +116,12 @@ export function BudgetStatsClient() {
             
             {/* MOBİL HEADER (APP BAR) */}
             <header className={cn("sticky top-0 z-40 w-full pt-[env(safe-area-inset-top)]", themeClasses.HEADER_BG)}>
-                <div className="flex items-center justify-between px-2 h-12 md:h-14 max-w-2xl mx-auto relative">
+                <div className="flex items-center justify-between px-4 md:px-6 h-12 md:h-16 max-w-6xl mx-auto relative">
                     <Button variant="ghost" size="icon" onClick={() => router.back()} className="text-[#007AFF] dark:text-[#0A84FF] hover:bg-transparent active:opacity-50">
                         <ChevronLeft className="w-7 h-7" />
                     </Button>
                     
-                    <h1 className="text-[17px] font-semibold tracking-tight absolute left-1/2 -translate-x-1/2">
+                    <h1 className="text-[17px] md:text-lg font-semibold tracking-tight absolute left-1/2 -translate-x-1/2">
                         Finansal Analiz
                     </h1>
 
@@ -127,10 +130,10 @@ export function BudgetStatsClient() {
                 </div>
             </header>
 
-            <div className="max-w-2xl mx-auto px-4 pt-4 relative z-10 space-y-5">
+            <div className="max-w-6xl mx-auto px-4 md:px-6 pt-5 md:pt-7 relative z-10 space-y-6">
                 
-                {/* WIDGET GRID (2x2 Mobil Uyumlu) */}
-                <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                {/* WIDGET GRID */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                     <IosStatCard 
                         icon={Wallet} 
                         title="Varlık" 
@@ -165,9 +168,9 @@ export function BudgetStatsClient() {
                     />
                 </div>
                 
-                <div className="space-y-5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     {/* Bar Chart - Gelir Gider */}
-                    <div className={cn("rounded-[24px] p-4 pt-5 flex flex-col h-[340px]", themeClasses.CARD_BG)}>
+                    <div className={cn("rounded-[24px] p-5 flex flex-col h-[340px] lg:h-[400px]", themeClasses.CARD_BG)}>
                         <div className="flex items-center gap-2 mb-4 px-1">
                             <BarChart2 className="h-5 w-5 text-[#8E8E93]" />
                             <h3 className="font-semibold text-[15px] tracking-tight">Aylık Karşılaştırma</h3>
@@ -216,7 +219,7 @@ export function BudgetStatsClient() {
                     </div>
 
                     {/* Area Chart - Trend */}
-                    <div className={cn("rounded-[24px] p-4 pt-5 flex flex-col h-[340px]", themeClasses.CARD_BG)}>
+                    <div className={cn("rounded-[24px] p-5 flex flex-col h-[340px] lg:h-[400px]", themeClasses.CARD_BG)}>
                         <div className="flex items-center gap-2 mb-4 px-1">
                             <PieChartIcon className="h-5 w-5 text-[#8E8E93]" />
                             <h3 className="font-semibold text-[15px] tracking-tight">Birikim Trendi</h3>

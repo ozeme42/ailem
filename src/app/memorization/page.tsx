@@ -227,7 +227,7 @@ export default function MemorizationPage() {
             
             {/* HEADER */}
             <div className={cn("sticky top-0 z-40 w-full", appColors.headerBg)}>
-                <div className="max-w-3xl mx-auto px-4 py-3 md:py-4">
+                <div className="max-w-6xl mx-auto px-4 md:px-6 py-3 md:py-4">
                     <div className="flex items-center justify-between gap-4">
                         <div className="flex items-center gap-3">
                             <div className="bg-gradient-to-br from-indigo-500 to-purple-600 p-2.5 rounded-2xl shadow-sm text-white">
@@ -241,7 +241,10 @@ export default function MemorizationPage() {
 
                         {/* Actions */}
                         <div className="flex items-center gap-2">
-                             <DropdownMenu>
+                            <Button onClick={() => handleOpenForm(null)} className="hidden sm:inline-flex rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 shadow-sm">
+                                <Plus className="mr-1.5 h-4 w-4" /> Yeni Ezber
+                            </Button>
+                            <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                     <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                         <Plus className="h-5 w-5" />
@@ -320,39 +323,41 @@ export default function MemorizationPage() {
             </div>
 
             {/* CONTENT AREA */}
-            <div className="flex-1 max-w-3xl mx-auto w-full px-4 mt-6">
+            <div className="flex-1 max-w-6xl mx-auto w-full px-4 md:px-6 mt-6">
                 
-                {/* SEGMENTED CONTROL / TABS */}
-                <div className="flex bg-slate-200/50 dark:bg-slate-800/50 p-1 rounded-2xl mb-6 shadow-inner">
-                    <button 
-                        onClick={() => setActiveTab('personal')}
-                        className={cn(
-                            "flex-1 py-2.5 text-sm font-bold rounded-[14px] transition-all",
-                            activeTab === 'personal' ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm" : "text-slate-500 dark:text-slate-400"
-                        )}
-                    >
-                        Benim Listem
-                    </button>
-                    <button 
-                        onClick={() => setActiveTab('library')}
-                        className={cn(
-                            "flex-1 py-2.5 text-sm font-bold rounded-[14px] transition-all",
-                            activeTab === 'library' ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm" : "text-slate-500 dark:text-slate-400"
-                        )}
-                    >
-                        Tüm Kütüphane
-                    </button>
-                </div>
+                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+                    {/* SEGMENTED CONTROL / TABS */}
+                    <div className="flex bg-slate-200/50 dark:bg-slate-800/50 p-1 rounded-2xl shadow-inner md:w-96 shrink-0">
+                        <button 
+                            onClick={() => setActiveTab('personal')}
+                            className={cn(
+                                "flex-1 py-2.5 text-sm font-bold rounded-[14px] transition-all",
+                                activeTab === 'personal' ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm" : "text-slate-500 dark:text-slate-400"
+                            )}
+                        >
+                            Benim Listem
+                        </button>
+                        <button 
+                            onClick={() => setActiveTab('library')}
+                            className={cn(
+                                "flex-1 py-2.5 text-sm font-bold rounded-[14px] transition-all",
+                                activeTab === 'library' ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm" : "text-slate-500 dark:text-slate-400"
+                            )}
+                        >
+                            Tüm Kütüphane
+                        </button>
+                    </div>
 
-                {/* SEARCH */}
-                <div className="relative mb-6">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
-                    <Input
-                        placeholder="Sure veya dua ara..."
-                        className="pl-11 h-12 rounded-2xl bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-sm text-base"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                    />
+                    {/* SEARCH */}
+                    <div className="relative flex-1 max-w-md md:ml-auto">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
+                        <Input
+                            placeholder="Sure veya dua ara..."
+                            className="pl-11 h-12 rounded-2xl bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-sm text-base"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                    </div>
                 </div>
 
                 {/* TAB CONTENT */}
@@ -381,9 +386,11 @@ export default function MemorizationPage() {
                         </div>
 
                         {personalTab === 'pending' && (
-                            <div className="space-y-3">
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                                 {personalItems.filter(item => !memberProgressMap.get(`${item.id}_${selectedMember?.id}`)).length === 0 ? (
-                                    <EmptyState message="Bekleyen ezberiniz bulunmuyor. Kütüphane sekmesinden yeni ezberler ekleyebilirsiniz." />
+                                    <div className="col-span-full">
+                                        <EmptyState message="Bekleyen ezberiniz bulunmuyor. Kütüphane sekmesinden yeni ezberler ekleyebilirsiniz." />
+                                    </div>
                                 ) : (
                                     personalItems.filter(item => !memberProgressMap.get(`${item.id}_${selectedMember?.id}`)).map(item => (
                                         <ListItemCard 
@@ -400,9 +407,11 @@ export default function MemorizationPage() {
                         )}
 
                         {personalTab === 'completed' && (
-                            <div className="space-y-3">
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                                 {personalItems.filter(item => memberProgressMap.get(`${item.id}_${selectedMember?.id}`)).length === 0 ? (
-                                    <EmptyState message="Henüz tamamladığınız bir ezber bulunmuyor." />
+                                    <div className="col-span-full">
+                                        <EmptyState message="Henüz tamamladığınız bir ezber bulunmuyor." />
+                                    </div>
                                 ) : (
                                     personalItems.filter(item => memberProgressMap.get(`${item.id}_${selectedMember?.id}`)).map(item => (
                                         <ListItemCard 
@@ -430,7 +439,7 @@ export default function MemorizationPage() {
                                     <h2 className={cn("text-xs font-black uppercase tracking-widest px-2 mb-1", appColors.textMuted)}>
                                         {shelfName} <span className="opacity-50 ml-1">({shelfItems.length})</span>
                                     </h2>
-                                    <div className="space-y-3">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                                         {shelfItems.map(item => {
                                             const isAdded = memberProgressMap.has(`${item.id}_${selectedMember?.id}`);
                                             return (

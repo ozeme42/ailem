@@ -168,24 +168,26 @@ export default function CaloriesPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-24">
-      <div className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
-            <ChevronLeft className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-          </Link>
-          <div>
-            <h1 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <Activity className="w-5 h-5 text-rose-500" /> Kalori & Sağlık
-            </h1>
-            <p className="text-xs text-slate-500">Günlük beslenme, makro ve egzersiz takibi</p>
+      <div className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-4 md:px-6 py-3">
+        <div className="max-w-6xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+              <ChevronLeft className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+            </Link>
+            <div>
+              <h1 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Activity className="w-5 h-5 text-rose-500" /> Kalori & Sağlık
+              </h1>
+              <p className="text-xs text-slate-500">Günlük beslenme, makro ve egzersiz takibi</p>
+            </div>
           </div>
+          <Button onClick={() => setModalOpen(true)} className="rounded-full bg-rose-500 hover:bg-rose-600 text-white font-bold gap-1.5">
+            <Plus className="w-4 h-4" /> Kayıt Ekle
+          </Button>
         </div>
-        <Button onClick={() => setModalOpen(true)} className="rounded-full bg-rose-500 hover:bg-rose-600 text-white font-bold gap-1.5">
-          <Plus className="w-4 h-4" /> Kayıt Ekle
-        </Button>
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 pt-5 space-y-5">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-6 space-y-6">
         {/* Tabs & Date Nav */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex bg-white dark:bg-slate-900 p-1 rounded-2xl border border-slate-200 dark:border-slate-800">
@@ -222,77 +224,84 @@ export default function CaloriesPage() {
           </div>
         </div>
 
-        {/* Summary Card */}
-        {(() => {
-          const stats = activeTab === "daily" ? calculated : activeTab === "weekly" ? weeklyCalculated : monthlyCalculated;
-          return (
-            <div className="bg-gradient-to-br from-rose-500 to-orange-500 rounded-3xl p-6 text-white shadow-lg grid grid-cols-3 gap-4">
-              <div>
-                <p className="text-xs font-bold text-white/80 uppercase">Net Kalori</p>
-                <p className="text-3xl font-black mt-1">{stats.net} kcal</p>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white/80 uppercase">Alınan</p>
-                <p className="text-2xl font-black mt-1">+{stats.taken} kcal</p>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white/80 uppercase">Yakılan</p>
-                <p className="text-2xl font-black mt-1">-{stats.burned} kcal</p>
-              </div>
-            </div>
-          );
-        })()}
-
-        {activeTab === "daily" && (
-          <>
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                { label: "Protein", value: `${calculated.protein} g`, color: "text-blue-600" },
-                { label: "Karbonhidrat", value: `${calculated.carbs} g`, color: "text-amber-600" },
-                { label: "Yağ", value: `${calculated.fat} g`, color: "text-emerald-600" },
-              ].map((m) => (
-                <div key={m.label} className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 text-center">
-                  <p className="text-xs font-bold text-slate-400 uppercase">{m.label}</p>
-                  <p className={cn("text-xl font-black mt-1", m.color)}>{m.value}</p>
+        {/* Main Content Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Summary & Macros */}
+          <div className={cn("space-y-4", activeTab === "daily" ? "lg:col-span-5 lg:sticky lg:top-24" : "lg:col-span-12")}>
+            {(() => {
+              const stats = activeTab === "daily" ? calculated : activeTab === "weekly" ? weeklyCalculated : monthlyCalculated;
+              return (
+                <div className="bg-gradient-to-br from-rose-500 to-orange-500 rounded-3xl p-6 text-white shadow-lg grid grid-cols-3 gap-4">
+                  <div>
+                    <p className="text-xs font-bold text-white/80 uppercase">Net Kalori</p>
+                    <p className="text-2xl md:text-3xl font-black mt-1">{stats.net} kcal</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-white/80 uppercase">Alınan</p>
+                    <p className="text-xl md:text-2xl font-black mt-1">+{stats.taken} kcal</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-white/80 uppercase">Yakılan</p>
+                    <p className="text-xl md:text-2xl font-black mt-1">-{stats.burned} kcal</p>
+                  </div>
                 </div>
-              ))}
-            </div>
+              );
+            })()}
 
-            <div className="space-y-3">
+            {activeTab === "daily" && (
+              <div className="grid grid-cols-3 gap-3">
+                {[
+                  { label: "Protein", value: `${calculated.protein} g`, color: "text-blue-600" },
+                  { label: "Karbonhidrat", value: `${calculated.carbs} g`, color: "text-amber-600" },
+                  { label: "Yağ", value: `${calculated.fat} g`, color: "text-emerald-600" },
+                ].map((m) => (
+                  <div key={m.label} className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 text-center shadow-sm">
+                    <p className="text-xs font-bold text-slate-400 uppercase">{m.label}</p>
+                    <p className={cn("text-xl font-black mt-1", m.color)}>{m.value}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {activeTab === "daily" && (
+            <div className="lg:col-span-7 space-y-3">
               {entries.length === 0 ? (
-                <div className="bg-white dark:bg-slate-900 rounded-3xl p-10 text-center border border-slate-200 dark:border-slate-800 text-slate-400">
+                <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-800 text-slate-400">
                   Bu gün için henüz öğün veya egzersiz kaydı yok.
                 </div>
               ) : (
-                entries.map((item) => (
-                  <div key={item.id} className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center", item.type === "food" ? "bg-rose-50 text-rose-500" : "bg-emerald-50 text-emerald-500")}>
-                        {item.type === "food" ? <UtensilsCrossed className="w-5 h-5" /> : <Flame className="w-5 h-5" />}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3.5">
+                  {entries.map((item) => (
+                    <div key={item.id} className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-sm">
+                      <div className="flex items-center gap-3 min-w-0 pr-2">
+                        <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center shrink-0", item.type === "food" ? "bg-rose-50 text-rose-500" : "bg-emerald-50 text-emerald-500")}>
+                          {item.type === "food" ? <UtensilsCrossed className="w-5 h-5" /> : <Flame className="w-5 h-5" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 dark:text-white truncate">{item.name}</p>
+                          {item.type === "food" && (
+                            <p className="text-xs text-slate-500 truncate">
+                              P: {item.protein || 0}g · K: {item.carbs || 0}g · Y: {item.fat || 0}g
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div>
-                        <p className="font-bold text-slate-900 dark:text-white">{item.name}</p>
-                        {item.type === "food" && (
-                          <p className="text-xs text-slate-500">
-                            P: {item.protein || 0}g · K: {item.carbs || 0}g · Y: {item.fat || 0}g
-                          </p>
-                        )}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={cn("font-black text-sm", item.type === "food" ? "text-rose-600" : "text-emerald-600")}>
+                          {item.type === "food" ? "+" : "-"}{item.calories} kcal
+                        </span>
+                        <button onClick={() => handleDeleteEntry(item.id)} className="text-slate-400 hover:text-rose-500 p-1">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className={cn("font-black", item.type === "food" ? "text-rose-600" : "text-emerald-600")}>
-                        {item.type === "food" ? "+" : "-"}{item.calories} kcal
-                      </span>
-                      <button onClick={() => handleDeleteEntry(item.id)} className="text-slate-400 hover:text-rose-500">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  ))}
+                </div>
               )}
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>

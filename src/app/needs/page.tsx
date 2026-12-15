@@ -393,7 +393,7 @@ export default function NeedsPage() {
                         <ArrowLeft className="h-5 w-5 mr-2" /> Geri
                      </Button>
                 </div>
-                 <form onSubmit={handleAddItem} className="relative w-full">
+                 <form onSubmit={handleAddItem} className="relative w-full max-w-2xl">
                     <Input 
                         value={newItemName} 
                         onChange={(e) => setNewItemName(e.target.value)} 
@@ -418,31 +418,31 @@ export default function NeedsPage() {
                 </form>
             </PageHeader>
             
-             <div className={cn("flex-grow flex flex-col min-h-0", "-mx-4 sm:mx-0")}>
+             <div className="flex-grow flex flex-col min-h-0 max-w-6xl w-full mx-auto px-0 sm:px-4 md:px-6 pt-2">
                 <Tabs defaultValue="pending" className="flex-grow flex flex-col min-h-0">
-                    <TabsList className="flex w-full h-auto flex-shrink-0 bg-background p-0 rounded-none">
-                        <TabsTrigger value="pending" className="flex-1 text-base rounded-none data-[state=active]:border-b-primary data-[state=active]:shadow-none border-b-2 border-b-transparent">Alınacaklar ({(pendingItems || []).filter(i => !i.isBought).length})</TabsTrigger>
+                    <TabsList className="flex w-full max-w-md mx-auto h-auto flex-shrink-0 bg-background p-0 rounded-none sm:rounded-xl sm:border mb-3">
+                        <TabsTrigger value="pending" className="flex-1 text-base rounded-none sm:rounded-l-xl data-[state=active]:border-b-primary data-[state=active]:shadow-none border-b-2 border-b-transparent">Alınacaklar ({(pendingItems || []).filter(i => !i.isBought).length})</TabsTrigger>
                         <Separator orientation="vertical" className="h-6 self-center" />
-                        <TabsTrigger value="bought" className="flex-1 text-base rounded-none data-[state=active]:border-b-primary data-[state=active]:shadow-none border-b-2 border-b-transparent">Alınanlar ({boughtItems.length})</TabsTrigger>
+                        <TabsTrigger value="bought" className="flex-1 text-base rounded-none sm:rounded-r-xl data-[state=active]:border-b-primary data-[state=active]:shadow-none border-b-2 border-b-transparent">Alınanlar ({boughtItems.length})</TabsTrigger>
                     </TabsList>
-                    <TabsContent value="pending" className="flex-grow bg-sky-50 dark:bg-sky-900/20">
-                        <div className="divide-y divide-sky-200 dark:divide-sky-800">
+                    <TabsContent value="pending" className="flex-grow bg-sky-50/70 dark:bg-sky-900/15 sm:rounded-3xl sm:border p-2 md:p-5">
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                             {sortedPendingCategories.map(([category, items]) => (
-                                <div key={category} className="px-4">
-                                    {category !== 'Diğer' && <h3 className="font-semibold text-base py-3">{category}</h3>}
-                                    <div className="divide-y divide-sky-200 dark:divide-sky-800">
+                                <div key={category} className="bg-white dark:bg-slate-900/80 rounded-2xl p-4 shadow-sm border border-sky-100 dark:border-sky-800/40">
+                                    <h3 className="font-bold text-sm uppercase tracking-wider text-sky-700 dark:text-sky-300 pb-2 mb-1 border-b border-sky-100 dark:border-sky-800/40">{category}</h3>
+                                    <div className="divide-y divide-sky-100 dark:divide-sky-800/40">
                                       {items.map((item, index) => (
-                                          <div key={item.id} className="flex items-center gap-4 py-3 group">
-                                              <Checkbox id={item.id} checked={item.isBought} onCheckedChange={() => toggleShoppingListItemStatusInList(selectedList!.id, item.id)} className="size-6 rounded-md" />
-                                              <label htmlFor={item.id} className={cn("font-semibold flex-grow cursor-pointer", item.isBought && "line-through text-muted-foreground")}>{item.name}</label>
+                                          <div key={item.id} className="flex items-center gap-3 py-2.5 group">
+                                              <Checkbox id={item.id} checked={item.isBought} onCheckedChange={() => toggleShoppingListItemStatusInList(selectedList!.id, item.id)} className="size-5 rounded-md" />
+                                              <label htmlFor={item.id} className={cn("font-semibold text-sm flex-grow cursor-pointer", item.isBought && "line-through text-muted-foreground")}>{item.name}</label>
                                               <div className={cn("flex-shrink-0 flex items-center gap-1 transition-opacity", (item.isBought || 'group-hover:opacity-100') ? 'opacity-100' : 'opacity-0')}>
                                                   {item.isBought && (
                                                       <>
-                                                      <Separator orientation="vertical" className="h-6 mx-1" />
+                                                      <Separator orientation="vertical" className="h-5 mx-1" />
                                                       <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => moveItemToBought(selectedList!.id, item.id)}>
                                                         <Check className="h-4 w-4" />
                                                       </Button>
-                                                      <Separator orientation="vertical" className="h-6 mx-1" />
+                                                      <Separator orientation="vertical" className="h-5 mx-1" />
                                                       </>
                                                   )}
                                                   <AlertDialog>
@@ -462,33 +462,31 @@ export default function NeedsPage() {
                             ))}
                         </div>
                     </TabsContent>
-                    <TabsContent value="bought" className="flex-grow bg-sky-50 dark:bg-sky-900/20">
+                    <TabsContent value="bought" className="flex-grow bg-sky-50/70 dark:bg-sky-900/15 sm:rounded-3xl sm:border p-2 md:p-5">
                         {boughtItems.length === 0 ? (
                         <div className="text-center py-16 text-muted-foreground">
                                 <p>Henüz alınan bir ürün yok.</p>
                             </div>
                         ) : (
-                        <div>
-                             <div className="divide-y divide-sky-200 dark:divide-sky-800">
-                                {sortedBoughtCategories.map(([category, items]) => (
-                                    <div key={category} className="px-4">
-                                        {category !== 'Diğer' && <h3 className="font-semibold text-base py-3">{category}</h3>}
-                                        <div className="divide-y divide-sky-200 dark:divide-sky-800">
-                                            {items.map((item) => (
-                                                <div key={item.id} className="flex items-center gap-4 py-3 group">
-                                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => moveItemToPending(selectedList.id, item.id)} title="Tekrar ekle">
-                                                        <Repeat className="h-4 w-4"/>
-                                                    </Button>
-                                                    <p className="font-semibold flex-grow line-through text-muted-foreground">{item.name}</p>
-                                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive/70 hover:text-destructive opacity-0 group-hover:opacity-100" onClick={() => deleteShoppingListItemFromList(selectedList.id, item.id, true)} title="Kalıcı olarak sil">
-                                                        <Trash2 className="h-4 w-4"/>
-                                                    </Button>
-                                                </div>
-                                            ))}
-                                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {sortedBoughtCategories.map(([category, items]) => (
+                                <div key={category} className="bg-white dark:bg-slate-900/80 rounded-2xl p-4 shadow-sm border border-sky-100 dark:border-sky-800/40">
+                                    <h3 className="font-bold text-sm uppercase tracking-wider text-sky-700 dark:text-sky-300 pb-2 mb-1 border-b border-sky-100 dark:border-sky-800/40">{category}</h3>
+                                    <div className="divide-y divide-sky-100 dark:divide-sky-800/40">
+                                        {items.map((item) => (
+                                            <div key={item.id} className="flex items-center gap-3 py-2.5 group">
+                                                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" onClick={() => moveItemToPending(selectedList.id, item.id)} title="Tekrar ekle">
+                                                    <Repeat className="h-4 w-4"/>
+                                                </Button>
+                                                <p className="font-semibold text-sm flex-grow line-through text-muted-foreground">{item.name}</p>
+                                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70 hover:text-destructive opacity-0 group-hover:opacity-100" onClick={() => deleteShoppingListItemFromList(selectedList.id, item.id, true)} title="Kalıcı olarak sil">
+                                                    <Trash2 className="h-4 w-4"/>
+                                                </Button>
+                                            </div>
+                                        ))}
                                     </div>
-                                ))}
-                            </div>
+                                </div>
+                            ))}
                         </div>
                         )}
                     </TabsContent>
@@ -499,9 +497,13 @@ export default function NeedsPage() {
   }
 
   return (
-    <div className="space-y-6">
-        <PageHeader title="Listelerim" />
-        <div className="space-y-2">
+    <div className="space-y-6 max-w-6xl mx-auto px-4 md:px-6 pb-20">
+        <PageHeader title="Listelerim">
+            <Button onClick={() => { setEditingList(null); setListDialogOpen(true); }} className="hidden md:inline-flex bg-white text-slate-900 hover:bg-white/90 font-bold rounded-full shadow-md">
+                <Plus className="h-4 w-4 mr-1.5" /> Yeni Liste
+            </Button>
+        </PageHeader>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {shoppingLists.length > 0 ? (
                 shoppingLists.map((list, index) => {
                     const color = brightColors[index % brightColors.length];
@@ -517,14 +519,14 @@ export default function NeedsPage() {
                     )
                 })
             ) : (
-                <div className="md:col-span-2 text-center text-muted-foreground py-16 flex flex-col items-center justify-center border-2 border-dashed rounded-lg bg-background">
+                <div className="col-span-full text-center text-muted-foreground py-16 flex flex-col items-center justify-center border-2 border-dashed rounded-2xl bg-background">
                     <ShoppingCart className="mx-auto h-12 w-12 text-muted-foreground/50" />
                     <p className="mt-4 text-md">Henüz alışveriş listeniz yok.</p>
                     <p className="text-sm">Başlamak için aşağıdaki butona tıklayarak yeni bir liste oluşturun.</p>
                 </div>
             )}
         </div>
-        <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-6 z-10">
+        <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-6 z-10 md:hidden">
             <Button className="rounded-full w-16 h-16 shadow-lg bg-orange-500 hover:bg-orange-600" size="icon" onClick={() => { setEditingList(null); setListDialogOpen(true); }}>
                 <Plus className="h-8 w-8"/>
             </Button>

@@ -283,8 +283,8 @@ export default function PrayersPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans pb-24">
       {/* Header */}
-      <div className="bg-white/80 dark:bg-[#0d131f]/80 backdrop-blur-xl border-b border-slate-200 dark:border-white/5 sticky top-0 z-40 px-6 py-4">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
+      <div className="bg-white/80 dark:bg-[#0d131f]/80 backdrop-blur-xl border-b border-slate-200 dark:border-white/5 sticky top-0 z-40 px-4 md:px-6 py-4">
+        <div className="max-w-6xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-md">
               <Moon className="w-5 h-5" />
@@ -307,7 +307,7 @@ export default function PrayersPage() {
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 md:px-6 mt-6 space-y-6">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 mt-6 space-y-6">
         {/* Family Member Chips */}
         {familyMembers.length > 0 && (
           <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
@@ -333,7 +333,7 @@ export default function PrayersPage() {
         )}
 
         {/* Tab Selector */}
-        <div className="bg-slate-200/60 dark:bg-white/5 p-1 rounded-2xl flex max-w-lg mx-auto">
+        <div className="bg-slate-200/60 dark:bg-white/5 p-1 rounded-2xl flex max-w-2xl mx-auto">
           <button
             onClick={() => setActiveTab('daily')}
             className={cn("flex-1 py-2.5 text-xs font-extrabold rounded-xl transition-all cursor-pointer", activeTab === 'daily' ? "bg-white dark:bg-[#131926] shadow-sm text-emerald-600 dark:text-emerald-400" : "text-slate-500")}
@@ -362,19 +362,28 @@ export default function PrayersPage() {
 
         {/* TAB 1: 5 VAKİT NAMAZ */}
         {activeTab === 'daily' && (
-          <div className="space-y-4">
-            {/* Prayer Times Grid Header */}
-            <div className="grid grid-cols-6 gap-2 bg-white dark:bg-[#131926] p-4 rounded-3xl border border-slate-200 dark:border-white/5 shadow-sm text-center">
-              {prayerTimes.map((pt) => (
-                <div key={pt.id} className="space-y-1">
-                  <p className="text-[10px] font-bold text-slate-400 uppercase">{pt.name}</p>
-                  <p className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200">{pt.time}</p>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Prayer Times Card */}
+            <div className="lg:col-span-4 lg:sticky lg:top-24 bg-white dark:bg-[#131926] p-4 md:p-5 rounded-3xl border border-slate-200 dark:border-white/5 shadow-sm">
+              <div className="hidden lg:flex items-center justify-between mb-4 pb-3 border-b border-slate-100 dark:border-white/5">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">Vakit Saatleri</h3>
+                  <p className="text-[11px] font-semibold text-slate-500">{selectedCityObj.name}</p>
                 </div>
-              ))}
+                <Clock className="w-4 h-4 text-emerald-500" />
+              </div>
+              <div className="grid grid-cols-6 lg:grid-cols-2 gap-2 lg:gap-3 text-center">
+                {prayerTimes.map((pt) => (
+                  <div key={pt.id} className="space-y-1 lg:p-3 lg:rounded-2xl lg:bg-slate-50 lg:dark:bg-white/5">
+                    <p className="text-[10px] font-bold text-slate-400 uppercase">{pt.name}</p>
+                    <p className="text-xs sm:text-sm lg:text-base font-black text-slate-800 dark:text-slate-200">{pt.time}</p>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* 5 Vakit Cards */}
-            <div className="space-y-3">
+            <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {PRAYERS.map((p) => {
                 const IconComponent = p.icon;
                 const completedList: string[] = prayerData.completions[dateKey] || [];
@@ -385,27 +394,27 @@ export default function PrayersPage() {
                     key={p.id}
                     onClick={() => handleTogglePrayer(p.name)}
                     className={cn(
-                      "p-5 rounded-3xl border transition-all cursor-pointer flex items-center justify-between group",
+                      "p-5 rounded-3xl border transition-all cursor-pointer flex items-center justify-between group hover:-translate-y-0.5",
                       isCompleted
                         ? "bg-emerald-50/80 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 shadow-sm"
                         : "bg-white dark:bg-[#131926] border-slate-200 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/10"
                     )}
                   >
-                    <div className="flex items-center gap-4">
-                      <div className={cn("w-12 h-12 rounded-2xl flex items-center justify-center font-bold", p.accent, p.color)}>
+                    <div className="flex items-center gap-4 min-w-0 pr-2">
+                      <div className={cn("w-12 h-12 rounded-2xl flex items-center justify-center font-bold shrink-0", p.accent, p.color)}>
                         <IconComponent className="w-6 h-6" />
                       </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-lg font-bold text-slate-900 dark:text-white">{p.name} Namazı</h3>
-                          <Badge variant="outline" className="text-[10px] rounded-full">{p.rakats}</Badge>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-bold text-slate-900 dark:text-white truncate">{p.name} Namazı</h3>
+                          <Badge variant="outline" className="text-[10px] rounded-full shrink-0">{p.rakats}</Badge>
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">{p.subtitle}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5 line-clamp-2">{p.subtitle}</p>
                       </div>
                     </div>
 
                     <div className={cn(
-                      "w-9 h-9 rounded-2xl flex items-center justify-center border-2 transition-all",
+                      "w-9 h-9 rounded-2xl flex items-center justify-center border-2 transition-all shrink-0",
                       isCompleted
                         ? "bg-emerald-500 border-emerald-500 text-white scale-110 shadow-sm"
                         : "border-slate-200 dark:border-white/10 group-hover:border-emerald-400"
@@ -421,7 +430,7 @@ export default function PrayersPage() {
 
         {/* TAB 2: NAFİLE NAMAZLAR */}
         {activeTab === 'nafile' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {NAFILE_PRAYERS.map((n) => {
               const IconComp = n.icon;
               const completedList: string[] = prayerData.nafileCompletions[dateKey] || [];
@@ -464,27 +473,27 @@ export default function PrayersPage() {
 
         {/* TAB 3: ZİKİRMATİK */}
         {activeTab === 'dhikr' && (
-          <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             {/* Active Dhikr Selector Card */}
-            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 rounded-3xl shadow-xl flex items-center justify-between">
+            <div className="lg:col-span-5 bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 md:p-8 rounded-3xl shadow-xl flex flex-col justify-between gap-6">
               <div>
                 <p className="text-xs font-bold text-emerald-100 uppercase tracking-widest">Seçili Zikir</p>
-                <h3 className="text-2xl font-black mt-1">{activeDhikr.tr}</h3>
-                <p className="text-xl font-medium opacity-90 mt-1">{activeDhikr.text}</p>
-                <p className="text-xs text-emerald-100/80 mt-2 font-medium">{activeDhikr.desc}</p>
+                <h3 className="text-2xl md:text-3xl font-black mt-1">{activeDhikr.tr}</h3>
+                <p className="text-xl md:text-2xl font-medium opacity-90 mt-2">{activeDhikr.text}</p>
+                <p className="text-xs md:text-sm text-emerald-100/80 mt-3 font-medium">{activeDhikr.desc}</p>
               </div>
 
               <Button
                 variant="secondary"
                 onClick={() => setIsDhikrSelectModalOpen(true)}
-                className="rounded-2xl bg-white/20 hover:bg-white/30 text-white border border-white/30 font-bold text-xs"
+                className="w-full sm:w-auto self-start rounded-2xl bg-white/20 hover:bg-white/30 text-white border border-white/30 font-bold text-xs px-5 py-2.5"
               >
                 Zikir Değiştir
               </Button>
             </div>
 
             {/* Interactive Dhikr Counter */}
-            <div className="bg-white dark:bg-[#131926] rounded-3xl p-8 border border-slate-200 dark:border-white/5 shadow-sm text-center flex flex-col items-center justify-center space-y-6">
+            <div className="lg:col-span-7 bg-white dark:bg-[#131926] rounded-3xl p-8 border border-slate-200 dark:border-white/5 shadow-sm text-center flex flex-col items-center justify-center space-y-6">
               <div className="flex items-center gap-6">
                 <div className="text-center">
                   <p className="text-[10px] font-bold text-slate-400 uppercase">Tur</p>
@@ -525,7 +534,7 @@ export default function PrayersPage() {
               <p className="text-xs text-slate-500 font-medium">Eksik namazlarınızı takip edin ve kıldıkça düşürün.</p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {[
                 { key: 'fajr', label: 'Sabah Kazası' },
                 { key: 'dhuhr', label: 'Öğle Kazası' },
