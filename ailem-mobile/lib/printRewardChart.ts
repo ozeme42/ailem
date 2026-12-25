@@ -25,7 +25,7 @@ export const generateRewardChartHTML = (
   const rewardTitle = target?.bigRewardTitle || settings.bigRewardTitle || 'Büyük Ödül';
   const rewardEmoji = target?.bigRewardEmoji || settings.bigRewardEmoji || '🎁';
   const stickersNeeded = Math.min(20, Math.max(1, target?.stickersPerBigReward || settings.stickersPerBigReward || 10));
-  const starsPerSticker = Math.max(1, settings.starsPerSticker || 10);
+  const starsPerSticker = Math.max(1, settings.starsPerSticker || 20);
   const stickerEmoji = settings.stickerEmoji || '🌟';
   const levelInfo = getLevelInfo(member.totalStarsEarned || 0);
 

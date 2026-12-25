@@ -67,7 +67,22 @@ function BookCoverImage({
         end={{ x: 1, y: 1 }}
         style={[styles.fallbackBox, style]}
       >
+        <LinearGradient
+          colors={['rgba(255,255,255,0.24)', 'rgba(255,255,255,0)']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.sheen}
+          pointerEvents="none"
+        />
+        <LinearGradient
+          colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.28)']}
+          start={{ x: 0, y: 0.4 }}
+          end={{ x: 0, y: 1 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
         <View style={styles.spineStripe} />
+        <View style={styles.spineHighlight} />
         <View style={styles.fallbackInner}>
           <View style={styles.iconCircle}>
             <BookOpen size={compact ? 14 : 18} color="#FFFFFF" />
@@ -125,13 +140,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  sheen: {
+    position: 'absolute',
+    top: -24,
+    left: -24,
+    width: '90%',
+    height: '80%',
+    transform: [{ rotate: '-18deg' }],
+  },
   spineStripe: {
     position: 'absolute',
     left: 0,
     top: 0,
     bottom: 0,
     width: 6,
-    backgroundColor: 'rgba(0,0,0,0.22)',
+    backgroundColor: 'rgba(0,0,0,0.24)',
+  },
+  spineHighlight: {
+    position: 'absolute',
+    left: 6,
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: 'rgba(255,255,255,0.22)',
   },
   fallbackInner: {
     flex: 1,
@@ -148,6 +179,8 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -157,6 +190,10 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     textAlign: 'center',
     lineHeight: 14.5,
+    letterSpacing: 0.1,
+    textShadowColor: 'rgba(0,0,0,0.25)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   fallbackTitleCompact: {
     fontSize: 10,
@@ -164,7 +201,7 @@ const styles = StyleSheet.create({
   },
   fallbackAuthor: {
     color: 'rgba(255,255,255,0.82)',
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '600',
     textAlign: 'center',
   },

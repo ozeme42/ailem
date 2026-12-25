@@ -1,61 +1,93 @@
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Dimensions } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useEffect, useState, useMemo } from 'react';
-import { useRouter, Stack } from 'expo-router';
-import { ChevronLeft, Wallet, Banknote, TrendingUp, TrendingDown, BarChart2, PieChart } from 'lucide-react-native';
-import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval, parseISO } from 'date-fns';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Dimensions,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  BarChart2,
+  Banknote,
+  PieChart,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { format, subMonths } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { LineChart } from 'react-native-chart-kit';
 
-import { onTransactionsUpdate, onAccountsUpdate } from '../lib/dataService';
-import { Account, Transaction, getTransactionsForMonth } from '../lib/data';
+import { onAccountsUpdate, onTransactionsUpdate } from '../lib/dataService';
+import { getTransactionsForMonth } from '../lib/data';
+import type { Account, Transaction } from '../lib/data';
+import { useAppTheme } from '../constants/theme';
+import {
+  AppButton,
+  Card,
+  EmptyState,
+  IconTile,
+  ScreenHeader,
+  SectionHeader,
+} from '../components/ui';
 
-const { width } = Dimensions.get('window');
+const EMERALD = '#10b981';
+const ROSE = '#ef4444';
+const SKY = '#0ea5e9';
+const AMBER = '#f59e0b';
 
-// iOS Style Theme Colors
-const theme = {
-  bg: 'bg-[#F2F2F7] dark:bg-black',
-  card: 'bg-white dark:bg-[#1C1C1E]',
-  textMain: 'text-[#1C1C1E] dark:text-white',
-  textMuted: 'text-[#8E8E93] dark:text-[#EBEBF5]/60',
-  gelir: '#34C759',
-  gider: '#FF3B30',
-  bakiye: '#007AFF',
-};
-
-const IosStatCard = ({ icon: Icon, title, value, subtext, colorHex, bgHex }: any) => (
-  <View className={`flex-1 ${theme.card} p-4 rounded-[22px] shadow-sm min-h-[120px] justify-between`}>
-    <View className="flex-row items-center gap-2 mb-2">
-      <View style={{ backgroundColor: bgHex }} className="w-7 h-7 rounded-full items-center justify-center">
-        <Icon size={16} color={colorHex} />
-      </View>
-      <Text className={`${theme.textMuted} font-medium text-[11px] uppercase tracking-wide`}>{title}</Text>
-    </View>
-    <View>
-      <Text className={`${theme.textMain} text-[19px] font-bold tracking-tight mb-1`} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-      <Text style={{ color: colorHex }} className="text-[10px] font-medium">{subtext}</Text>
-    </View>
-  </View>
-);
+function formatMoney(value: number): string {
+  return `₺${Math.round(Number(value) || 0).toLocaleString('tr-TR')}`;
+}
 
 export default function BudgetReportsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { theme, isDark, colors } = useAppTheme();
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
 
   useEffect(() => {
-    let unsubs: any[] = [];
-    unsubs.push(onTransactionsUpdate(data => {
-      setTransactions(data);
+    let unsubs: Array<(() => void) | undefined> = [];
+    setLoading(true);
+    try {
+      unsubs.push(
+        onTransactionsUpdate((data) => {
+          setTransactions(data || []);
+          setLoading(false);
+          setRefreshing(false);
+        })
+      );
+      unsubs.push(
+        onAccountsUpdate((data) => {
+          setAccounts(data || []);
+          setRefreshing(false);
+        })
+      );
+    } catch (e) {
+      console.error('Error fetching budget reports:', e);
       setLoading(false);
-    }));
-    unsubs.push(onAccountsUpdate(data => setAccounts(data)));
-    
-    return () => unsubs.forEach(u => typeof u === 'function' && u());
+      setRefreshing(false);
+    }
+    return () => {
+      unsubs.forEach((u) => {
+        if (typeof u === 'function') u();
+      });
+    };
+  }, [refreshNonce]);
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    setRefreshNonce((n) => n + 1);
+    setTimeout(() => setRefreshing(false), 1200);
   }, []);
 
-  // Balance
   const totalBalance = useMemo(() => {
     const assets = accounts
       .filter((a) => a.type === 'cash' || a.type === 'bank' || a.type === 'other')
@@ -66,20 +98,23 @@ export default function BudgetReportsScreen() {
     return assets - debts;
   }, [accounts]);
 
-  // Generate last 6 months stats (including recurring transactions)
   const monthlyStats = useMemo(() => {
     const stats = [];
     for (let i = 5; i >= 0; i--) {
       const d = subMonths(new Date(), i);
       const monthStr = format(d, 'yyyy-MM');
       const mtx = getTransactionsForMonth(transactions, monthStr, accounts);
-      const income = mtx.filter(t => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const expense = mtx.filter(t => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const income = mtx
+        .filter((t) => t.type === 'income')
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const expense = mtx
+        .filter((t) => t.type === 'expense')
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
       stats.push({
         month: format(d, 'MMM', { locale: tr }),
         income,
         expense,
-        net: income - expense
+        net: income - expense,
       });
     }
     return stats;
@@ -95,192 +130,327 @@ export default function BudgetReportsScreen() {
     };
   }, [monthlyStats]);
 
-  const chartConfig = {
-    backgroundGradientFrom: '#ffffff',
-    backgroundGradientFromOpacity: 0,
-    backgroundGradientTo: '#ffffff',
-    backgroundGradientToOpacity: 0,
-    color: (opacity = 1) => `rgba(142, 142, 147, ${opacity})`,
-    strokeWidth: 2,
-    useShadowColorFromDataset: false,
-    decimalPlaces: 0,
-    propsForDots: {
-      r: '4',
-    }
-  };
+  const screenWidth = Dimensions.get('window').width;
+  const chartWidth = Math.max(screenWidth - 72, monthlyStats.length * 60);
 
-  const lineDataGelirGider = {
-    labels: monthlyStats.map(s => s.month),
-    datasets: [
-      {
-        data: monthlyStats.map(s => s.income),
-        color: () => theme.gelir,
-        strokeWidth: 3,
-      },
-      {
-        data: monthlyStats.map(s => s.expense),
-        color: () => theme.gider,
-        strokeWidth: 3,
-      }
-    ],
-    legend: ['Gelir', 'Gider']
-  };
+  const labelColor = useCallback(
+    (opacity = 1) =>
+      isDark ? `rgba(148,163,184,${opacity})` : `rgba(100,116,139,${opacity})`,
+    [isDark]
+  );
 
-  const lineDataNet = {
-    labels: monthlyStats.map(s => s.month),
-    datasets: [
-      {
-        data: monthlyStats.map(s => s.net),
-        color: () => theme.bakiye,
-        strokeWidth: 3,
-      }
-    ]
-  };
+  const chartConfig = useMemo(
+    () => ({
+      backgroundGradientFrom: theme.card,
+      backgroundGradientFromOpacity: 0,
+      backgroundGradientTo: theme.card,
+      backgroundGradientToOpacity: 0,
+      color: labelColor,
+      labelColor,
+      strokeWidth: 2,
+      useShadowColorFromDataset: false,
+      decimalPlaces: 0,
+      propsForDots: { r: '4' },
+      propsForLabels: { fontSize: 10 },
+    }),
+    [theme.card, labelColor]
+  );
+
+  const lineDataGelirGider = useMemo(
+    () => ({
+      labels: monthlyStats.map((s) => s.month),
+      datasets: [
+        {
+          data: monthlyStats.map((s) => s.income),
+          color: () => EMERALD,
+          strokeWidth: 3,
+        },
+        {
+          data: monthlyStats.map((s) => s.expense),
+          color: () => ROSE,
+          strokeWidth: 3,
+        },
+      ],
+      legend: ['Gelir', 'Gider'],
+    }),
+    [monthlyStats]
+  );
+
+  const lineDataNet = useMemo(
+    () => ({
+      labels: monthlyStats.map((s) => s.month),
+      datasets: [
+        {
+          data: monthlyStats.map((s) => s.net),
+          color: () => SKY,
+          strokeWidth: 3,
+        },
+      ],
+    }),
+    [monthlyStats]
+  );
 
   if (loading) {
     return (
-      <SafeAreaView className={`flex-1 justify-center items-center ${theme.bg}`}>
-        <ActivityIndicator size="large" color={theme.bakiye} />
-      </SafeAreaView>
+      <View style={{ flex: 1, backgroundColor: theme.bg }}>
+        <ScreenHeader
+          title="Finansal Analiz"
+          subtitle="Son 6 aylık gelir, gider ve birikim trendi"
+          icon={<BarChart2 size={19} color="#ffffff" />}
+          iconColors={['#0ea5e9', '#0284c7']}
+        />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+          <ActivityIndicator size="large" color={SKY} />
+          <Text style={{ fontSize: 13, fontWeight: '600', color: theme.textMuted }}>
+            Rapor hazırlanıyor...
+          </Text>
+        </View>
+      </View>
     );
   }
 
-  // If completely empty (no tx)
   if (transactions.length === 0) {
     return (
-      <SafeAreaView className={`flex-1 ${theme.bg}`}>
-        <View className="flex-row items-center px-4 h-12">
-          <TouchableOpacity onPress={() => router.back()} className="w-10 h-10 items-center justify-center">
-            <ChevronLeft size={28} color={theme.bakiye} />
-          </TouchableOpacity>
+      <View style={{ flex: 1, backgroundColor: theme.bg }}>
+        <ScreenHeader
+          title="Finansal Analiz"
+          subtitle="Son 6 aylık gelir, gider ve birikim trendi"
+          icon={<BarChart2 size={19} color="#ffffff" />}
+          iconColors={['#0ea5e9', '#0284c7']}
+        />
+        <View style={{ paddingHorizontal: 18, paddingTop: 18 }}>
+          <EmptyState
+            icon={<BarChart2 size={30} color={SKY} />}
+            title="Rapor Bulunamadı"
+            description="Grafikleri görüntüleyebilmek için bütçenize gelir veya gider eklemelisiniz."
+            accent={SKY}
+            action={
+              <AppButton title="Bütçeye Dön" onPress={() => router.back()} />
+            }
+          />
         </View>
-        <View className="flex-1 items-center justify-center p-6 pb-20">
-          <View className="w-24 h-24 bg-[#007AFF]/10 rounded-full flex items-center justify-center mb-6">
-            <BarChart2 size={40} color={theme.bakiye} />
-          </View>
-          <Text className={`${theme.textMain} text-[22px] font-bold tracking-tight mb-2 text-center`}>Rapor Bulunamadı</Text>
-          <Text className={`${theme.textMuted} text-[15px] mb-8 px-4 text-center`}>Grafikleri görüntüleyebilmek için bütçenize gelir veya gider eklemelisiniz.</Text>
-          <TouchableOpacity 
-            onPress={() => router.back()}
-            className="w-full h-[50px] bg-[#007AFF] rounded-[14px] items-center justify-center"
-          >
-            <Text className="text-white font-semibold text-[17px]">Bütçeye Dön</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
+  const statCards = [
+    {
+      title: 'Varlık',
+      value: formatMoney(totalBalance),
+      subtext: 'Toplam Bakiye',
+      color: SKY,
+      icon: <Wallet size={18} color="#ffffff" />,
+      iconColors: ['#0ea5e9', '#0284c7'] as [string, string],
+    },
+    {
+      title: 'Net',
+      value: formatMoney(overallStats.netBalance),
+      subtext: '6 Aylık Fark',
+      color: overallStats.netBalance >= 0 ? EMERALD : ROSE,
+      icon: <Banknote size={18} color="#ffffff" />,
+      iconColors:
+        overallStats.netBalance >= 0
+          ? (['#10b981', '#059669'] as [string, string])
+          : (['#ef4444', '#dc2626'] as [string, string]),
+    },
+    {
+      title: 'Gelir',
+      value: formatMoney(overallStats.totalIncome),
+      subtext: 'Son 6 Ay',
+      color: EMERALD,
+      icon: <TrendingUp size={18} color="#ffffff" />,
+      iconColors: ['#10b981', '#059669'] as [string, string],
+    },
+    {
+      title: 'Gider',
+      value: formatMoney(overallStats.totalExpense),
+      subtext: 'Son 6 Ay',
+      color: ROSE,
+      icon: <TrendingDown size={18} color="#ffffff" />,
+      iconColors: ['#ef4444', '#dc2626'] as [string, string],
+    },
+  ];
+
   return (
-    <SafeAreaView className={`flex-1 ${theme.bg}`}>
-      <Stack.Screen options={{ headerShown: false }} />
-      
-      {/* App Bar */}
-      <View className={`flex-row items-center justify-between px-2 h-14 bg-white/80 dark:bg-[#1C1C1E]/80 border-b border-black/5 dark:border-white/5`}>
-        <TouchableOpacity onPress={() => router.back()} className="w-12 h-12 items-center justify-center z-10">
-          <ChevronLeft size={28} color={theme.bakiye} />
-        </TouchableOpacity>
-        <Text className={`${theme.textMain} text-[17px] font-semibold tracking-tight absolute w-full text-center pointer-events-none`}>
-          Finansal Analiz
-        </Text>
-        <View className="w-12" />
-      </View>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
+      <ScreenHeader
+        title="Finansal Analiz"
+        subtitle={`${monthlyStats.length} aylık trend • ${transactions.length} işlem`}
+        icon={<BarChart2 size={19} color="#ffffff" />}
+        iconColors={['#0ea5e9', '#0284c7']}
+      />
 
-      <ScrollView className="flex-1 px-4 pt-4" showsVerticalScrollIndicator={false}>
-        
-        {/* Widget Grid */}
-        <View className="flex-row gap-3 mb-3">
-          <IosStatCard 
-            icon={Wallet} 
-            title="Varlık" 
-            value={`₺${totalBalance.toLocaleString('tr-TR')}`} 
-            subtext="Toplam Bakiye"
-            colorHex={theme.bakiye}
-            bgHex={`${theme.bakiye}1A`}
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: 18,
+          paddingTop: 6,
+          paddingBottom: Math.max(insets.bottom, 16) + 28,
+          gap: 14,
+        }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
           />
-          <IosStatCard 
-            icon={Banknote} 
-            title="Net" 
-            value={`₺${overallStats.netBalance.toLocaleString('tr-TR')}`} 
-            subtext="Fark"
-            colorHex={overallStats.netBalance >= 0 ? theme.gelir : theme.gider}
-            bgHex={overallStats.netBalance >= 0 ? `${theme.gelir}1A` : `${theme.gider}1A`}
-          />
-        </View>
-        <View className="flex-row gap-3 mb-5">
-          <IosStatCard 
-            icon={TrendingUp} 
-            title="Gelir" 
-            value={`₺${overallStats.totalIncome.toLocaleString('tr-TR')}`} 
-            subtext="Son 6 Ay"
-            colorHex={theme.gelir}
-            bgHex={`${theme.gelir}1A`}
-          />
-          <IosStatCard 
-            icon={TrendingDown} 
-            title="Gider" 
-            value={`₺${overallStats.totalExpense.toLocaleString('tr-TR')}`} 
-            subtext="Son 6 Ay"
-            colorHex={theme.gider}
-            bgHex={`${theme.gider}1A`}
-          />
+        }
+      >
+        {/* Özet kartları */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {statCards.map((stat) => (
+            <Card key={stat.title} style={{ flexBasis: '48%', flexGrow: 1 }} padded={false}>
+              <View style={{ padding: 14 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                  <IconTile colors={stat.iconColors} size={34}>
+                    {stat.icon}
+                  </IconTile>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '800',
+                      color: theme.textMuted,
+                      letterSpacing: 0.3,
+                    }}
+                  >
+                    {stat.title.toUpperCase()}
+                  </Text>
+                </View>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={{ fontSize: 19, fontWeight: '900', color: theme.textPrimary, letterSpacing: -0.4 }}
+                >
+                  {stat.value}
+                </Text>
+                <Text style={{ fontSize: 11, fontWeight: '600', color: stat.color, marginTop: 2 }}>
+                  {stat.subtext}
+                </Text>
+              </View>
+            </Card>
+          ))}
         </View>
 
-        {/* Line Chart - Gelir Gider */}
-        <View className={`${theme.card} rounded-[24px] p-4 pt-5 mb-5`}>
-          <View className="flex-row items-center gap-2 mb-4 px-1">
-            <BarChart2 size={20} color="#8E8E93" />
-            <Text className={`${theme.textMain} font-semibold text-[15px] tracking-tight`}>Aylık Karşılaştırma</Text>
+        {/* Gelir / Gider grafiği */}
+        <Card padded={false}>
+          <View style={{ padding: 16, paddingBottom: 8 }}>
+            <SectionHeader
+              title="Aylık Karşılaştırma"
+              subtitle="Son 6 ay gelir ve gider"
+              icon={<BarChart2 size={17} color={SKY} />}
+              iconColors={['#0ea5e9', '#0284c7']}
+              style={{ marginBottom: 0 }}
+            />
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-ml-4">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <LineChart
               data={lineDataGelirGider}
-              width={Math.max(width, monthlyStats.length * 60)}
+              width={chartWidth}
               height={220}
               chartConfig={chartConfig}
               bezier
               withDots={false}
-              withInnerLines={true}
+              withInnerLines
               yAxisLabel="₺"
               yAxisSuffix=""
               style={{ paddingRight: 0 }}
             />
           </ScrollView>
-          <View className="flex-row justify-center gap-4 mt-2">
-            <View className="flex-row items-center gap-1">
-              <View className="w-3 h-3 rounded-full" style={{backgroundColor: theme.gelir}} />
-              <Text className={`${theme.textMuted} text-xs font-medium`}>Gelir</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, paddingBottom: 14 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: EMERALD }} />
+              <Text style={{ fontSize: 11.5, fontWeight: '600', color: theme.textMuted }}>Gelir</Text>
             </View>
-            <View className="flex-row items-center gap-1">
-              <View className="w-3 h-3 rounded-full" style={{backgroundColor: theme.gider}} />
-              <Text className={`${theme.textMuted} text-xs font-medium`}>Gider</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ROSE }} />
+              <Text style={{ fontSize: 11.5, fontWeight: '600', color: theme.textMuted }}>Gider</Text>
             </View>
           </View>
-        </View>
+        </Card>
 
-        {/* Line Chart - Trend */}
-        <View className={`${theme.card} rounded-[24px] p-4 pt-5 mb-10`}>
-          <View className="flex-row items-center gap-2 mb-4 px-1">
-            <PieChart size={20} color="#8E8E93" />
-            <Text className={`${theme.textMain} font-semibold text-[15px] tracking-tight`}>Birikim Trendi</Text>
+        {/* Birikim trendi */}
+        <Card padded={false}>
+          <View style={{ padding: 16, paddingBottom: 8 }}>
+            <SectionHeader
+              title="Birikim Trendi"
+              subtitle="Aylık net bakiye değişimi"
+              icon={<PieChart size={17} color={AMBER} />}
+              iconColors={['#f59e0b', '#d97706']}
+              style={{ marginBottom: 0 }}
+            />
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-ml-4">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             <LineChart
               data={lineDataNet}
-              width={Math.max(width, monthlyStats.length * 60)}
+              width={chartWidth}
               height={220}
-              chartConfig={{...chartConfig, color: () => theme.bakiye}}
+              chartConfig={{ ...chartConfig, color: () => SKY, labelColor }}
               bezier
               withDots={false}
-              withInnerLines={true}
+              withInnerLines
               yAxisLabel="₺"
               yAxisSuffix=""
               style={{ paddingRight: 0 }}
             />
           </ScrollView>
-        </View>
+          <View style={{ height: 10 }} />
+        </Card>
 
+        {/* Aylık döküm */}
+        <Card padded={false}>
+          <View style={{ padding: 16 }}>
+            <SectionHeader
+              title="Aylık Döküm"
+              subtitle="Ay bazında gelir, gider ve net"
+              icon={<Wallet size={17} color={colors.primary} />}
+              iconColors={colors.primaryGradient}
+              style={{ marginBottom: 10 }}
+            />
+            <View style={{ gap: 8 }}>
+              {monthlyStats.map((s, idx) => (
+                <View
+                  key={`${s.month}-${idx}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 10,
+                    paddingHorizontal: 12,
+                    borderRadius: 14,
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : theme.cardSubtle,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: theme.textPrimary, flex: 1 }}>
+                    {s.month}
+                  </Text>
+                  <View style={{ alignItems: 'flex-end', flexDirection: 'row', gap: 10 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: EMERALD }}>
+                      +{formatMoney(s.income)}
+                    </Text>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: ROSE }}>
+                      -{formatMoney(s.expense)}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: '900',
+                        color: s.net >= 0 ? EMERALD : ROSE,
+                        minWidth: 74,
+                        textAlign: 'right',
+                      }}
+                    >
+                      {s.net >= 0 ? '+' : ''}
+                      {formatMoney(s.net)}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        </Card>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

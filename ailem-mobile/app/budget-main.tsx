@@ -12,7 +12,9 @@ import {
 } from "date-fns";
 import { tr } from "date-fns/locale";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { HeaderAction, ScreenHeader, SegmentedControl } from "../components/ui";
+import { useAppTheme } from "../constants/theme";
+import { router, useLocalSearchParams } from "expo-router";
 import {
     ArrowDownLeft,
     ArrowUpRight,
@@ -107,7 +109,7 @@ import {
 } from "../lib/dataService";
 
 // ─── DESIGN SYSTEM ──────────────────────────────────────────────────────────
-const theme = {
+const LIGHT_THEME = {
   grad: ["#3B2145", "#7A3B57", "#C1653F"] as [string, string, ...string[]],
   gradSoft: ["#4A2E52", "#8A4A63"] as [string, string, ...string[]],
   assetGrad: ["#2F6F63", "#1B4038"] as [string, string, ...string[]],
@@ -126,6 +128,29 @@ const theme = {
   expense: "#B5533A",
   expenseBg: "rgba(181,83,58,0.12)",
 };
+
+const DARK_THEME = {
+  grad: ["#221733", "#4A2846", "#7A3E2B"] as [string, string, ...string[]],
+  gradSoft: ["#2A1D3D", "#552C4A"] as [string, string, ...string[]],
+  assetGrad: ["#1F5249", "#102A26"] as [string, string, ...string[]],
+  bg: "#0F0D14",
+  surface: "#17141D",
+  surfaceAlt: "#1E1A25",
+  surfaceRaised: "#221D2B",
+  border: "rgba(255,255,255,0.08)",
+  borderStrong: "rgba(255,255,255,0.16)",
+  textPrimary: "#F5F1EA",
+  textSecondary: "#B8AD9F",
+  textMuted: "#8A8072",
+  accent: "#5FB3A8",
+  income: "#6FC488",
+  incomeBg: "rgba(111,196,136,0.14)",
+  expense: "#E2826B",
+  expenseBg: "rgba(226,130,107,0.14)",
+};
+
+// Yardımcı fonksiyonlar için varsayılan açık tema
+const theme = LIGHT_THEME;
 
 // ─── CARD COLOR PALETTE ─────────────────────────────────────────────────────
 const CARD_PALETTE: { name: string; hex: string; grad: [string, string] }[] = [
@@ -268,13 +293,27 @@ const accountLabels: Record<string, string> = {
   debt: "Borç Hesabı",
 };
 
+/** Bir tarih metninin ay anahtarı: "2026-12-05" -> "2026-12". */
+function monthKeyOf(dateStr: string): string {
+  return (dateStr || "").slice(0, 7);
+}
+
+/** Verilen ay anahtarının bir önceki ayı: "2027-01" -> "2026-12". */
+function prevMonthKey(monthKey: string): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  if (!year || !month) return monthKey;
+  const prev = new Date(year, month - 2, 1);
+  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
+}
+
 /** Returns direct + projected recurring transactions for a credit card statement period. */
 function getStatementTransactionsForCard(
-  cardId: string,
+  card: Account,
   startDate: Date,
   endDate: Date,
   allTransactions: Transaction[],
 ): Transaction[] {
+  const cardId = card.id;
   const startStr = format(startDate, "yyyy-MM-dd");
   const endStr = format(endDate, "yyyy-MM-dd");
   const direct = allTransactions.filter(
@@ -301,6 +340,9 @@ function getStatementTransactionsForCard(
   for (const tx of allTransactions) {
     if (!tx.isRecurring || tx.accountId !== cardId || !tx.date) continue;
     const origDay = parseInt(tx.date.substring(8, 10), 10) || 1;
+    const startEffMonth =
+      getEffectiveMonth(tx.date, tx.accountId, [card]) ||
+      tx.date.substring(0, 7);
     for (const anchor of monthAnchors) {
       const y = anchor.getFullYear();
       const m = anchor.getMonth();
@@ -311,9 +353,13 @@ function getStatementTransactionsForCard(
 
       if (projDate <= tx.date) continue;
       if (projDate < startStr || projDate > endStr) continue;
-      if (tx.skippedMonths?.includes(monthKey)) continue;
+      const occurrenceMonth =
+        getEffectiveMonth(projDate, tx.accountId, [card]) || monthKey;
+      if (occurrenceMonth <= startEffMonth) continue;
+      if (tx.skippedMonths?.includes(occurrenceMonth)) continue;
+      if (tx.recurringUntil && occurrenceMonth > tx.recurringUntil) continue;
 
-      const virtualId = `${tx.id}_rec_${monthKey}`;
+      const virtualId = `${tx.id}_rec_${occurrenceMonth}`;
       const alreadyExists = results.some(
         (other) =>
           other.id === virtualId ||
@@ -335,8 +381,42 @@ function getStatementTransactionsForCard(
 
 export default function BudgetMainScreen() {
   const insets = useSafeAreaInsets();
+  const { theme: appTheme, isDark, colors } = useAppTheme();
+  const theme = useMemo<typeof LIGHT_THEME>(() => ({
+    grad: isDark ? ["#312e81", "#4c1d95", "#5b21b6"] : ["#4f46e5", "#7c3aed", "#6d28d9"],
+    gradSoft: isDark ? ["#312e81", "#4c1d95"] : ["#4f46e5", "#7c3aed"],
+    assetGrad: isDark ? ["#059669", "#047857"] : ["#10b981", "#059669"],
+    bg: appTheme.bg,
+    surface: appTheme.card,
+    surfaceAlt: appTheme.cardSubtle,
+    surfaceRaised: appTheme.card,
+    border: appTheme.cardBorder,
+    borderStrong: isDark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.12)",
+    textPrimary: appTheme.textPrimary,
+    textSecondary: appTheme.textSecondary,
+    textMuted: appTheme.textMuted,
+    accent: colors.primary,
+    income: appTheme.semantic.success,
+    incomeBg: isDark ? "rgba(16,185,129,0.16)" : "rgba(16,185,129,0.1)",
+    expense: appTheme.semantic.danger,
+    expenseBg: isDark ? "rgba(239,68,68,0.14)" : "rgba(239,68,68,0.08)",
+  }), [appTheme, isDark, colors]);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const bottomSafe = Math.max(insets.bottom, 16);
   const applyingPendingRef = useRef(false);
+  const routeParams = useLocalSearchParams<{
+    tab?: string;
+    newBill?: string;
+    payBill?: string;
+  }>();
+
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
 
   const calculateNewBalance = (
     acc: Pick<Account, "type" | "balance">,
@@ -353,11 +433,12 @@ export default function BudgetMainScreen() {
   };
 
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [trendTab, setTrendTab] = useState<'all' | 'income' | 'expense'>('all');
   const [expandedAccDetailsMonth, setExpandedAccDetailsMonth] = useState<string | null>(null);
   const onRefresh = () => {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1000);
+    setRefreshNonce((n) => n + 1);
   };
 
   const [currentDate, setCurrentDate] = useState(() => {
@@ -427,7 +508,7 @@ export default function BudgetMainScreen() {
           }
         }
         setIsEditingStatementTotal(false);
-        Alert.alert("Başarılı", "Ekstre tutarı güncellendi.");
+        notify("Başarılı", "Ekstre tutarı güncellendi.");
       }
     }
   };
@@ -457,7 +538,7 @@ export default function BudgetMainScreen() {
           balance: newBal,
         });
         setIsEditingAccountDetailsBalance(false);
-        Alert.alert("Başarılı", "Bakiye güncellendi.");
+        notify("Başarılı", "Bakiye güncellendi.");
       }
     }
   };
@@ -471,6 +552,9 @@ export default function BudgetMainScreen() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
+  const [editingVirtualRecId, setEditingVirtualRecId] = useState<string | null>(
+    null,
+  );
   const [editingBill, setEditingBill] = useState<Bill | null>(null);
   const [payingBill, setPayingBill] = useState<Bill | null>(null);
   const [selectedMenuListAccount, setSelectedMenuListAccount] =
@@ -597,28 +681,42 @@ export default function BudgetMainScreen() {
   useEffect(() => {
     let unsubs: any[] = [];
     try {
-      unsubs.push(onAccountsUpdate((data) => setAccounts(data)));
+      unsubs.push(onAccountsUpdate((data) => {
+        setAccounts(data);
+        setRefreshing(false);
+      }));
       unsubs.push(
         onTransactionsUpdate(
           (data) => {
             setAllTransactions(data);
             setLoading(false);
+            setRefreshing(false);
           },
           subYears(new Date(), 3),
           addYears(new Date(), 3),
         ),
       );
-      unsubs.push(onBudgetCategoriesUpdate((data) => setCategories(data)));
-      unsubs.push(onBillsUpdate((data) => setBills(data)));
+      unsubs.push(onBudgetCategoriesUpdate((data) => {
+        setCategories(data);
+        setRefreshing(false);
+      }));
+      unsubs.push(onBillsUpdate((data) => {
+        setBills(data);
+        setRefreshing(false);
+      }));
       unsubs.push(
-        onTransactionTemplatesUpdate((data) => setTransactionTemplates(data)),
+        onTransactionTemplatesUpdate((data) => {
+          setTransactionTemplates(data);
+          setRefreshing(false);
+        }),
       );
     } catch (e) {
       console.log("Error starting subscriptions:", e);
       setLoading(false);
+      setRefreshing(false);
     }
     return () => unsubs.forEach((u) => typeof u === "function" && u());
-  }, []);
+  }, [refreshNonce]);
 
   useEffect(() => {
     if (accounts.length === 0 || allTransactions.length === 0 || applyingPendingRef.current) return;
@@ -748,12 +846,7 @@ export default function BudgetMainScreen() {
         transactions: Transaction[];
       }
     > = {};
-    monthTransactions
-      .filter(
-        (t) =>
-          accounts.find((a) => a.id === t.accountId)?.type !== "credit-card",
-      )
-      .forEach((t) => {
+    monthTransactions.forEach((t) => {
         if (!t.date) return;
         if (!daily[t.date]) {
           let dateStr = t.date;
@@ -794,12 +887,11 @@ export default function BudgetMainScreen() {
       });
 
     const recurringExpenses = monthTransactions.filter(
-      (tx) => tx.isRecurring && tx.type === "expense",
+      (tx) => tx.isRecurring,
     );
-    const recurringExpensesTotal = recurringExpenses.reduce(
-      (s, t) => s + (Number(t.amount) || 0),
-      0,
-    );
+    const recurringExpensesTotal = recurringExpenses
+      .filter((tx) => tx.type === "expense")
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
     const creditCardStatements = accounts
       .filter((a) => a.type === "credit-card")
@@ -825,7 +917,7 @@ export default function BudgetMainScreen() {
         const endStr = format(endDate, "yyyy-MM-dd");
 
         const cardTxs = getStatementTransactionsForCard(
-          card.id,
+          card,
           startDate,
           endDate,
           allTransactions,
@@ -924,7 +1016,7 @@ export default function BudgetMainScreen() {
         startDate.setDate(startDate.getDate() + 1);
 
         const txs = getStatementTransactionsForCard(
-          card.id,
+          card,
           startDate,
           endDate,
           allTransactions,
@@ -1047,22 +1139,31 @@ export default function BudgetMainScreen() {
 
   // --- ACTIONS ---
   const handleSaveAccount = async () => {
-    if (!accName.trim() || !accBalance.trim()) {
-      Alert.alert("Hata", "Lütfen hesap adı ve başlangıç bakiyesini doldurun.");
+    if (!accName.trim()) {
+      notify("Hata", "Lütfen hesap adını doldurun.");
       return;
     }
-    const balanceVal = parseFloat(accBalance.replace(",", "."));
+    const balanceVal = accBalance.trim()
+      ? parseFloat(accBalance.replace(",", "."))
+      : 0;
     const limitVal = accCreditLimit
       ? parseFloat(accCreditLimit.replace(",", "."))
       : 0;
     const targetLimitVal = accTargetLimit
       ? parseFloat(accTargetLimit.replace(",", "."))
       : 0;
-    const statementDateVal = accStatementDate
-      ? parseInt(accStatementDate, 10)
+    const statementDateVal = accStatementDate.trim()
+      ? parseInt(accStatementDate.trim(), 10)
       : undefined;
     if (isNaN(balanceVal)) {
-      Alert.alert("Hata", "Geçersiz bakiye miktarı.");
+      notify("Hata", "Geçersiz bakiye miktarı.");
+      return;
+    }
+    if (
+      statementDateVal !== undefined &&
+      (isNaN(statementDateVal) || statementDateVal < 1 || statementDateVal > 31)
+    ) {
+      notify("Hata", "Ekstre kesim günü 1 ile 31 arasında olmalıdır.");
       return;
     }
     try {
@@ -1085,45 +1186,43 @@ export default function BudgetMainScreen() {
       setEditingAccount(null);
     } catch (e) {
       console.error(e);
-      Alert.alert("Hata", "İşlem başarısız oldu.");
+      notify("Hata", "İşlem başarısız oldu.");
     }
   };
 
   const handleDeleteAccount = async (id: string) => {
-    Alert.alert(
-      "Hesabı Sil",
-      "Bu hesabı ve ilişkili verileri silmek istediğinize emin misiniz?",
-      [
-        { text: "İptal", style: "cancel" },
-        {
-          text: "Sil",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteAccount(id);
-              setIsAccountActionsOpen(false);
-            } catch (e) {
-              console.error(e);
-            }
-          },
-        },
-      ],
-    );
+    const runDelete = async () => {
+      try {
+        await deleteAccount(id);
+        setIsAccountActionsOpen(false);
+      } catch (e) {
+        console.error(e);
+      }
+    };
+    const message = "Bu hesabı ve ilişkili verileri silmek istediğinize emin misiniz?";
+    if (Platform.OS === "web") {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert("Hesabı Sil", message, [
+      { text: "İptal", style: "cancel" },
+      { text: "Sil", style: "destructive", onPress: () => { void runDelete(); } },
+    ]);
   };
 
   const handleSaveTransaction = async () => {
     if (!txAmount.trim() || !txAccountId) {
-      Alert.alert("Hata", "Lütfen tutar ve hesap alanlarını doldurun.");
+      notify("Hata", "Lütfen tutar ve hesap alanlarını doldurun.");
       return;
     }
     const amountVal = parseFloat(txAmount.replace(",", "."));
     if (isNaN(amountVal) || amountVal <= 0) {
-      Alert.alert("Hata", "Geçersiz tutar miktarı.");
+      notify("Hata", "Geçersiz tutar miktarı.");
       return;
     }
     const parsedTxDate = parseISO(txDate);
     if (isNaN(parsedTxDate.getTime())) {
-      Alert.alert("Hata", "Geçersiz tarih seçildi.");
+      notify("Hata", "Geçersiz tarih seçildi.");
       return;
     }
     try {
@@ -1143,57 +1242,146 @@ export default function BudgetMainScreen() {
       };
       if (editingTransaction) {
         const oldTx = editingTransaction;
-        const oldAcc = accounts.find((a) => a.id === oldTx.accountId);
-        const newAcc = accounts.find((a) => a.id === txAccountId);
-        const isAppliedNow = txDate <= todayStr;
-        txData.isApplied = isAppliedNow;
-        if (oldTx.accountId === txAccountId && oldAcc) {
-          let tempBal = Number(oldAcc.balance) || 0;
-          if (oldTx.isApplied !== false && oldTx.isAppliedToAccount !== false) {
-            tempBal = calculateNewBalance(
-              { type: oldAcc.type, balance: tempBal },
-              oldTx.type,
-              Number(oldTx.amount) || 0,
-              true,
-            );
+        const isVirtualEdit = !!editingVirtualRecId;
+        const currentMonthKey = monthKeyOf(todayStr);
+        const currentEffMonth =
+          getEffectiveMonth(todayStr, oldTx.accountId, accounts) ||
+          currentMonthKey;
+        const oldStartMonth =
+          getEffectiveMonth(oldTx.date, oldTx.accountId, accounts) ||
+          monthKeyOf(oldTx.date);
+        const newStartMonth =
+          getEffectiveMonth(txDate, txAccountId, accounts) ||
+          monthKeyOf(txDate);
+        const editedOccurrenceMonth = isVirtualEdit
+          ? editingVirtualRecId!.split("_rec_")[1] || oldStartMonth
+          : oldStartMonth;
+        const hasBaseHistory =
+          oldStartMonth < currentEffMonth || oldTx.date <= todayStr;
+        // Geçmiş aylar korunur: seri, düzenlenen aydan itibaren kapatılıp
+        // değişiklikler yeni bir belgeyle o aydan (veya seçilen tarihten) uygulanır.
+        const shouldSplit =
+          oldTx.isRecurring === true &&
+          newStartMonth > oldStartMonth &&
+          (isVirtualEdit || hasBaseHistory);
+
+        if (shouldSplit) {
+          const closeFromMonth = isVirtualEdit
+            ? editedOccurrenceMonth < newStartMonth
+              ? editedOccurrenceMonth
+              : newStartMonth
+            : newStartMonth;
+          const prevMonth = prevMonthKey(closeFromMonth);
+          const closeBoundary =
+            !isVirtualEdit && prevMonth > currentEffMonth
+              ? currentEffMonth
+              : prevMonth;
+          const closeUntil =
+            oldTx.recurringUntil && oldTx.recurringUntil < closeBoundary
+              ? oldTx.recurringUntil
+              : closeBoundary;
+          await updateTransaction(oldTx.id, { recurringUntil: closeUntil });
+
+          const newDoc: any = {
+            ...txData,
+            isRecurring: effectiveRecurring,
+            isApplied: txDate <= todayStr,
+          };
+          const futureSkips = (oldTx.skippedMonths || []).filter(
+            (month) => month >= newStartMonth,
+          );
+          if (futureSkips.length > 0) {
+            newDoc.skippedMonths = futureSkips;
           }
-          if (isAppliedNow && txIsAppliedToAccount) {
-            tempBal = calculateNewBalance(
-              { type: oldAcc.type, balance: tempBal },
-              txType,
-              amountVal,
-              false,
-            );
+          if (
+            oldTx.recurringUntil &&
+            oldTx.recurringUntil >= newStartMonth
+          ) {
+            newDoc.recurringUntil = oldTx.recurringUntil;
           }
-          await updateAccount(oldAcc.id, { balance: tempBal });
+          if (newDoc.isApplied && txIsAppliedToAccount) {
+            const acc = accounts.find((a) => a.id === txAccountId);
+            if (acc) {
+              const newBal = calculateNewBalance(
+                acc,
+                txType,
+                amountVal,
+                false,
+              );
+              await updateAccount(acc.id, { balance: newBal });
+            }
+          }
+          await addTransaction(newDoc);
         } else {
-          if (oldTx.isApplied !== false && oldAcc && oldTx.isAppliedToAccount !== false) {
-            const reverted = calculateNewBalance(
-              oldAcc,
-              oldTx.type,
-              Number(oldTx.amount) || 0,
-              true,
-            );
-            await updateAccount(oldAcc.id, { balance: reverted });
+          const oldAcc = accounts.find((a) => a.id === oldTx.accountId);
+          const newAcc = accounts.find((a) => a.id === txAccountId);
+          const isAppliedNow = txDate <= todayStr;
+          txData.isApplied = isAppliedNow;
+          if (oldTx.accountId === txAccountId && oldAcc) {
+            let tempBal = Number(oldAcc.balance) || 0;
+            if (oldTx.isApplied !== false && oldTx.isAppliedToAccount !== false) {
+              tempBal = calculateNewBalance(
+                { type: oldAcc.type, balance: tempBal },
+                oldTx.type,
+                Number(oldTx.amount) || 0,
+                true,
+              );
+            }
+            if (isAppliedNow && txIsAppliedToAccount) {
+              tempBal = calculateNewBalance(
+                { type: oldAcc.type, balance: tempBal },
+                txType,
+                amountVal,
+                false,
+              );
+            }
+            await updateAccount(oldAcc.id, { balance: tempBal });
+          } else {
+            if (oldTx.isApplied !== false && oldAcc && oldTx.isAppliedToAccount !== false) {
+              const reverted = calculateNewBalance(
+                oldAcc,
+                oldTx.type,
+                Number(oldTx.amount) || 0,
+                true,
+              );
+              await updateAccount(oldAcc.id, { balance: reverted });
+            }
+            if (isAppliedNow && newAcc && txIsAppliedToAccount) {
+              const applied = calculateNewBalance(
+                newAcc,
+                txType,
+                amountVal,
+                false,
+              );
+              await updateAccount(newAcc.id, { balance: applied });
+            }
           }
-          if (isAppliedNow && newAcc && txIsAppliedToAccount) {
-            const applied = calculateNewBalance(
-              newAcc,
-              txType,
-              amountVal,
-              false,
-            );
-            await updateAccount(newAcc.id, { balance: applied });
+          if (oldTx.isRecurring === true && !effectiveRecurring) {
+            // Düzenli seri kapatılıyor: bu aya kadarki tekrarlar geçmişte kalır.
+            const keepUntil =
+              oldTx.recurringUntil &&
+              oldTx.recurringUntil < currentEffMonth
+                ? oldTx.recurringUntil
+                : currentEffMonth;
+            await updateTransaction(oldTx.id, {
+              ...txData,
+              isRecurring: true,
+              recurringUntil: keepUntil,
+            });
+          } else {
+            await updateTransaction(oldTx.id, txData);
           }
         }
-        await updateTransaction(editingTransaction.id, txData);
       } else {
         const totalInstallments = txIsInstallment
           ? Math.max(1, parseInt(txInstallmentsCount, 10) || 1)
           : 1;
         if (txIsInstallment && totalInstallments > 1) {
-          const splitAmount =
-            Math.round((amountVal / totalInstallments) * 100) / 100;
+          const baseAmount =
+            Math.floor((amountVal / totalInstallments) * 100) / 100;
+          const remainder =
+            Math.round((amountVal - baseAmount * totalInstallments) * 100) /
+            100;
           const acc = accounts.find((a) => a.id === txAccountId);
           let runningBal = acc ? Number(acc.balance) || 0 : 0;
           let balanceChanged = false;
@@ -1201,9 +1389,13 @@ export default function BudgetMainScreen() {
             const itemDate = addMonths(parsedTxDate, i);
             const itemDateStr = format(itemDate, "yyyy-MM-dd");
             const isApplied = itemDateStr <= todayStr;
+            const instAmount =
+              i === 0
+                ? Math.round((baseAmount + remainder) * 100) / 100
+                : baseAmount;
             const instData = {
               ...txData,
-              amount: splitAmount,
+              amount: instAmount,
               date: itemDateStr,
               isApplied,
               description: `${txDescription.trim() || txCategory} (${i + 1}/${totalInstallments})`,
@@ -1213,7 +1405,7 @@ export default function BudgetMainScreen() {
               runningBal = calculateNewBalance(
                 { type: acc.type, balance: runningBal },
                 txType,
-                splitAmount,
+                instAmount,
                 false,
               );
               balanceChanged = true;
@@ -1237,9 +1429,11 @@ export default function BudgetMainScreen() {
         }
       }
       setIsTransactionModalOpen(false);
+      setEditingTransaction(null);
+      setEditingVirtualRecId(null);
     } catch (e) {
       console.error(e);
-      Alert.alert("Hata", "İşlem başarısız oldu.");
+      notify("Hata", "İşlem başarısız oldu.");
     }
   };
 
@@ -1247,84 +1441,103 @@ export default function BudgetMainScreen() {
     if (id.includes("_rec_")) {
       const [origId, monthKey] = id.split("_rec_");
       const origTx = allTransactions.find((t) => t.id === origId);
+      const skipThisMonth = async () => {
+        try {
+          if (origTx && monthKey) {
+            const nextSkipped = Array.from(
+              new Set([...(origTx.skippedMonths || []), monthKey]),
+            );
+            await updateTransaction(origId, { skippedMonths: nextSkipped });
+          }
+          setIsTransactionActionsOpen(false);
+        } catch (e) {
+          console.error(e);
+        }
+      };
+      const stopRecurring = async () => {
+        try {
+          if (origTx && monthKey) {
+            // Geçmiş aylardaki tekrarlar silinmez; sadece bu aydan sonrası durur.
+            const prevMonth = prevMonthKey(monthKey);
+            const closeUntil =
+              origTx.recurringUntil && origTx.recurringUntil < prevMonth
+                ? origTx.recurringUntil
+                : prevMonth;
+            await updateTransaction(origId, { recurringUntil: closeUntil });
+          }
+          setIsTransactionActionsOpen(false);
+        } catch (e) {
+          console.error(e);
+        }
+      };
+      if (Platform.OS === "web") {
+        const skipOnly = window.confirm(
+          "Sadece bu ayı atlamak ister misiniz?\n\nTamam: Sadece bu ay\nİptal: Tekrarı durdurma seçeneğine geç",
+        );
+        if (skipOnly) {
+          void skipThisMonth();
+        } else if (window.confirm("Bu düzenli işlemin tekrarını tamamen durdurmak istiyor musunuz?")) {
+          void stopRecurring();
+        }
+        return;
+      }
       Alert.alert(
         "Düzenli İşlemi Sil",
         "Sadece bu ayı mı atlamak istersiniz yoksa düzenli tekrarı tamamen durdurmak mı?",
         [
           { text: "İptal", style: "cancel" },
-          {
-            text: "Sadece Bu Ay",
-            onPress: async () => {
-              try {
-                if (origTx && monthKey) {
-                  const nextSkipped = Array.from(
-                    new Set([...(origTx.skippedMonths || []), monthKey]),
-                  );
-                  await updateTransaction(origId, { skippedMonths: nextSkipped });
-                }
-                setIsTransactionActionsOpen(false);
-              } catch (e) {
-                console.error(e);
-              }
-            },
-          },
-          {
-            text: "Tekrarı Durdur",
-            style: "destructive",
-            onPress: async () => {
-              try {
-                if (origTx) {
-                  await updateTransaction(origId, { isRecurring: false });
-                }
-                setIsTransactionActionsOpen(false);
-              } catch (e) {
-                console.error(e);
-              }
-            },
-          },
+          { text: "Sadece Bu Ay", onPress: () => { void skipThisMonth(); } },
+          { text: "Tekrarı Durdur", style: "destructive", onPress: () => { void stopRecurring(); } },
         ],
       );
       return;
     }
 
-    Alert.alert("İşlemi Sil", "Bu işlemi silmek istediğinize emin misiniz?", [
-      { text: "İptal", style: "cancel" },
-      {
-        text: "Sil",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            const tx = allTransactions.find((t) => t.id === id);
-            if (tx && tx.isApplied !== false) {
-              const acc = accounts.find((a) => a.id === tx.accountId);
-              if (acc && tx.isAppliedToAccount !== false) {
-                const reverted = calculateNewBalance(
-                  acc,
-                  tx.type,
-                  Number(tx.amount) || 0,
-                  true,
-                );
-                await updateAccount(acc.id, { balance: reverted });
-              }
-            }
-            await deleteTransaction(id);
-            setIsTransactionActionsOpen(false);
-          } catch (e) {
-            console.error(e);
+    const deleteNow = async () => {
+      try {
+        const tx = allTransactions.find((t) => t.id === id);
+        if (tx && tx.isApplied !== false) {
+          const acc = accounts.find((a) => a.id === tx.accountId);
+          if (acc && tx.isAppliedToAccount !== false) {
+            const reverted = calculateNewBalance(
+              acc,
+              tx.type,
+              Number(tx.amount) || 0,
+              true,
+            );
+            await updateAccount(acc.id, { balance: reverted });
           }
-        },
-      },
+        }
+        await deleteTransaction(id);
+        setIsTransactionActionsOpen(false);
+      } catch (e) {
+        console.error(e);
+      }
+    };
+    const txToDelete = allTransactions.find((t) => t.id === id);
+    const deletingSeries = txToDelete?.isRecurring === true;
+    const deleteTitle = deletingSeries ? "Düzenli İşlemi Sil" : "İşlemi Sil";
+    const deleteMessage = deletingSeries
+      ? "Bu düzenli işlem serisinin tamamı (geçmiş aylardaki tekrarlar dahil) silinecek. Devam etmek istiyor musunuz?"
+      : "Bu işlemi silmek istediğinize emin misiniz?";
+    if (Platform.OS === "web") {
+      if (window.confirm(deleteMessage)) void deleteNow();
+      return;
+    }
+    Alert.alert(deleteTitle, deleteMessage, [
+      { text: "İptal", style: "cancel" },
+      { text: "Sil", style: "destructive", onPress: () => { void deleteNow(); } },
     ]);
   };
 
   const handleSaveBill = async () => {
     if (!billTitle.trim() || !billAmount.trim()) {
-      Alert.alert("Hata", "Lütfen fatura başlığını ve tutarını girin.");
+      notify("Hata", "Lütfen fatura başlığını ve tutarını girin.");
       return;
     }
     const amtVal = parseFloat(billAmount.replace(",", "."));
     if (isNaN(amtVal) || amtVal <= 0) {
-      Alert.alert("Hata", "Geçersiz fatura tutarı.");
+      notify("Hata", "Geçersiz fatura tutarı.");
       return;
     }
     try {
@@ -1345,30 +1558,28 @@ export default function BudgetMainScreen() {
       setEditingBill(null);
     } catch (e) {
       console.error(e);
-      Alert.alert("Hata", "İşlem kaydedilemedi.");
+      notify("Hata", "İşlem kaydedilemedi.");
     }
   };
 
   const handleDeleteBill = async (id: string) => {
-    Alert.alert(
-      "Faturayı Sil",
-      "Bu faturayı takvimden ve sistemden silmek istediğinize emin misiniz?",
-      [
-        { text: "İptal", style: "cancel" },
-        {
-          text: "Sil",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteBill(id);
-              setIsBillActionsOpen(false);
-            } catch (e) {
-              console.error(e);
-            }
-          },
-        },
-      ],
-    );
+    const runDelete = async () => {
+      try {
+        await deleteBill(id);
+        setIsBillActionsOpen(false);
+      } catch (e) {
+        console.error(e);
+      }
+    };
+    const message = "Bu faturayı takvimden ve sistemden silmek istediğinize emin misiniz?";
+    if (Platform.OS === "web") {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert("Faturayı Sil", message, [
+      { text: "İptal", style: "cancel" },
+      { text: "Sil", style: "destructive", onPress: () => { void runDelete(); } },
+    ]);
   };
 
   const handlePayBill = async () => {
@@ -1376,15 +1587,18 @@ export default function BudgetMainScreen() {
     try {
       const acc = accounts.find((a) => a.id === paymentAccountId);
       if (!acc) return;
-      if (acc.balance < payingBill.amount) {
-        Alert.alert(
-          "Yetersiz Bakiye",
-          "Seçilen hesap bakiyesi fatura tutarından düşüktür. Yine de ödemek ister misiniz?",
-          [
+      const isDebtAcc = acc.type === "credit-card" || acc.type === "debt";
+      if (!isDebtAcc && acc.balance < payingBill.amount) {
+        const message =
+          "Seçilen hesap bakiyesi fatura tutarından düşüktür. Yine de ödemek ister misiniz?";
+        if (Platform.OS === "web") {
+          if (window.confirm(message)) await proceedBillPayment(acc);
+        } else {
+          Alert.alert("Yetersiz Bakiye", message, [
             { text: "İptal", style: "cancel" },
-            { text: "Öde", onPress: () => proceedBillPayment(acc) },
-          ],
-        );
+            { text: "Öde", onPress: () => { void proceedBillPayment(acc); } },
+          ]);
+        }
       } else {
         await proceedBillPayment(acc);
       }
@@ -1436,7 +1650,7 @@ export default function BudgetMainScreen() {
       setPaymentAccountId("");
     } catch (e) {
       console.error(e);
-      Alert.alert("Hata", "Fatura ödenirken hata oluştu.");
+      notify("Hata", "Fatura ödenirken hata oluştu.");
     }
   };
 
@@ -1451,6 +1665,7 @@ export default function BudgetMainScreen() {
       (a, b) => (a.order ?? 999) - (b.order ?? 999),
     );
     setEditingTransaction(null);
+    setEditingVirtualRecId(null);
     setTxAmount("");
     setTxType("expense");
     setTxCategory("Diğer");
@@ -1464,15 +1679,18 @@ export default function BudgetMainScreen() {
     setIsTransactionModalOpen(true);
   };
   const openEditTransaction = (tx: Transaction) => {
-    const targetTx = tx.id.includes("_rec_")
+    const isVirtual = tx.id.includes("_rec_");
+    const targetTx = isVirtual
       ? allTransactions.find((t) => t.id === tx.id.split("_rec_")[0]) || tx
       : tx;
+    setEditingVirtualRecId(isVirtual ? tx.id : null);
     setEditingTransaction(targetTx);
     setTxAmount((Number(targetTx.amount) || 0).toString());
     setTxType(targetTx.type);
     setTxCategory(targetTx.category || "Diğer");
     setTxAccountId(targetTx.accountId);
-    setTxDate(targetTx.date);
+    // Sanal (projekted) tekrarda form, tıklanan ayın tarihini göstersin.
+    setTxDate(tx.date || targetTx.date);
     setTxDescription(targetTx.description || "");
     setTxIsInstallment(targetTx.isInstallment || false);
     setTxInstallmentsCount(targetTx.installmentDetails?.total?.toString() || "3");
@@ -1523,6 +1741,44 @@ export default function BudgetMainScreen() {
     setIsBillModalOpen(true);
   };
 
+  // Faturalar ekranından yönlendirme: /budget-main?tab=bills&newBill=1
+  // veya ?tab=bills&payBill=<id> (hesap seçimli ödeme modalını açar)
+  const handledRouteParamsRef = useRef<string | null>(null);
+  useEffect(() => {
+    const tab = Array.isArray(routeParams.tab) ? routeParams.tab[0] : routeParams.tab;
+    const newBill = Array.isArray(routeParams.newBill)
+      ? routeParams.newBill[0]
+      : routeParams.newBill;
+    const payBillId = Array.isArray(routeParams.payBill)
+      ? routeParams.payBill[0]
+      : routeParams.payBill;
+    if (!tab && !newBill && !payBillId) return;
+    const paramKey = [tab, newBill, payBillId].join("|");
+    if (handledRouteParamsRef.current === paramKey) return;
+    if (tab === "bills") setMainTab("bills");
+    if (newBill === "1") {
+      handledRouteParamsRef.current = paramKey;
+      openNewBill();
+      return;
+    }
+    if (payBillId) {
+      const targetBill = bills.find((b) => b.id === payBillId);
+      if (targetBill) {
+        handledRouteParamsRef.current = paramKey;
+        setMainTab("bills");
+        setPayingBill(targetBill);
+        setPaymentAccountId(
+          (prev) =>
+            prev ||
+            accounts.find((a) => a.type === "bank" || a.type === "cash")?.id ||
+            accounts[0]?.id ||
+            "",
+        );
+        setIsPayBillModalOpen(true);
+      }
+    }
+  }, [routeParams.tab, routeParams.newBill, routeParams.payBill, bills, accounts]);
+
   const handleOpenStatement = (acc: any) => {
     setStatementAccountId(acc.id);
     setIsAdjustmentFormOpen(false);
@@ -1538,12 +1794,12 @@ export default function BudgetMainScreen() {
 
   const handleSaveAdjustment = async () => {
     if (!statementAccountId || !adjAmount.trim()) {
-      Alert.alert("Hata", "Lütfen bir tutar girin.");
+      notify("Hata", "Lütfen bir tutar girin.");
       return;
     }
     const amountVal = parseFloat(adjAmount.replace(",", "."));
     if (isNaN(amountVal) || amountVal <= 0) {
-      Alert.alert("Hata", "Geçersiz tutar.");
+      notify("Hata", "Geçersiz tutar.");
       return;
     }
     const acc = accounts.find((a) => a.id === statementAccountId);
@@ -1569,7 +1825,7 @@ export default function BudgetMainScreen() {
       setIsAdjustmentFormOpen(false);
     } catch (e) {
       console.error(e);
-      Alert.alert("Hata", "Düzeltme eklenemedi.");
+      notify("Hata", "Düzeltme eklenemedi.");
     }
   };
 
@@ -1602,123 +1858,39 @@ export default function BudgetMainScreen() {
 
   return (
     <View style={[styles.flex1, { backgroundColor: theme.bg }]}>
-      {/* ─── STICKY HEADER (SABİT & KÜÇÜLTÜLMÜŞ) ─── */}
-      <LinearGradient
-        colors={theme.grad}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.headerGradient, { paddingTop: insets.top + 8 }]}
-      >
-        <View pointerEvents="none" style={styles.blobTop} />
-        <View pointerEvents="none" style={styles.blobBottom} />
-
-        <View style={styles.headerTopRow}>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={styles.headerIconBtn}
-          >
-            <ChevronLeft size={18} color="#fff" />
-          </TouchableOpacity>
-          <View style={styles.headerTitleRow}>
-            <Sparkles size={12} color="rgba(255,255,255,0.85)" />
-            <Text style={styles.headerTitleText}>Bütçe Takibi</Text>
-          </View>
-          <TouchableOpacity
+      <ScreenHeader
+        title="Bütçe Takibi"
+        subtitle={headerTitle}
+        icon={<Sparkles size={18} color="#FFFFFF" />}
+        iconColors={['#4f46e5', '#7c3aed']}
+        onBack={() => router.back()}
+        right={
+          <HeaderAction
             onPress={() => setIsBudgetSettingsOpen(true)}
-            style={styles.headerIconBtn}
+            label="Bütçe ayarları"
+            tint={colors.primary}
+            variant="soft"
           >
-            <MoreHorizontal size={18} color="#fff" />
-          </TouchableOpacity>
-        </View>
-
-        <View style={{ alignItems: "center", marginBottom: 16 }}>
-          <Text style={styles.headerLabel}>{headerTitle}</Text>
-          <Text style={styles.headerAmount}>
-            ₺{headerTotal.toLocaleString("tr-TR")}
-          </Text>
-        </View>
-
-        {/* ─── GELİR GİDER KUTULARI (KAYMAYAN SABİT ALAN) ─── */}
-        <View style={styles.statRow}>
-          <View style={styles.statCard}>
-            <View
-              style={[
-                styles.statIconWrap,
-                { backgroundColor: "rgba(255,255,255,0.16)" },
-              ]}
-            >
-              <ArrowDownLeft size={13} color="#EAF4E8" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.statLabel}>{labelIncome}</Text>
-              <Text style={styles.statValue} numberOfLines={1}>
-                ₺{headerIncome.toLocaleString("tr-TR")}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.statCard}>
-            <View
-              style={[
-                styles.statIconWrap,
-                { backgroundColor: "rgba(255,255,255,0.16)" },
-              ]}
-            >
-              <ArrowUpRight size={13} color="#F7E3DA" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.statLabel}>{labelExpense}</Text>
-              <Text style={styles.statValue} numberOfLines={1}>
-                ₺{headerExpense.toLocaleString("tr-TR")}
-              </Text>
-            </View>
-          </View>
-        </View>
-      </LinearGradient>
+            <MoreHorizontal size={18} color={colors.primary} />
+          </HeaderAction>
+        }
+      />
 
       {/* ─── TABS ─── */}
-      <View style={styles.tabsWrap}>
-        <View style={styles.tabsBar}>
-          {(["day", "month", "bills", "accounts"] as const).map((tab) => {
-            const isActive = mainTab === tab;
-            let label = "Günlük";
-            let TabIcon: any = CalendarIcon;
-            if (tab === "month") {
-              label = "Aylık";
-              TabIcon = BarChart2;
-            } else if (tab === "bills") {
-              label = "Faturalar";
-              TabIcon = FileText;
-            } else if (tab === "accounts") {
-              label = "Hesaplar";
-              TabIcon = Wallet;
-            }
-            return (
-              <TouchableOpacity
-                key={tab}
-                onPress={() => {
-                  LayoutAnimation.configureNext(
-                    LayoutAnimation.Presets.easeInEaseOut,
-                  );
-                  setMainTab(tab);
-                }}
-                style={[styles.tabBtn, isActive && styles.tabBtnActive]}
-              >
-                <TabIcon
-                  size={12}
-                  color={isActive ? "#fff" : theme.textMuted}
-                />
-                <Text
-                  style={[
-                    styles.tabBtnText,
-                    isActive && styles.tabBtnTextActive,
-                  ]}
-                >
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+      <View style={{ paddingHorizontal: 16, marginTop: 4, marginBottom: 4 }}>
+        <SegmentedControl
+          options={[
+            { key: 'day' as const, label: 'Günlük', icon: <CalendarIcon size={13} color={mainTab === 'day' ? colors.primary : appTheme.textMuted} /> },
+            { key: 'month' as const, label: 'Aylık', icon: <BarChart2 size={13} color={mainTab === 'month' ? colors.primary : appTheme.textMuted} /> },
+            { key: 'bills' as const, label: 'Faturalar', icon: <FileText size={13} color={mainTab === 'bills' ? colors.primary : appTheme.textMuted} /> },
+            { key: 'accounts' as const, label: 'Hesaplar', icon: <Wallet size={13} color={mainTab === 'accounts' ? colors.primary : appTheme.textMuted} /> },
+          ]}
+          value={mainTab}
+          onChange={(tab) => {
+            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+            setMainTab(tab);
+          }}
+        />
       </View>
 
       {/* ─── İÇERİK (SADECE LİSTE KAYAR) ─── */}
@@ -1737,6 +1909,67 @@ export default function BudgetMainScreen() {
           />
         }
       >
+        {/* Bütçe Özet Kartı */}
+        <LinearGradient
+          colors={theme.grad}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            borderRadius: 24,
+            padding: 18,
+            marginBottom: 18,
+            overflow: 'hidden',
+            shadowColor: colors.primaryDark,
+            shadowOffset: { width: 0, height: 8 },
+            shadowOpacity: isDark ? 0.4 : 0.24,
+            shadowRadius: 16,
+            elevation: 6,
+          }}
+        >
+          <View pointerEvents="none" style={{ position: 'absolute', top: -44, right: -32, width: 148, height: 148, borderRadius: 74, backgroundColor: 'rgba(255,255,255,0.09)' }} />
+          <View pointerEvents="none" style={{ position: 'absolute', bottom: -54, left: -34, width: 132, height: 132, borderRadius: 66, backgroundColor: 'rgba(255,255,255,0.06)' }} />
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }}>
+            <Sparkles size={12} color="#FDE68A" />
+            <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '900', letterSpacing: 1 }}>
+              {headerTitle.toLocaleUpperCase('tr-TR')}
+            </Text>
+          </View>
+
+          <Text style={{ color: '#FFFFFF', fontSize: 28, fontWeight: '900', letterSpacing: -0.6, marginTop: 10 }}>
+            ₺{headerTotal.toLocaleString('tr-TR')}
+          </Text>
+
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 16, padding: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' }}>
+              <View style={{ width: 28, height: 28, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
+                <ArrowDownLeft size={14} color="#BBF7D0" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 9.5, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 }} numberOfLines={1}>
+                  {labelIncome}
+                </Text>
+                <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900', marginTop: 1 }} numberOfLines={1}>
+                  ₺{headerIncome.toLocaleString('tr-TR')}
+                </Text>
+              </View>
+            </View>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 16, padding: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' }}>
+              <View style={{ width: 28, height: 28, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
+                <ArrowUpRight size={14} color="#FECACA" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 9.5, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.6 }} numberOfLines={1}>
+                  {labelExpense}
+                </Text>
+                <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '900', marginTop: 1 }} numberOfLines={1}>
+                  ₺{headerExpense.toLocaleString('tr-TR')}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </LinearGradient>
+
         {/* ─── DAY TAB ─── */}
         {mainTab === "day" && (
           <View>
@@ -1915,7 +2148,7 @@ export default function BudgetMainScreen() {
                           <View>
                             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 3 }}>
                               <View style={{ flex: 1 }}>
-                                <Text style={{ fontSize: 7.5, fontWeight: "700", color: "rgba(255,255,255,0.75)", textTransform: "uppercase" }}>
+                                <Text style={{ fontSize: 10, fontWeight: "700", color: "rgba(255,255,255,0.75)", textTransform: "uppercase" }}>
                                   Harcama
                                 </Text>
                                 <Text style={{ fontSize: 13, fontWeight: "900", color: "#FFFFFF", letterSpacing: -0.3 }} numberOfLines={1}>
@@ -1925,10 +2158,10 @@ export default function BudgetMainScreen() {
 
                               {remaining !== null && (
                                 <View style={{ alignItems: "flex-end" }}>
-                                  <Text style={{ fontSize: 7.5, fontWeight: "700", color: "rgba(255,255,255,0.75)", textTransform: "uppercase" }}>
+                                  <Text style={{ fontSize: 10, fontWeight: "700", color: "rgba(255,255,255,0.75)", textTransform: "uppercase" }}>
                                     Kalan
                                   </Text>
-                                  <Text style={{ fontSize: 9.5, fontWeight: "800", color: isOverLimit ? "#FCA5A5" : "#FFFFFF" }} numberOfLines={1}>
+                                  <Text style={{ fontSize: 10, fontWeight: "800", color: isOverLimit ? "#FCA5A5" : "#FFFFFF" }} numberOfLines={1}>
                                     ₺{remaining.toLocaleString("tr-TR")}
                                   </Text>
                                 </View>
@@ -2199,7 +2432,7 @@ export default function BudgetMainScreen() {
                         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
                           {(trendTab === 'all' || trendTab === 'income') && incMom && (
                             <View style={{ flex: 1, backgroundColor: 'rgba(34,197,94,0.1)', padding: 8, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: '#22c55e' }}>
-                              <Text style={{ fontSize: 9, color: theme.textSecondary, fontWeight: '700' }}>Gelir Trendi</Text>
+                              <Text style={{ fontSize: 10, color: theme.textSecondary, fontWeight: '700' }}>Gelir Trendi</Text>
                               <Text style={{ fontSize: 11, fontWeight: '900', color: incMom.pct >= 0 ? '#16a34a' : '#dc2626', marginTop: 1 }}>
                                 {incMom.pct >= 0 ? `↗ %${incMom.pct} Yükselişte` : `↘ %${Math.abs(incMom.pct)} Düşüşte`}
                               </Text>
@@ -2207,7 +2440,7 @@ export default function BudgetMainScreen() {
                           )}
                           {(trendTab === 'all' || trendTab === 'expense') && expMom && (
                             <View style={{ flex: 1, backgroundColor: 'rgba(220,38,38,0.1)', padding: 8, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: '#dc2626' }}>
-                              <Text style={{ fontSize: 9, color: theme.textSecondary, fontWeight: '700' }}>Gider Trendi</Text>
+                              <Text style={{ fontSize: 10, color: theme.textSecondary, fontWeight: '700' }}>Gider Trendi</Text>
                               <Text style={{ fontSize: 11, fontWeight: '900', color: expMom.pct <= 0 ? '#16a34a' : '#dc2626', marginTop: 1 }}>
                                 {expMom.pct <= 0 ? `↘ %${Math.abs(expMom.pct)} Azaldı (İyi)` : `↗ %${expMom.pct} Artışta (Dikkat)`}
                               </Text>
@@ -2406,11 +2639,11 @@ export default function BudgetMainScreen() {
             {financialCalculations.recurringExpenses.length > 0 && (
               <View style={{ marginTop: 18 }}>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.sectionLabel}>Sabit Giderler</Text>
+                  <Text style={styles.sectionLabel}>Sabit İşlemler</Text>
                   <View style={styles.recurringTotalPill}>
                     <Repeat size={11} color={theme.accent} />
                     <Text style={styles.recurringTotalText}>
-                      Toplam ₺
+                      Gider ₺
                       {financialCalculations.recurringExpensesTotal.toLocaleString(
                         "tr-TR",
                       )}
@@ -2424,6 +2657,7 @@ export default function BudgetMainScreen() {
                       tx.type,
                       categories,
                     );
+                    const isInc = tx.type === "income";
                     return (
                       <TouchableOpacity
                         key={tx.id}
@@ -2455,18 +2689,18 @@ export default function BudgetMainScreen() {
                               {tx.description || tx.category}
                             </Text>
                             <Text style={styles.recurringSub} numberOfLines={1}>
-                              {tx.category} · Abonelik / Her Ay
+                              {tx.category} · {isInc ? "Sabit Gelir / Her Ay" : "Abonelik / Her Ay"}
                             </Text>
                           </View>
                         </View>
                         <Text
                           style={{
-                            color: theme.expense,
+                            color: isInc ? theme.income : theme.expense,
                             fontWeight: "900",
                             fontSize: 15,
                           }}
                         >
-                          -₺{(Number(tx.amount) || 0).toLocaleString("tr-TR")}
+                          {isInc ? "+" : "-"}₺{(Number(tx.amount) || 0).toLocaleString("tr-TR")}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -3166,12 +3400,68 @@ export default function BudgetMainScreen() {
                   {editingTransaction ? "İşlemi Düzenle" : "Yeni İşlem"}
                 </Text>
                 <TouchableOpacity
-                  onPress={() => setIsTransactionModalOpen(false)}
+                  onPress={() => {
+                    setIsTransactionModalOpen(false);
+                    setEditingVirtualRecId(null);
+                  }}
                   style={styles.closeBtn}
                 >
                   <X size={18} color={theme.textSecondary} />
                 </TouchableOpacity>
               </View>
+
+              {editingVirtualRecId && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    backgroundColor: "rgba(169,118,46,0.12)",
+                    borderColor: "rgba(169,118,46,0.3)",
+                    borderWidth: 1,
+                    borderRadius: 14,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    marginBottom: 14,
+                    gap: 8,
+                  }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: "#85581A",
+                    }}
+                  >
+                    Düzenli işlem serisi düzenleniyor
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      const recId = editingVirtualRecId;
+                      setIsTransactionModalOpen(false);
+                      setEditingVirtualRecId(null);
+                      handleDeleteTransaction(recId);
+                    }}
+                    style={{
+                      backgroundColor: "#A9762E",
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 10,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: "#fff",
+                        fontSize: 11,
+                        fontWeight: "800",
+                      }}
+                    >
+                      Bu Ayı Atla
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
 
               {!editingTransaction &&
                 transactionTemplates.filter((t) => t.type === txType).length >
@@ -3243,14 +3533,7 @@ export default function BudgetMainScreen() {
                 <TouchableOpacity
                   onPress={() => {
                     setTxType("income");
-                    const validAccounts = accounts.filter(
-                      (a) => a.type !== "credit-card" && a.type !== "debt",
-                    );
-                    if (
-                      validAccounts.length > 0 &&
-                      !validAccounts.find((a) => a.id === txAccountId)
-                    )
-                      setTxAccountId(validAccounts[0].id);
+                    setTxIsInstallment(false);
                     const validCats = categories.filter(
                       (c) => c.type === "income",
                     );
@@ -3424,13 +3707,14 @@ export default function BudgetMainScreen() {
                 contentContainerStyle={{ gap: 6 }}
               >
                 {(() => {
-                  const filteredAccs = accounts
-                    .filter((acc) =>
-                      txType === "income"
-                        ? acc.type !== "credit-card" && acc.type !== "debt"
-                        : true,
-                    )
-                    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+                  const filteredAccs = [...accounts].sort((a, b) => {
+                    if (txType === "income") {
+                      const aDebt = a.type === "credit-card" || a.type === "debt" ? 1 : 0;
+                      const bDebt = b.type === "credit-card" || b.type === "debt" ? 1 : 0;
+                      if (aDebt !== bDebt) return aDebt - bDebt;
+                    }
+                    return (a.order ?? 999) - (b.order ?? 999);
+                  });
 
                   return filteredAccs.map((acc, idx) => {
                     const isSelected = txAccountId === acc.id;
@@ -3491,20 +3775,25 @@ export default function BudgetMainScreen() {
               {txAccountId &&
                 (() => {
                   const acc = accounts.find((a) => a.id === txAccountId);
-                  const isCreditCard = acc?.type === "credit-card";
+                  const isDebt =
+                    acc?.type === "credit-card" || acc?.type === "debt";
+                  const toggleTitleText = isDebt
+                    ? "Kart / Borç Bakiyesine Yansıt"
+                    : "Hesap Bakiyesine Yansıt";
+                  const toggleSubText = isDebt
+                    ? txType === "income"
+                      ? "Bu iade/ödeme kart veya borç bakiyesinden düşülsün mü?"
+                      : "Bu harcama kartın veya borcun toplam tutarına eklensin mi?"
+                    : txType === "income"
+                      ? "Bu gelir hesap bakiyesine eklensin mi?"
+                      : "Bu işlem hesap bakiyesinden düşülsün mü?";
                   return (
                     <View style={styles.toggleRow}>
                       <View style={{ flex: 1, marginRight: 10 }}>
                         <Text style={styles.toggleTitle}>
-                          {isCreditCard
-                            ? "Kredi Kartı Borcuna Ekle"
-                            : "Hesap Bakiyesine Yansıt"}
+                          {toggleTitleText}
                         </Text>
-                        <Text style={styles.toggleSub}>
-                          {isCreditCard
-                            ? "Bu işlem kartın toplam borcuna eklensin mi?"
-                            : "Bu işlem hesap bakiyesinden düşülsün mü?"}
-                        </Text>
+                        <Text style={styles.toggleSub}>{toggleSubText}</Text>
                       </View>
                       <Switch
                         value={txIsAppliedToAccount}
@@ -3555,7 +3844,10 @@ export default function BudgetMainScreen() {
                     </View>
                     <Switch
                       value={txIsInstallment}
-                      onValueChange={setTxIsInstallment}
+                      onValueChange={(val) => {
+                        setTxIsInstallment(val);
+                        if (val) setTxIsRecurring(false);
+                      }}
                       trackColor={{
                         false: theme.borderStrong,
                         true: theme.accent,
@@ -3604,7 +3896,10 @@ export default function BudgetMainScreen() {
                 </View>
                 <Switch
                   value={txIsRecurring}
-                  onValueChange={setTxIsRecurring}
+                  onValueChange={(val) => {
+                    setTxIsRecurring(val);
+                    if (val) setTxIsInstallment(false);
+                  }}
                   trackColor={{ false: theme.borderStrong, true: theme.accent }}
                 />
               </View>
@@ -4425,7 +4720,7 @@ export default function BudgetMainScreen() {
                 <TouchableOpacity
                   onPress={() => {
                     setPayingBill(selectedMenuListBill);
-                    setPaymentAccountId(accounts[0]?.id || "");
+                    setPaymentAccountId(accounts.find((a) => a.type === "bank" || a.type === "cash")?.id || accounts[0]?.id || "");
                     setIsBillActionsOpen(false);
                     setIsPayBillModalOpen(true);
                   }}
@@ -4548,7 +4843,8 @@ export default function BudgetMainScreen() {
 }
 
 // ─── STYLES ──────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create({
+const createStyles = (theme: typeof LIGHT_THEME) =>
+  StyleSheet.create({
   flex1: { flex: 1 },
   headerGradient: {
     borderBottomLeftRadius: 32,
@@ -4556,7 +4852,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 24, // Sabit ve daha küçük boşluk
     overflow: "hidden",
-    shadowColor: "#3B2145",
+    shadowColor: theme.grad[0],
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.28,
     shadowRadius: 18,
@@ -4611,7 +4907,7 @@ const styles = StyleSheet.create({
   },
   headerLabel: {
     color: "rgba(255,255,255,0.68)",
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "800",
     textTransform: "uppercase",
     letterSpacing: 1.4,
@@ -4644,7 +4940,7 @@ const styles = StyleSheet.create({
   },
   statLabel: {
     color: "rgba(255,255,255,0.65)",
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "800",
     textTransform: "uppercase",
     letterSpacing: 1,
@@ -4659,7 +4955,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderWidth: 1,
     borderColor: theme.borderStrong,
-    shadowColor: "#2B2420",
+    shadowColor: theme.grad[0],
     shadowOpacity: 0.14,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
@@ -4762,7 +5058,7 @@ const styles = StyleSheet.create({
   circleAmountSub: {
     color: "rgba(255,255,255,0.9)",
     fontWeight: "700",
-    fontSize: 8.5,
+    fontSize: 10,
     textTransform: "uppercase",
     letterSpacing: 0.4,
   },
@@ -4920,7 +5216,7 @@ const styles = StyleSheet.create({
   },
   monthSub: {
     color: theme.textMuted,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "700",
     marginTop: 2,
   },
@@ -4949,7 +5245,7 @@ const styles = StyleSheet.create({
   recurringTitle: { color: theme.textPrimary, fontWeight: "800", fontSize: 13 },
   recurringSub: {
     color: theme.textMuted,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "700",
     textTransform: "uppercase",
     letterSpacing: 0.6,
@@ -5024,7 +5320,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   archiveTitle: { color: theme.textPrimary, fontWeight: "700", fontSize: 12 },
-  archiveSub: { color: theme.textMuted, fontSize: 9, fontWeight: "600" },
+  archiveSub: { color: theme.textMuted, fontSize: 10, fontWeight: "600" },
 
   grid2: {
     flexDirection: "row",
@@ -5036,7 +5332,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     borderRadius: 22,
     overflow: "hidden",
-    shadowColor: "#2B2420",
+    shadowColor: theme.grad[0],
     shadowOpacity: 0.16,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
@@ -5058,7 +5354,7 @@ const styles = StyleSheet.create({
   },
   gridCardType: {
     color: "rgba(255,255,255,0.65)",
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: "800",
     textTransform: "uppercase",
     letterSpacing: 1,
@@ -5080,7 +5376,7 @@ const styles = StyleSheet.create({
     borderRadius: 29,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#3B2145",
+    shadowColor: theme.grad[0],
     shadowOpacity: 0.45,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
@@ -5130,7 +5426,7 @@ const styles = StyleSheet.create({
   fieldLabel: {
     color: theme.textMuted,
     fontWeight: "800",
-    fontSize: 9,
+    fontSize: 10,
     textTransform: "uppercase",
     letterSpacing: 1,
     marginBottom: 7,
@@ -5245,7 +5541,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingVertical: 16,
     alignItems: "center",
-    shadowColor: "#3B2145",
+    shadowColor: theme.grad[0],
     shadowOpacity: 0.35,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },

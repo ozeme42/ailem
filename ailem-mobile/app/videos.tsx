@@ -35,14 +35,29 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import NewVideoForm, { NewVideoData } from '../components/NewVideoForm';
+import {
+  Chip,
+  HeaderAction,
+  ScreenHeader,
+  SegmentedControl,
+  TextField,
+} from '../components/ui';
+import { useAppTheme } from '../constants/theme';
 import { useAuth } from '../context/auth-context';
 import { Video as VideoType } from '../lib/data';
-import { addVideo, deleteVideo, onVideosUpdate, updateVideo } from '../lib/dataService';
+import {
+  addVideo,
+  deleteTag,
+  deleteVideo,
+  onTagsUpdate,
+  onVideosUpdate,
+  updateTags,
+  updateVideo,
+} from '../lib/dataService';
 
 type StatusTab = 'all' | 'watching' | 'completed';
 
@@ -70,34 +85,40 @@ const cleanUndefined = <T extends Record<string, any>>(obj: T): T => {
 
 export default function VideosScreen() {
   const router = useRouter();
-  const isDark = useColorScheme() === 'dark';
+  const { theme, isDark, colors } = useAppTheme();
   const { familyMembers } = useAuth();
 
-  const palette = useMemo(
-    () => ({
-      bg: isDark ? '#090B12' : '#F4F5F9',
-      surface: isDark ? '#131624' : '#FFFFFF',
-      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
-      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
-      text: isDark ? '#F8FAFC' : '#0F172A',
-      muted: isDark ? '#94A3B8' : '#64748B',
-      subtle: isDark ? '#64748B' : '#94A3B8',
-      accent: '#E11D48',
-      accentSoft: isDark ? 'rgba(225, 29, 72, 0.2)' : '#FFE4E6',
-      violet: '#6D28D9',
-      violetSoft: isDark ? 'rgba(109, 40, 217, 0.24)' : '#EDE9FE',
-      violetText: isDark ? '#C4B5FD' : '#6D28D9',
-      emerald: '#10B981',
-      emeraldBg: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-      danger: '#E11D48',
-      dangerBg: isDark ? 'rgba(225, 29, 72, 0.18)' : '#FFE4E6',
-    }),
-    [isDark]
-  );
+  const palette = {
+    bg: theme.bg,
+    surface: theme.card,
+    surfaceSubtle: theme.cardSubtle,
+    border: theme.cardBorder,
+    text: theme.textPrimary,
+    muted: theme.textMuted,
+    subtle: theme.textMuted,
+    accent: colors.primary,
+    accentSoft: isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)',
+    violet: colors.primaryDark,
+    violetSoft: isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)',
+    violetText: isDark ? '#a5b4fc' : colors.primaryDark,
+    emerald: theme.semantic.success,
+    emeraldBg: isDark ? 'rgba(16,185,129,0.16)' : 'rgba(16,185,129,0.1)',
+    danger: theme.semantic.danger,
+    dangerBg: isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.08)',
+  };
 
   // Core data
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
   const [videos, setVideos] = useState<VideoType[]>([]);
   const [loading, setLoading] = useState(true);
+  const [storedShelves, setStoredShelves] = useState<string[]>([]);
 
   // Member scope & filters
   const [selectedMemberId, setSelectedMemberId] = useState<string>('shared');
@@ -114,19 +135,28 @@ export default function VideosScreen() {
   const [editingVideo, setEditingVideo] = useState<VideoType | null>(null);
   const [quickPickerVideo, setQuickPickerVideo] = useState<VideoType | null>(null);
   const [actionVideo, setActionVideo] = useState<VideoType | null>(null);
+  const [isShelfModalOpen, setIsShelfModalOpen] = useState(false);
+  const [shelfNameInput, setShelfNameInput] = useState('');
+  const [editingShelfName, setEditingShelfName] = useState<string | null>(null);
+  const [shelfSaving, setShelfSaving] = useState(false);
 
   useEffect(() => {
     let unsub: any;
+    let unsubTags: any;
     try {
       unsub = onVideosUpdate((data: VideoType[]) => {
         setVideos(data);
         setLoading(false);
+      });
+      unsubTags = onTagsUpdate('videoTags', (tags) => {
+        setStoredShelves(Array.isArray(tags) ? tags : []);
       });
     } catch {
       setLoading(false);
     }
     return () => {
       if (typeof unsub === 'function') unsub();
+      if (typeof unsubTags === 'function') unsubTags();
     };
   }, []);
 
@@ -214,6 +244,13 @@ export default function VideosScreen() {
     });
   }, [memberVideos]);
 
+  /** Ailedeki tüm raflar: kayıtlı raflar + videolarda geçen etiketler */
+  const allShelves = useMemo(() => {
+    const set = new Set<string>(storedShelves.filter((s) => s && s.trim()));
+    videos.forEach((v) => (v.tags || []).forEach((t) => t && set.add(t)));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [storedShelves, videos]);
+
   const filteredVideos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return memberVideos
@@ -271,7 +308,15 @@ export default function VideosScreen() {
         tags: data.tags,
         assigneeId: data.assigneeId,
         platform: data.platform,
+        thumbnail: (() => {
+          const ytId = extractYouTubeId(data.url);
+          return ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : undefined;
+        })(),
       });
+
+      // Raf listesini web ile aynı şekilde kalıcı tut
+      const mergedShelves = Array.from(new Set([...storedShelves, ...(data.tags || [])]));
+      await updateTags('videoTags', mergedShelves).catch(() => {});
 
       if (editingVideo) {
         const clampedCompleted = Math.min(
@@ -292,8 +337,102 @@ export default function VideosScreen() {
       setEditingVideo(null);
     } catch (e) {
       console.warn('Video save error:', e);
-      Alert.alert('Hata', 'Video kaydedilirken bir sorun oluştu.');
+      notify('Hata', 'Video kaydedilirken bir sorun oluştu.');
     }
+  };
+
+  const openShelfModal = (shelf?: string) => {
+    setEditingShelfName(shelf || null);
+    setShelfNameInput(shelf || '');
+    setIsShelfModalOpen(true);
+  };
+
+  const closeShelfModal = () => {
+    setIsShelfModalOpen(false);
+    setEditingShelfName(null);
+    setShelfNameInput('');
+  };
+
+  const handleSaveShelf = async () => {
+    const clean = shelfNameInput.trim();
+    if (!clean) {
+      notify('Eksik Bilgi', 'Raf adı boş olamaz.');
+      return;
+    }
+    const existing = new Set(allShelves);
+    if (editingShelfName) {
+      if (clean !== editingShelfName && existing.has(clean)) {
+        notify('Tekrar Eden Raf', 'Bu isimde bir raf zaten var.');
+        return;
+      }
+      setShelfSaving(true);
+      try {
+        const nextShelves = allShelves.map((s) => (s === editingShelfName ? clean : s));
+        await updateTags('videoTags', nextShelves);
+        const affected = videos.filter((v) => (v.tags || []).includes(editingShelfName));
+        for (const v of affected) {
+          const nextTags = Array.from(
+            new Set((v.tags || []).map((t) => (t === editingShelfName ? clean : t)))
+          );
+          await updateVideo(v.id, { tags: nextTags });
+        }
+        if (selectedTag === editingShelfName) setSelectedTag(clean);
+        closeShelfModal();
+      } catch (e) {
+        console.warn('Shelf rename error:', e);
+        notify('Hata', 'Raf güncellenemedi.');
+      } finally {
+        setShelfSaving(false);
+      }
+      return;
+    }
+
+    if (existing.has(clean)) {
+      notify('Tekrar Eden Raf', 'Bu isimde bir raf zaten var.');
+      return;
+    }
+    setShelfSaving(true);
+    try {
+      await updateTags('videoTags', [...allShelves, clean]);
+      closeShelfModal();
+    } catch (e) {
+      console.warn('Shelf create error:', e);
+      notify('Hata', 'Raf eklenemedi.');
+    } finally {
+      setShelfSaving(false);
+    }
+  };
+
+  const deleteShelfNow = async (shelf: string) => {
+    try {
+      await updateTags(
+        'videoTags',
+        allShelves.filter((s) => s !== shelf)
+      ).catch(() => {});
+      await deleteTag('videoTags', shelf, 'video').catch(() => {});
+      const affected = videos.filter((v) => (v.tags || []).includes(shelf));
+      for (const v of affected) {
+        const nextTags = (v.tags || []).filter((t) => t !== shelf);
+        await updateVideo(v.id, { tags: nextTags.length ? nextTags : ['Genel'] });
+      }
+      if (selectedTag === shelf) setSelectedTag('all');
+      if (editingShelfName === shelf) closeShelfModal();
+    } catch (e) {
+      console.warn('Shelf delete error:', e);
+      notify('Hata', 'Raf silinemedi.');
+    }
+  };
+
+  const handleDeleteShelf = (shelf: string) => {
+    const message = `"${shelf}" rafı silinsin mi? Bu raftaki videoların etiketi kaldırılır.`;
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void deleteShelfNow(shelf);
+      return;
+    }
+    Alert.alert('Rafı Sil', message, [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Sil', style: 'destructive', onPress: () => { void deleteShelfNow(shelf); } },
+    ]);
   };
 
   const handleUpdateProgress = async (video: VideoType, nextVal: number) => {
@@ -302,7 +441,7 @@ export default function VideosScreen() {
     try {
       await updateVideo(video.id, { completedVideos: clamped });
     } catch {
-      Alert.alert('Hata', 'İlerleme güncellenemedi.');
+      notify('Hata', 'İlerleme güncellenemedi.');
     }
   };
 
@@ -311,25 +450,27 @@ export default function VideosScreen() {
       await updateVideo(video.id, { assigneeId: newMemberId });
       setActionVideo(null);
     } catch {
-      Alert.alert('Hata', 'Video aktarılamadı.');
+      notify('Hata', 'Video aktarılamadı.');
     }
   };
 
   const confirmDeleteVideo = (video: VideoType) => {
-    Alert.alert('Videoyu Sil', `"${video.title}" izleme listesinden silinsin mi?`, [
+    const runDelete = async () => {
+      try {
+        await deleteVideo(video.id);
+        setActionVideo(null);
+      } catch {
+        notify('Hata', 'Video silinemedi.');
+      }
+    };
+    const message = `"${video.title}" izleme listesinden silinsin mi?`;
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert('Videoyu Sil', message, [
       { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteVideo(video.id);
-            setActionVideo(null);
-          } catch {
-            Alert.alert('Hata', 'Video silinemedi.');
-          }
-        },
-      },
+      { text: 'Sil', style: 'destructive', onPress: () => { void runDelete(); } },
     ]);
   };
 
@@ -337,7 +478,7 @@ export default function VideosScreen() {
     if (!rawUrl) return;
     const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
     Linking.openURL(normalized).catch(() => {
-      Alert.alert('Açılamadı', 'Video bağlantısı açılamadı.');
+      notify('Açılamadı', 'Video bağlantısı açılamadı.');
     });
   };
 
@@ -353,14 +494,14 @@ export default function VideosScreen() {
     return (
       <TouchableOpacity
         key={video.id}
-        activeOpacity={0.9}
+        activeOpacity={0.92}
         onPress={() => setQuickPickerVideo(video)}
         onLongPress={() => setActionVideo(video)}
         style={[
-          styles.videoCard,
+          styles.vCard,
           {
             backgroundColor: palette.surface,
-            borderColor: isCompleted ? palette.emerald : palette.border,
+            borderColor: isCompleted ? 'rgba(16,185,129,0.45)' : palette.border,
           },
         ]}
       >
@@ -369,60 +510,80 @@ export default function VideosScreen() {
           <TouchableOpacity
             activeOpacity={0.9}
             onPress={() => openVideoLink(video.url)}
-            style={styles.thumbWrap}
+            style={styles.vThumbWrap}
           >
-            <Image source={{ uri: thumbUrl }} style={styles.thumbImage} />
-            <View style={styles.thumbOverlay}>
-              <View style={styles.playPill}>
-                <Play size={15} color="#FFFFFF" fill="#FFFFFF" />
-                <Text style={styles.playPillText}>İzle</Text>
-              </View>
+            <Image source={{ uri: thumbUrl }} style={styles.vThumbImage} />
+            <LinearGradient
+              colors={['rgba(15,23,42,0.0)', 'rgba(15,23,42,0.82)']}
+              start={{ x: 0, y: 0.35 }}
+              end={{ x: 0, y: 1 }}
+              style={styles.vThumbGradient}
+            />
+            <View style={styles.vPlatformBadge}>
+              <Text style={styles.vPlatformText}>
+                {video.platform === 'YouTube' ? '▶ YouTube' : video.platform || 'Video'}
+              </Text>
             </View>
             {isCompleted ? (
-              <View style={[styles.doneCornerBadge, { backgroundColor: palette.emerald }]}>
+              <LinearGradient
+                colors={['#34d399', '#059669']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.vDoneBadge}
+              >
                 <CheckCircle2 size={13} color="#FFFFFF" />
-                <Text style={styles.doneCornerText}>Tamamlandı</Text>
-              </View>
+                <Text style={styles.vDoneText}>Tamamlandı</Text>
+              </LinearGradient>
             ) : null}
+            <View style={styles.vPlayPill}>
+              <Play size={13} color="#FFFFFF" fill="#FFFFFF" />
+              <Text style={styles.vPlayPillText}>İzle</Text>
+            </View>
+            <View style={styles.vThumbCount}>
+              <Film size={11.5} color="#FFFFFF" />
+              <Text style={styles.vThumbCountText}>
+                {completed}/{total} bölüm
+              </Text>
+            </View>
           </TouchableOpacity>
         ) : null}
 
-        <View style={styles.cardBody}>
+        <View style={styles.vCardBody}>
           {/* Header Row */}
-          <View style={styles.cardTopRow}>
+          <View style={styles.vCardTopRow}>
             {!thumbUrl ? (
-              <View
-                style={[
-                  styles.videoIconBox,
-                  {
-                    backgroundColor: isCompleted
-                      ? palette.emeraldBg
-                      : video.platform === 'YouTube'
-                      ? palette.accentSoft
-                      : palette.violetSoft,
-                  },
-                ]}
+              <LinearGradient
+                colors={
+                  isCompleted
+                    ? ['#34d399', '#059669']
+                    : video.platform === 'YouTube'
+                    ? ['#fb7185', '#e11d48']
+                    : ['#c084fc', '#7c3aed']
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.vIconTile}
               >
                 {isCompleted ? (
-                  <CheckCircle2 size={19} color={palette.emerald} />
+                  <CheckCircle2 size={20} color="#FFFFFF" />
                 ) : video.platform === 'YouTube' ? (
-                  <Play size={19} color={palette.accent} fill={palette.accent} />
+                  <Play size={19} color="#FFFFFF" fill="#FFFFFF" />
                 ) : (
-                  <PlayCircle size={19} color={palette.violetText} />
+                  <PlayCircle size={20} color="#FFFFFF" />
                 )}
-              </View>
+              </LinearGradient>
             ) : null}
 
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={[styles.videoTitle, { color: palette.text }]} numberOfLines={2}>
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={[styles.vTitle, { color: palette.text }]} numberOfLines={2}>
                 {video.title}
               </Text>
 
-              {tags.length > 0 || isCompleted ? (
+              {tags.length > 0 || (isCompleted && !thumbUrl) ? (
                 <View style={styles.tagsRow}>
                   {isCompleted && !thumbUrl ? (
-                    <View style={[styles.tagBadge, { backgroundColor: palette.emeraldBg }]}>
-                      <Text style={[styles.tagBadgeText, { color: palette.emerald }]}>
+                    <View style={[styles.vTag, { backgroundColor: palette.emeraldBg }]}>
+                      <Text style={[styles.vTagText, { color: palette.emerald }]}>
                         Tamamlandı ✓
                       </Text>
                     </View>
@@ -430,9 +591,9 @@ export default function VideosScreen() {
                   {tags.map((tag) => (
                     <View
                       key={tag}
-                      style={[styles.tagBadge, { backgroundColor: palette.violetSoft }]}
+                      style={[styles.vTag, { backgroundColor: palette.violetSoft }]}
                     >
-                      <Text style={[styles.tagBadgeText, { color: palette.violetText }]}>
+                      <Text style={[styles.vTagText, { color: palette.violetText }]}>
                         {tag}
                       </Text>
                     </View>
@@ -444,7 +605,10 @@ export default function VideosScreen() {
             {video.url && !thumbUrl ? (
               <TouchableOpacity
                 onPress={() => openVideoLink(video.url)}
-                style={[styles.openUrlBtn, { backgroundColor: palette.accentSoft }]}
+                style={[
+                  styles.vSmallIconBtn,
+                  { backgroundColor: palette.accentSoft },
+                ]}
               >
                 <ExternalLink size={15} color={palette.accent} />
               </TouchableOpacity>
@@ -453,40 +617,58 @@ export default function VideosScreen() {
             <TouchableOpacity
               onPress={() => setActionVideo(video)}
               hitSlop={8}
-              style={[styles.moreBtn, { backgroundColor: palette.surfaceSubtle }]}
+              style={[
+                styles.vSmallIconBtn,
+                { backgroundColor: palette.surfaceSubtle },
+              ]}
             >
               <MoreHorizontal size={17} color={palette.muted} />
             </TouchableOpacity>
           </View>
 
           {/* Progress Bar & Stepper Controls */}
-          <View style={styles.progressRow}>
+          <View style={styles.vProgressRow}>
             <TouchableOpacity
               onPress={() => handleUpdateProgress(video, completed - 1)}
               disabled={completed <= 0}
               style={[
-                styles.stepMiniBtn,
+                styles.vStepBtn,
                 {
                   backgroundColor: palette.surfaceSubtle,
-                  opacity: completed <= 0 ? 0.35 : 1,
+                  borderColor: palette.border,
+                  opacity: completed <= 0 ? 0.38 : 1,
                 },
               ]}
             >
-              <Minus size={15} color={palette.text} />
+              <Minus size={16} color={palette.text} />
             </TouchableOpacity>
 
             <TouchableOpacity
-              activeOpacity={0.75}
+              activeOpacity={0.78}
               onPress={() => setQuickPickerVideo(video)}
-              style={[styles.progressBox, { backgroundColor: palette.surfaceSubtle }]}
+              style={[
+                styles.vProgressBox,
+                {
+                  backgroundColor: isCompleted
+                    ? isDark
+                      ? 'rgba(16,185,129,0.12)'
+                      : '#ECFDF5'
+                    : palette.surfaceSubtle,
+                  borderColor: isCompleted
+                    ? isDark
+                      ? 'rgba(16,185,129,0.26)'
+                      : '#A7F3D0'
+                    : palette.border,
+                },
+              ]}
             >
-              <View style={styles.progressLabels}>
-                <Text style={[styles.progressCount, { color: palette.text }]}>
+              <View style={styles.vProgressLabels}>
+                <Text style={[styles.vProgressCount, { color: palette.text }]}>
                   {completed} / {total} bölüm
                 </Text>
                 <Text
                   style={[
-                    styles.progressPct,
+                    styles.vProgressPct,
                     { color: isCompleted ? palette.emerald : palette.accent },
                   ]}
                 >
@@ -495,18 +677,19 @@ export default function VideosScreen() {
               </View>
               <View
                 style={[
-                  styles.progressTrack,
+                  styles.vProgressTrack,
                   { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.08)' },
                 ]}
               >
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${pct}%`,
-                      backgroundColor: isCompleted ? palette.emerald : palette.accent,
-                    },
-                  ]}
+                <LinearGradient
+                  colors={
+                    isCompleted
+                      ? ['#34d399', '#059669']
+                      : ['#fb7185', '#a855f7', '#6366f1']
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.vProgressFill, { width: `${pct}%` }]}
                 />
               </View>
             </TouchableOpacity>
@@ -514,17 +697,30 @@ export default function VideosScreen() {
             <TouchableOpacity
               onPress={() => handleUpdateProgress(video, completed + 1)}
               disabled={isCompleted}
-              style={[
-                styles.stepMiniBtn,
-                {
-                  backgroundColor: isCompleted ? palette.emeraldBg : palette.accentSoft,
-                },
-              ]}
+              activeOpacity={0.85}
+              style={{ borderRadius: 14, overflow: 'hidden' }}
             >
               {isCompleted ? (
-                <Check size={15} color={palette.emerald} />
+                <View
+                  style={[
+                    styles.vStepBtn,
+                    {
+                      backgroundColor: palette.emeraldBg,
+                      borderColor: 'rgba(16,185,129,0.3)',
+                    },
+                  ]}
+                >
+                  <Check size={16} color={palette.emerald} />
+                </View>
               ) : (
-                <Plus size={15} color={palette.accent} />
+                <LinearGradient
+                  colors={['#e11d48', '#9333ea', '#4f46e5']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.vStepBtn}
+                >
+                  <Plus size={16} color="#FFFFFF" strokeWidth={2.6} />
+                </LinearGradient>
               )}
             </TouchableOpacity>
           </View>
@@ -546,201 +742,114 @@ export default function VideosScreen() {
   const activeMemberObj = familyMembers.find((m) => m.id === selectedMemberId);
   const activeScopeLabel =
     selectedMemberId === 'shared' ? 'Ortak' : activeMemberObj?.name || 'İzleme Listesi';
+  const completedTabCount = memberVideos.filter(
+    (v) => (v.completedVideos || 0) >= Math.max(1, v.totalVideos || 1)
+  ).length;
+  const watchingTabCount = Math.max(0, memberVideos.length - completedTabCount);
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
+    <View style={[styles.safe, { backgroundColor: palette.bg }]}>
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={[
-            styles.iconBtn,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <ArrowLeft size={20} color={palette.text} />
-        </TouchableOpacity>
-
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.headerTitle, { color: palette.text }]}>Videolar</Text>
-          <Text style={[styles.headerSub, { color: palette.muted }]} numberOfLines={1}>
-            {activeScopeLabel} • {heroStats.totalLists} liste • %{heroStats.percent} izlendi
-          </Text>
-        </View>
-
-        <TouchableOpacity
-          onPress={() => {
-            setSearchOpen((v) => !v);
-            if (searchOpen) setSearchQuery('');
-          }}
-          style={[
-            styles.iconBtn,
-            {
-              backgroundColor: searchOpen ? palette.accentSoft : palette.surface,
-              borderColor: searchOpen ? palette.accent : palette.border,
-            },
-          ]}
-        >
-          {searchOpen ? (
-            <X size={18} color={palette.accent} />
-          ) : (
-            <Search size={18} color={palette.text} />
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => {
-            setEditingVideo(null);
-            setIsFormOpen(true);
-          }}
-          activeOpacity={0.85}
-          style={[styles.addBtn, { backgroundColor: palette.accent }]}
-        >
-          <Plus size={17} color="#FFFFFF" />
-          <Text style={styles.addBtnText}>Ekle</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Expandable Search */}
-      {searchOpen ? (
-        <View style={styles.searchWrap}>
-          <View
-            style={[
-              styles.searchBox,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Search size={16} color={palette.muted} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Video veya kategori ara..."
-              placeholderTextColor={palette.subtle}
-              autoFocus
-              style={[styles.searchInput, { color: palette.text }]}
-            />
-            {searchQuery ? (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <X size={16} color={palette.muted} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
-
-      {/* Person Switcher Strip */}
-      <View style={{ marginBottom: 10 }}>
+      <ScreenHeader
+        title="Videolar"
+        subtitle={`${activeScopeLabel} • ${heroStats.totalLists} liste • %${heroStats.percent} izlendi`}
+        icon={<Play size={19} color="#FFFFFF" />}
+        iconColors={['#6366f1', '#7c3aed']}
+        onBack={() => router.back()}
+        right={
+          <>
+            <HeaderAction
+              onPress={() => {
+                setSearchOpen((v) => !v);
+                if (searchOpen) setSearchQuery('');
+              }}
+              label={searchOpen ? 'Aramayı kapat' : 'Videolarda ara'}
+              tint={colors.primary}
+              variant={searchOpen ? 'solid' : 'soft'}
+            >
+              {searchOpen ? (
+                <X size={18} color="#FFFFFF" />
+              ) : (
+                <Search size={18} color={colors.primary} />
+              )}
+            </HeaderAction>
+            <HeaderAction
+              onPress={() => {
+                setEditingVideo(null);
+                setIsFormOpen(true);
+              }}
+              label="Yeni video ekle"
+              tint={colors.primary}
+              variant="solid"
+            >
+              <Plus size={19} color="#FFFFFF" />
+            </HeaderAction>
+          </>
+        }
+      >
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.memberStrip}
+          contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
         >
-          {familyMembers.map((m) => {
-            const selected = selectedMemberId === m.id;
-            const pillAccent = m.color || palette.accent;
-            return (
-              <TouchableOpacity
-                key={m.id}
-                activeOpacity={0.85}
-                onPress={() => handleSelectMember(m.id)}
-                style={[
-                  styles.memberPill,
-                  {
-                    backgroundColor: selected ? pillAccent : palette.surface,
-                    borderColor: selected ? pillAccent : palette.border,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.memberAvatar,
-                    {
-                      backgroundColor: selected
-                        ? 'rgba(255,255,255,0.22)'
-                        : `${pillAccent}22`,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      fontWeight: '800',
-                      color: selected ? '#FFFFFF' : pillAccent,
-                    }}
-                  >
-                    {m.avatar && m.avatar.length <= 4
-                      ? m.avatar
-                      : m.name?.charAt(0)?.toUpperCase() || '👤'}
-                  </Text>
-                </View>
-                <Text
-                  style={[styles.memberPillText, { color: selected ? '#FFFFFF' : palette.text }]}
-                  numberOfLines={1}
-                >
-                  {m.name} ({scopeCounts[m.id] || 0})
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-
+          {familyMembers.map((m) => (
+            <Chip
+              key={m.id}
+              label={`${m.name} (${scopeCounts[m.id] || 0})`}
+              active={selectedMemberId === m.id}
+              color={m.color || colors.primary}
+              onPress={() => handleSelectMember(m.id)}
+            />
+          ))}
           {scopeCounts.shared > 0 || familyMembers.length === 0 || selectedMemberId === 'shared' ? (
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <Chip
+              label={`Ortak (${scopeCounts.shared || 0})`}
+              active={selectedMemberId === 'shared'}
+              color={colors.primary}
               onPress={() => handleSelectMember('shared')}
-              style={[
-                styles.memberPill,
-                {
-                  backgroundColor:
-                    selectedMemberId === 'shared' ? palette.violet : palette.surface,
-                  borderColor:
-                    selectedMemberId === 'shared' ? palette.violet : palette.border,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.memberAvatar,
-                  {
-                    backgroundColor:
-                      selectedMemberId === 'shared'
-                        ? 'rgba(255,255,255,0.22)'
-                        : palette.surfaceSubtle,
-                  },
-                ]}
-              >
-                <Users
-                  size={13}
-                  color={selectedMemberId === 'shared' ? '#FFFFFF' : palette.muted}
-                />
-              </View>
-              <Text
-                style={[
-                  styles.memberPillText,
-                  { color: selectedMemberId === 'shared' ? '#FFFFFF' : palette.text },
-                ]}
-              >
-                Ortak ({scopeCounts.shared || 0})
-              </Text>
-            </TouchableOpacity>
+            />
           ) : null}
         </ScrollView>
-      </View>
+      </ScreenHeader>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.mainScroll}>
-        {/* Hero Watch Progress Card */}
+      {/* Expandable Search */}
+      {searchOpen ? (
+        <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+          <TextField
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Video veya kategori ara..."
+            icon={<Search size={16} color={theme.textMuted} />}
+            right={
+              searchQuery ? (
+                <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8} accessibilityLabel="Aramayı temizle">
+                  <X size={16} color={theme.textMuted} />
+                </TouchableOpacity>
+              ) : null
+            }
+            autoFocus
+            containerStyle={{ marginBottom: 0 }}
+          />
+        </View>
+      ) : null}
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.mainScroll}
+      >
+        {/* İzleme Takibi */}
         <LinearGradient
-          colors={['#BE185D', '#7C3AED', '#4F46E5']}
+          colors={isDark ? ['#312e81', '#4c1d95'] : ['#6366f1', '#7c3aed']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroCard}
         >
           <View style={styles.heroTopRow}>
             <View style={styles.heroBadge}>
-              <Sparkles size={13} color="#FDE68A" />
-              <Text style={styles.heroBadgeText}>
+              <Sparkles size={12} color="#FDE68A" />
+              <Text style={styles.heroBadgeText} numberOfLines={1}>
                 {activeScopeLabel.toUpperCase()} • İZLEME TAKİBİ
               </Text>
             </View>
@@ -754,133 +863,146 @@ export default function VideosScreen() {
           </View>
 
           <View style={styles.heroStatsRow}>
-            <View style={styles.heroStatPill}>
-              <Text style={styles.heroStatValue}>{heroStats.totalLists}</Text>
-              <Text style={styles.heroStatLabel}>Liste</Text>
-            </View>
-            <View style={styles.heroStatPill}>
-              <Text style={styles.heroStatValue}>
-                {heroStats.watchedEpisodes}/{heroStats.totalEpisodes}
-              </Text>
-              <Text style={styles.heroStatLabel}>Bölüm</Text>
-            </View>
-            <View style={styles.heroStatPill}>
-              <Text style={styles.heroStatValue}>{heroStats.completedLists}</Text>
-              <Text style={styles.heroStatLabel}>Bitti</Text>
-            </View>
+            {[
+              { value: `${heroStats.totalLists}`, label: 'Liste' },
+              { value: `${heroStats.watchedEpisodes}/${heroStats.totalEpisodes}`, label: 'Bölüm' },
+              { value: `${heroStats.completedLists}`, label: 'Bitti' },
+            ].map((s) => (
+              <View key={s.label} style={styles.heroStatPill}>
+                <Text style={styles.heroStatValue}>{s.value}</Text>
+                <Text style={styles.heroStatLabel}>{s.label}</Text>
+              </View>
+            ))}
           </View>
         </LinearGradient>
 
-        {/* Status Segmented Tabs */}
-        <View
-          style={[
-            styles.segmentWrap,
-            { backgroundColor: palette.surface, borderColor: palette.border },
+        {/* Durum Sekmeleri */}
+        <SegmentedControl
+          options={[
+            { key: 'all' as StatusTab, label: `Tümü (${memberVideos.length})` },
+            { key: 'watching' as StatusTab, label: `İzleniyor (${watchingTabCount})` },
+            { key: 'completed' as StatusTab, label: `Tamamlanan (${completedTabCount})` },
           ]}
+          value={statusTab}
+          onChange={setStatusTab}
+        />
+
+        {/* Shelf Filter Chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ marginHorizontal: -18 }}
+          contentContainerStyle={styles.filterStrip}
         >
-          {[
-            { id: 'all' as StatusTab, label: 'Tümü' },
-            { id: 'watching' as StatusTab, label: 'İzleniyor' },
-            { id: 'completed' as StatusTab, label: 'Tamamlanan' },
-          ].map((tab) => {
-            const active = statusTab === tab.id;
+          <Chip
+            label="Tüm Raflar"
+            emoji="🎬"
+            active={selectedTag === 'all'}
+            color={colors.primary}
+            onPress={() => setSelectedTag('all')}
+          />
+
+          {availableTags.map((tag) => {
+            const active = selectedTag === tag;
+            const tagCount = memberVideos.filter((v) =>
+              (v.tags && v.tags.length > 0 ? v.tags : ['Genel']).includes(tag)
+            ).length;
             return (
-              <TouchableOpacity
-                key={tab.id}
-                onPress={() => setStatusTab(tab.id)}
-                style={[styles.segmentBtn, active && { backgroundColor: palette.accent }]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    { color: active ? '#FFFFFF' : palette.muted },
-                  ]}
-                >
-                  {tab.label}
-                </Text>
-              </TouchableOpacity>
+              <Chip
+                key={tag}
+                label={`${tag} (${tagCount})`}
+                active={active}
+                color={colors.primary}
+                onPress={() => setSelectedTag(active ? 'all' : tag)}
+                onLongPress={() => openShelfModal(tag)}
+              />
             );
           })}
-        </View>
 
-        {/* Tag / Shelf Filter Chips */}
-        {availableTags.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterStrip}
-          >
-            <TouchableOpacity
-              onPress={() => setSelectedTag('all')}
-              style={[
-                styles.filterChip,
-                {
-                  backgroundColor: selectedTag === 'all' ? palette.violet : palette.surface,
-                  borderColor: selectedTag === 'all' ? palette.violet : palette.border,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterChipText,
-                  { color: selectedTag === 'all' ? '#FFFFFF' : palette.muted },
-                ]}
-              >
-                Tüm Raflar
-              </Text>
-            </TouchableOpacity>
-
-            {availableTags.map((tag) => {
-              const active = selectedTag === tag;
-              return (
-                <TouchableOpacity
-                  key={tag}
-                  onPress={() => setSelectedTag(active ? 'all' : tag)}
-                  style={[
-                    styles.filterChip,
-                    {
-                      backgroundColor: active ? palette.violet : palette.surface,
-                      borderColor: active ? palette.violet : palette.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      { color: active ? '#FFFFFF' : palette.text },
-                    ]}
-                  >
-                    {tag}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        ) : null}
+          <Chip
+            label="Rafları Yönet"
+            emoji="⚙️"
+            color={colors.primary}
+            onPress={() => openShelfModal()}
+            style={{ backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)' }}
+          />
+        </ScrollView>
 
         {/* Video List */}
         {filteredVideos.length === 0 ? (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => {
-              setEditingVideo(null);
-              setIsFormOpen(true);
-            }}
+          <View
             style={[
-              styles.emptyCard,
+              styles.vEmptyCard,
               { backgroundColor: palette.surface, borderColor: palette.border },
             ]}
           >
-            <View style={[styles.emptyIconBox, { backgroundColor: palette.accentSoft }]}>
-              <Film size={28} color={palette.accent} />
-            </View>
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>
-              Henüz video listesi yok
+            <LinearGradient
+              colors={['#f43f5e', '#a855f7', '#4f46e5']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.vEmptyIcon}
+            >
+              <Film size={30} color="#FFFFFF" />
+            </LinearGradient>
+            <Text style={[styles.vEmptyTitle, { color: palette.text }]}>
+              {memberVideos.length === 0
+                ? 'Henüz video listesi yok'
+                : 'Eşleşen video bulunamadı'}
             </Text>
-            <Text style={[styles.emptySub, { color: palette.muted }]}>
-              Yeni bir video veya seri eklemek için dokunun
+            <Text style={[styles.vEmptySub, { color: palette.muted }]}>
+              {memberVideos.length === 0
+                ? 'İzlemek istediğiniz dersleri, serileri veya videoları buraya ekleyin; bölüm bölüm ilerleyin.'
+                : 'Arama veya filtreleri temizleyerek tüm videoları görebilirsiniz.'}
             </Text>
-          </TouchableOpacity>
+            {memberVideos.length === 0 ? (
+              <TouchableOpacity
+                onPress={() => {
+                  setEditingVideo(null);
+                  setIsFormOpen(true);
+                }}
+                activeOpacity={0.85}
+                style={{ marginTop: 8, borderRadius: 15, overflow: 'hidden' }}
+              >
+                <LinearGradient
+                  colors={['#e11d48', '#9333ea', '#4f46e5']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 18,
+                    paddingVertical: 12,
+                  }}
+                >
+                  <Plus size={16} color="#FFFFFF" strokeWidth={2.6} />
+                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '900' }}>
+                    Yeni Video Ekle
+                  </Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                onPress={() => {
+                  setStatusTab('all');
+                  setSelectedTag('all');
+                  setSearchQuery('');
+                }}
+                activeOpacity={0.85}
+                style={{
+                  marginTop: 6,
+                  paddingHorizontal: 16,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: palette.violetSoft,
+                }}
+              >
+                <Text style={{ color: palette.violetText, fontWeight: '800', fontSize: 12.5 }}>
+                  Filtreleri Temizle
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
         ) : (
           <View style={styles.cardsColumn}>{filteredVideos.map(renderVideoCard)}</View>
         )}
@@ -1106,6 +1228,7 @@ export default function VideosScreen() {
               }
               defaultAssigneeId={selectedMemberId}
               familyMembers={familyMembers}
+              existingTags={allShelves}
               onSubmit={handleSaveVideo}
               onCancel={() => setIsFormOpen(false)}
               submitLabel={editingVideo ? 'Değişiklikleri Kaydet' : 'Listeye Ekle'}
@@ -1113,7 +1236,158 @@ export default function VideosScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+
+      {/* Shelf / Category Management Modal */}
+      <Modal
+        visible={isShelfModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={closeShelfModal}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <TouchableOpacity
+            style={{ flex: 1 }}
+            activeOpacity={1}
+            onPress={closeShelfModal}
+          />
+          <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={styles.sheetHandle} />
+            <View style={[styles.shelfHeader, { paddingHorizontal: 20 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>
+                  {editingShelfName ? 'Rafı Düzenle' : 'Rafları Yönet'}
+                </Text>
+                <Text style={[styles.sheetSub, { color: palette.muted, textAlign: 'left' }]}>
+                  {editingShelfName
+                    ? 'Raf adını değiştirin; etiketli videolar da güncellenir.'
+                    : 'Video dersleri raflara ayırın, düzenleyin veya silin.'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={closeShelfModal}
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+              >
+                <X size={18} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ paddingHorizontal: 20, gap: 8 }}>
+              <View
+                style={[
+                  styles.searchBox,
+                  { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                ]}
+              >
+                <Edit3 size={15} color={palette.muted} />
+                <TextInput
+                  value={shelfNameInput}
+                  onChangeText={setShelfNameInput}
+                  placeholder={editingShelfName ? 'Yeni raf adı...' : 'Yeni raf adı (örn: Matematik)'}
+                  placeholderTextColor={palette.subtle}
+                  style={[styles.searchInput, { color: palette.text }]}
+                  onSubmitEditing={handleSaveShelf}
+                />
+                <TouchableOpacity
+                  onPress={handleSaveShelf}
+                  disabled={shelfSaving}
+                  style={{
+                    backgroundColor: palette.violet,
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    opacity: shelfSaving ? 0.6 : 1,
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
+                    {editingShelfName ? 'Kaydet' : 'Ekle'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+                {allShelves.length === 0 ? (
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      fontWeight: '500',
+                      color: palette.muted,
+                      textAlign: 'center',
+                      paddingVertical: 24,
+                    }}
+                  >
+                    Henüz kayıtlı raf yok. Yukarıdan ilk rafınızı ekleyin.
+                  </Text>
+                ) : (
+                  <View style={{ gap: 8, paddingBottom: 8 }}>
+                    {allShelves.map((shelf) => {
+                      const count = videos.filter((v) =>
+                        (v.tags && v.tags.length > 0 ? v.tags : ['Genel']).includes(shelf)
+                      ).length;
+                      const editing = editingShelfName === shelf;
+                      return (
+                        <View
+                          key={shelf}
+                          style={[
+                            styles.shelfRow,
+                            {
+                              backgroundColor: editing
+                                ? palette.violetSoft
+                                : palette.surfaceSubtle,
+                              borderColor: editing ? palette.violet : palette.border,
+                            },
+                          ]}
+                        >
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.shelfName, { color: palette.text }]}
+                            >
+                              {shelf}
+                            </Text>
+                            <Text style={{ fontSize: 11.5, fontWeight: '600', color: palette.muted }}>
+                              {count} video
+                            </Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={() => {
+                              setEditingShelfName(shelf);
+                              setShelfNameInput(shelf);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${shelf} rafını düzenle`}
+                            style={[
+                              styles.shelfActionBtn,
+                              { backgroundColor: palette.violetSoft },
+                            ]}
+                          >
+                            <Edit3 size={15} color={palette.violetText} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => handleDeleteShelf(shelf)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${shelf} rafını sil`}
+                            style={[
+                              styles.shelfActionBtn,
+                              { backgroundColor: palette.dangerBg },
+                            ]}
+                          >
+                            <Trash2 size={15} color={palette.danger} />
+                          </TouchableOpacity>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+              </ScrollView>
+            </View>
+            <View style={{ height: 18 }} />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </View>
   );
 }
 
@@ -1179,7 +1453,16 @@ const styles = StyleSheet.create({
   },
   memberPillText: { fontSize: 12.5, fontWeight: '700', maxWidth: 165 },
   mainScroll: { paddingHorizontal: 18, paddingBottom: 42, gap: 14 },
-  heroCard: { borderRadius: 24, padding: 18, gap: 12 },
+  heroCard: {
+    borderRadius: 24,
+    padding: 18,
+    gap: 12,
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.24,
+    shadowRadius: 16,
+    elevation: 6,
+  },
   heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1431,4 +1714,175 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  shelfHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingBottom: 8,
+  },
+  shelfRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  shelfName: { fontSize: 14, fontWeight: '800' },
+  shelfActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowColor: '#7e22ce',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    elevation: 5,
+  },
+  vThumbWrap: { width: '100%', height: 168, position: 'relative', backgroundColor: '#0F172A' },
+  vThumbImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  vThumbGradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '62%',
+  },
+  vPlatformBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    backgroundColor: 'rgba(15,23,42,0.72)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  vPlatformText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
+  vDoneBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  vDoneText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '900' },
+  vPlayPill: {
+    position: 'absolute',
+    bottom: 12,
+    left: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  vPlayPillText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '900' },
+  vThumbCount: {
+    position: 'absolute',
+    bottom: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(15,23,42,0.72)',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 99,
+  },
+  vThumbCountText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' },
+  vCardBody: { padding: 14, gap: 13 },
+  vCardTopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  vIconTile: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#7e22ce',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  vTitle: { fontSize: 15.5, fontWeight: '800', lineHeight: 20, letterSpacing: -0.2 },
+  vTag: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 },
+  vTagText: { fontSize: 10.5, fontWeight: '800' },
+  vSmallIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vProgressRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  vStepBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vProgressBox: {
+    flex: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    gap: 6,
+  },
+  vProgressLabels: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  vProgressCount: { fontSize: 11.5, fontWeight: '800' },
+  vProgressPct: { fontSize: 12, fontWeight: '900' },
+  vProgressTrack: { height: 6, borderRadius: 99, overflow: 'hidden' },
+  vProgressFill: { height: '100%', borderRadius: 99 },
+  vEmptyCard: {
+    borderRadius: 26,
+    borderWidth: 1,
+    paddingVertical: 34,
+    paddingHorizontal: 22,
+    alignItems: 'center',
+    gap: 8,
+    shadowColor: '#7e22ce',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    elevation: 4,
+  },
+  vEmptyIcon: {
+    width: 66,
+    height: 66,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+    shadowColor: '#9333ea',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  vEmptyTitle: { fontSize: 17, fontWeight: '900' },
+  vEmptySub: { fontSize: 12.5, fontWeight: '500', textAlign: 'center', lineHeight: 19 },
 });

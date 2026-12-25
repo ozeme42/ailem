@@ -1,128 +1,597 @@
-import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useState } from 'react';
-import { Bot, ChevronLeft, Send, Sparkles, Image as ImageIcon, ShoppingCart, Book } from 'lucide-react-native';
-import { useRouter, Stack } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  BookOpen,
+  Bot,
+  Check,
+  ChevronRight,
+  Library,
+  Plus,
+  Send,
+  ShoppingCart,
+  Sparkles,
+} from 'lucide-react-native';
+import { useAuth } from '../context/auth-context';
+import {
+  addBook,
+  addShoppingList,
+  addShoppingListItemsToList,
+  onShoppingListsUpdate,
+} from '../lib/dataService';
+import type { ShoppingList } from '../lib/data';
+import { useAppTheme } from '../constants/theme';
+import {
+  AppButton,
+  Badge,
+  Card,
+  Chip,
+  IconTile,
+  ScreenHeader,
+  SegmentedControl,
+} from '../components/ui';
+
+type AssistantMode = 'shopping' | 'books';
+
+interface ParsedShoppingItem {
+  name: string;
+  quantity?: string;
+  category: string;
+}
+
+interface BookResult {
+  title: string;
+  author?: string;
+  pageCount?: number;
+  image?: string;
+  isForChildren?: boolean;
+  saved?: boolean;
+}
+
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  items?: ParsedShoppingItem[];
+  books?: BookResult[];
+  saved?: boolean;
+}
+
+const CATEGORY_KEYWORDS: { category: string; words: string[] }[] = [
+  { category: 'Meyve ve Sebze', words: ['domates', 'salatalık', 'salatalik', 'patates', 'soğan', 'sogan', 'sarımsak', 'elma', 'muz', 'portakal', 'mandalina', 'limon', 'biber', 'patlıcan', 'kabak', 'marul', 'ıspanak', 'ıspanak', 'üzüm', 'çilek', 'avokado', 'mantar', 'havuç', 'brokoli', 'karnabahar', 'kabak', 'maydanoz', 'dereotu', 'nane', 'roka', 'kivi', 'armut', 'şeftali', 'kayısı', 'nar', 'incir', 'karpuz', 'kavun'] },
+  { category: 'Süt Ürünleri', words: ['süt', 'sut', 'peynir', 'yoğurt', 'yogurt', 'ayran', 'tereyağı', 'tereyagi', 'krem peynir', 'labne', 'kaymak', 'yumurta', 'krema'] },
+  { category: 'Et ve Tavuk Ürünleri', words: ['tavuk', 'et', 'kıyma', 'kiyma', 'biftek', 'antrikot', 'hindi', 'balık', 'balik', 'somon', 'levrek', 'ton balığı', 'sucuk', 'salam', 'sosis', 'pastırma', 'köfte'] },
+  { category: 'Unlu Mamüller', words: ['ekmek', 'simit', 'poğaça', 'pogaca', 'börek', 'borek', 'un', 'kek', 'kurabiye', 'bisküvi', 'biskuvi', 'galeta', 'lavaş', 'pide', 'hamur', 'milföy'] },
+  { category: 'Temel Gıda', words: ['pirinç', 'pirinc', 'bulgur', 'makarna', 'spagetti', 'şehriye', 'şeker', 'seker', 'tuz', 'yağ', 'yag', 'zeytinyağı', 'zeytinyagi', 'salça', 'salca', 'mercimek', 'nohut', 'fasulye', 'bakla', 'konserve', 'zeytin', 'bal', 'reçel', 'recet', 'baharat', 'karabiber', 'kimyon', 'noodle'] },
+  { category: 'Atıştırmalık', words: ['cips', 'çikolata', 'cikolata', 'goefer', 'gofret', 'kraker', 'kuruyemiş', 'fındık', 'fıstık', 'badem', 'ceviz', 'leblebi', 'jelibon', 'şekerleme', 'dondurma'] },
+  { category: 'İçecekler', words: ['su', 'meyve suyu', 'kola', 'gazoz', 'soda', 'maden suyu', 'çay', 'cay', 'kahve', 'nescafe', 'limonata', 'ice tea', 'enerji içeceği', 'şalgam'] },
+  { category: 'Temizlik Ürünleri', words: ['deterjan', 'çamaşır suyu', 'camasir suyu', 'yumuşatıcı', 'bulaşık', 'bulasik', 'temizleyici', 'toz bezi', 'sünger', 'sunger', 'çöp poşeti', 'cop poseti', 'kireç çözücü', 'cam sil', 'paspas', 'mop', 'eldiven'] },
+  { category: 'Kişisel Bakım', words: ['şampuan', 'sampuan', 'saç kremi', 'sac kremi', 'diş macunu', 'dis macunu', 'diş fırçası', 'sabun', 'duş jeli', 'dus jeli', 'krem', 'parfüm', 'deodorant', 'tıraş', 'tiras', 'jilet', 'ıslak mendil', 'ıslak havlu', 'peçete', 'pecete', 'tuvalet kağıdı', 'tuvalet kagidi', 'kağıt havlu', 'kagit havlu', 'kolonya', 'maske'] },
+  { category: 'Bebek Ürünleri', words: ['bebek bezi', 'bez', 'biberon', 'emzik', 'bebek maması', 'bebek mamasi', 'bebek şampuanı', 'pişik kremi', 'mama'] },
+  { category: 'Dondurulmuş Gıdalar', words: ['dondurma', 'donmuş', 'donmus', 'milföy hamuru', 'donuk', 'pizza'] },
+];
+
+const SHOPPING_EXAMPLES = [
+  '2 ekmek, 1 kg peynir, 10 yumurta, zeytin',
+  'Akşam yemeği için 1 kg tavuk, 2 su, salata malzemesi',
+  'Banyo için şampuan, diş macunu, tuvalet kağıdı',
+];
+
+const BOOK_EXAMPLES = ['Küçük Prens', 'Şeker Portakalı', 'Simyacı', 'Suç ve Ceza'];
+
+function detectCategory(name: string): string {
+  const lower = name.toLocaleLowerCase('tr-TR');
+  for (const group of CATEGORY_KEYWORDS) {
+    if (group.words.some((w) => lower.includes(w))) return group.category;
+  }
+  return 'Diğer';
+}
+
+function parseShoppingText(input: string): ParsedShoppingItem[] {
+  const chunks = input
+    .split(/[,;\n]+|\s+ve\s+/i)
+    .map((s) => s.trim().replace(/^[-•*\d.)\s]+/, '').trim())
+    .filter(Boolean);
+
+  const items: ParsedShoppingItem[] = [];
+  const quantityRegex =
+    /^(\d+(?:[.,]\d+)?|\d+\s*\/\s*\d+|yarım|yarim|çeyrek|ceyrek)\s*((?:kg|kilo|gr|g|lt|l|litre|ml|adet|paket|kutu|şişe|sise|kavanoz|demet|bağ|bag|düzine|duzine)\b)?\s*(.*)$/i;
+
+  for (const chunk of chunks) {
+    let quantity: string | undefined;
+    let name = chunk;
+    const match = chunk.match(quantityRegex);
+    if (match) {
+      const q = match[1];
+      const unit = match[2] || '';
+      const rest = (match[3] || '').trim();
+      if (rest.length >= 2) {
+        quantity = `${q}${unit ? ' ' + unit : ''}`.trim();
+        name = rest;
+      }
+    }
+    // "bir kilo ..." / "iki ekmek" gibi yaygın ifadeler
+    const wordNumbers: Record<string, string> = { bir: '1', iki: '2', üç: '3', uc: '3', dört: '4', dort: '4', beş: '5', bes: '5', altı: '6', alti: '6', yedi: '7', sekiz: '8', dokuz: '9', on: '10' };
+    const firstWord = name.split(/\s+/)[0]?.toLocaleLowerCase('tr-TR');
+    if (!quantity && firstWord && wordNumbers[firstWord]) {
+      const parts = name.split(/\s+/);
+      const unitLike = ['kilo', 'kg', 'litre', 'lt', 'adet', 'paket', 'şişe', 'kutu', 'demet'].includes(
+        (parts[1] || '').toLocaleLowerCase('tr-TR')
+      );
+      quantity = wordNumbers[firstWord] + (unitLike ? ` ${parts[1]}` : '');
+      name = parts.slice(unitLike ? 2 : 1).join(' ').trim();
+    }
+
+    name = name.replace(/\s+/g, ' ').trim();
+    if (name.length < 2) continue;
+    const cleanName = name.charAt(0).toLocaleUpperCase('tr-TR') + name.slice(1);
+    items.push({
+      name: cleanName,
+      quantity,
+      category: detectCategory(name),
+    });
+  }
+  return items;
+}
 
 export default function AiAssistantScreen() {
-  const router = useRouter();
+  const { familyId, user } = useAuth();
+  const { theme, isDark, colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
+
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
+  const [mode, setMode] = useState<AssistantMode>('shopping');
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState<{role: 'user' | 'assistant', text: string}[]>([
-    { role: 'assistant', text: 'Merhaba! Aile Asistanı burada. Yemek loglarını analiz edebilir, otomatik alışveriş listesi oluşturabilir, resimlerden veri çıkarabilir veya kitap arayabilirim. Size nasıl yardımcı olabilirim?' }
+  const [lists, setLists] = useState<ShoppingList[]>([]);
+  const [savingIndex, setSavingIndex] = useState<number | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      role: 'assistant',
+      text: 'Merhaba! Ben Aile Asistanı. Alışveriş isteklerinizi kategorili listeye çevirebilir, kitap arayabilir ve bulduklarımı kütüphanenize ekleyebilirim.',
+    },
   ]);
+  const scrollRef = useRef<any>(null);
 
-  const handleSend = () => {
-    if (!prompt.trim()) return;
-    
-    setMessages(prev => [...prev, { role: 'user', text: prompt }]);
+  useEffect(() => {
+    if (!familyId) return;
+    let unsub: any = () => {};
+    try {
+      unsub = onShoppingListsUpdate((data) => setLists(data || []), familyId);
+    } catch {}
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [familyId]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    return () => clearTimeout(timer);
+  }, [messages, loading]);
+
+  const switchMode = (next: AssistantMode) => {
+    setMode(next);
+    setMessages([
+      {
+        role: 'assistant',
+        text:
+          next === 'shopping'
+            ? 'Alışveriş listenizi doğal dille yazın; ürün adı, miktar ve kategorileri otomatik ayırayım.'
+            : 'Kitap adı, yazar veya ISBN yazın; Open Library üzerinden arayıp kütüphanenize eklemenize yardımcı olayım.',
+      },
+    ]);
+  };
+
+  const handleSend = async (override?: string) => {
+    const q = (override ?? prompt).trim();
+    if (!q || loading) return;
+
+    setMessages((prev) => [...prev, { role: 'user', text: q }]);
     setPrompt('');
     setLoading(true);
 
-    // Simulate AI response for the Genkit flows (analyze-food, generate-shopping, search-books)
-    setTimeout(() => {
-      setMessages(prev => [...prev, { 
-        role: 'assistant', 
-        text: 'Bu özellik şu anda Firebase Genkit entegrasyonu bekliyor. İstediğiniz akış (analyze-food-log, generate-shopping-list, search-books vb.) yakında doğrudan mobil istemciden tetiklenebilecek!' 
-      }]);
+    try {
+      if (mode === 'shopping') {
+        const items = parseShoppingText(q);
+        if (items.length === 0) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: 'assistant',
+              text: 'Ürün ayırt edemedim. Örnek: "2 ekmek, 1 kg peynir, 10 yumurta" şeklinde yazabilirsiniz.',
+            },
+          ]);
+        } else {
+          const categories = Array.from(new Set(items.map((i) => i.category)));
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: 'assistant',
+              text: `${items.length} ürün buldum (${categories.join(', ')}). Uygun görünüyorsa doğrudan alışveriş listesine ekleyebilirsiniz.`,
+              items,
+            },
+          ]);
+        }
+      } else {
+        const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=6&fields=title,author_name,number_of_pages_median,cover_i,subject`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Open Library hatası (${res.status})`);
+        const json = await res.json();
+        const docs: any[] = Array.isArray(json?.docs) ? json.docs : [];
+        if (docs.length === 0) {
+          setMessages((prev) => [
+            ...prev,
+            { role: 'assistant', text: `"${q}" için kitap bulamadım. Farklı bir kitap adı veya yazar deneyin.` },
+          ]);
+        } else {
+          const books: BookResult[] = docs.slice(0, 5).map((d) => ({
+            title: String(d.title || 'Bilinmeyen Kitap'),
+            author: Array.isArray(d.author_name) ? d.author_name[0] : undefined,
+            pageCount: typeof d.number_of_pages_median === 'number' ? d.number_of_pages_median : undefined,
+            image: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : undefined,
+            isForChildren: Array.isArray(d.subject)
+              ? d.subject.some((s: string) => /children|juvenile|çocuk/i.test(s))
+              : false,
+          }));
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: 'assistant',
+              text: `${books.length} kitap buldum. Beğendiğinizi tek dokunuşla kütüphaneye ekleyebilirsiniz.`,
+              books,
+            },
+          ]);
+        }
+      }
+    } catch (e: any) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: `İstek işlenirken bir sorun oluştu: ${e?.message || 'İnternet bağlantınızı kontrol edin.'}`,
+        },
+      ]);
+    } finally {
       setLoading(false);
-    }, 1500);
+    }
+  };
+
+  const handleSaveShopping = async (msgIndex: number, items: ParsedShoppingItem[]) => {
+    if (!familyId || savingIndex !== null) return;
+    try {
+      setSavingIndex(msgIndex);
+      let listId = lists[0]?.id;
+      let listName = lists[0]?.name;
+      if (!listId) {
+        const ref = await addShoppingList('Alışveriş Listem', '🛒');
+        listId = ref.id;
+        listName = 'Alışveriş Listem';
+      }
+      await addShoppingListItemsToList(
+        listId,
+        items.map((it) => ({
+          name: it.name,
+          quantity: it.quantity,
+          category: it.category,
+        }))
+      );
+      setMessages((prev) => prev.map((m, i) => (i === msgIndex ? { ...m, saved: true } : m)));
+      notify('Listeye eklendi', `${items.length} ürün "${listName}" listesine eklendi.`);
+    } catch (e: any) {
+      notify('Hata', e?.message || 'Ürünler listeye eklenemedi.');
+    } finally {
+      setSavingIndex(null);
+    }
+  };
+
+  const handleAddBook = async (msgIndex: number, book: BookResult) => {
+    if (book.saved) return;
+    try {
+      await addBook({
+        title: book.title,
+        author: book.author,
+        pageCount: book.pageCount,
+        description: '',
+        image: book.image || 'https://placehold.co/300x450.png',
+        tags: [],
+        type: 'Kitap',
+        rating: 0,
+        isForChildren: book.isForChildren ?? false,
+      });
+      setMessages((prev) =>
+        prev.map((m, i) =>
+          i === msgIndex
+            ? { ...m, books: m.books?.map((b) => (b.title === book.title ? { ...b, saved: true } : b)) }
+            : m
+        )
+      );
+      notify('Kütüphaneye eklendi', `"${book.title}" kitaplığınıza kaydedildi.`);
+    } catch (e: any) {
+      notify('Hata', e?.message || 'Kitap kütüphaneye eklenemedi.');
+    }
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50 dark:bg-slate-950">
-      <Stack.Screen options={{ headerShown: false }} />
-      <View className="p-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex-row justify-between items-center shadow-sm z-10">
-        <TouchableOpacity onPress={() => router.back()} className="w-10 h-10 items-center justify-center bg-slate-100 dark:bg-slate-800 rounded-full">
-           <ChevronLeft size={24} color="#64748b" />
-        </TouchableOpacity>
-        <View className="flex-row items-center">
-           <Sparkles size={20} color="#8b5cf6" className="mr-2" />
-           <Text className="text-xl font-bold text-slate-900 dark:text-white">Yapay Zeka Asistanı</Text>
-        </View>
-        <View className="w-10 h-10" />
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScreenHeader
+        title="Yapay Zeka Asistanı"
+        subtitle={mode === 'shopping' ? 'Akıllı alışveriş listesi ayrıştırıcı' : 'Open Library kitap arama'}
+        icon={<Bot size={19} color="#fff" />}
+        iconColors={['#8b5cf6', '#6d28d9']}
+      />
+
+      <View style={{ paddingHorizontal: 18, paddingBottom: 10 }}>
+        <SegmentedControl<AssistantMode>
+          value={mode}
+          onChange={switchMode}
+          options={[
+            { key: 'shopping', label: 'Alışveriş Listesi' },
+            { key: 'books', label: 'Kitap Ara' },
+          ]}
+        />
       </View>
 
-      <ScrollView contentContainerClassName="p-4 flex-grow" showsVerticalScrollIndicator={false}>
-         
-         <View className="flex-row justify-around mb-6">
-            <TouchableOpacity className="items-center">
-               <View className="w-12 h-12 bg-orange-50 dark:bg-orange-900/30 rounded-full items-center justify-center mb-1">
-                  <Bot size={24} color="#f97316" />
-               </View>
-               <Text className="text-xs text-slate-500 font-medium text-center">Yemek{'\n'}Analizi</Text>
-            </TouchableOpacity>
-            
-            <TouchableOpacity className="items-center">
-               <View className="w-12 h-12 bg-sky-50 dark:bg-sky-900/30 rounded-full items-center justify-center mb-1">
-                  <ShoppingCart size={24} color="#0ea5e9" />
-               </View>
-               <Text className="text-xs text-slate-500 font-medium text-center">Alışveriş{'\n'}Listesi</Text>
-            </TouchableOpacity>
+      <ScrollView
+        ref={scrollRef}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 18 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Örnek komutlar */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 14 }}>
+          {(mode === 'shopping' ? SHOPPING_EXAMPLES : BOOK_EXAMPLES).map((ex) => (
+            <Chip
+              key={ex}
+              label={ex.length > 34 ? `${ex.slice(0, 32)}…` : ex}
+              color="#8b5cf6"
+              onPress={() => setPrompt(ex)}
+            />
+          ))}
+        </ScrollView>
 
-            <TouchableOpacity className="items-center">
-               <View className="w-12 h-12 bg-emerald-50 dark:bg-emerald-900/30 rounded-full items-center justify-center mb-1">
-                  <Book size={24} color="#10b981" />
-               </View>
-               <Text className="text-xs text-slate-500 font-medium text-center">Kitap{'\n'}Arama</Text>
-            </TouchableOpacity>
+        {messages.map((m, i) => (
+          <View key={i} style={{ marginBottom: 14 }}>
+            {m.role === 'user' ? (
+              <View style={{ alignSelf: 'flex-end', maxWidth: '86%' }}>
+                <LinearBubble>
+                  <Text style={{ fontSize: 14, fontWeight: '600', color: '#fff', lineHeight: 20 }}>{m.text}</Text>
+                </LinearBubble>
+              </View>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                <IconTile colors={['#8b5cf6', '#6d28d9']} size={30} radius={10} style={{ marginTop: 2 }}>
+                  <Sparkles size={14} color="#fff" />
+                </IconTile>
+                <View style={{ flex: 1, marginLeft: 9 }}>
+                  <Card padded={false} style={{ padding: 13 }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: '600', color: theme.textSecondary, lineHeight: 20 }}>
+                      {m.text}
+                    </Text>
 
-            <TouchableOpacity className="items-center">
-               <View className="w-12 h-12 bg-pink-50 dark:bg-pink-900/30 rounded-full items-center justify-center mb-1">
-                  <ImageIcon size={24} color="#ec4899" />
-               </View>
-               <Text className="text-xs text-slate-500 font-medium text-center">Görsel{'\n'}Tarama</Text>
-            </TouchableOpacity>
-         </View>
+                    {m.items && m.items.length > 0 ? (
+                      <View style={{ marginTop: 12, gap: 8 }}>
+                        {m.items.map((item, idx) => (
+                          <View
+                            key={`${item.name}-${idx}`}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              backgroundColor: theme.cardSubtle,
+                              borderRadius: 13,
+                              paddingHorizontal: 10,
+                              paddingVertical: 8,
+                            }}
+                          >
+                            <ShoppingCart size={15} color={colors.primary} />
+                            <View style={{ flex: 1, marginLeft: 8 }}>
+                              <Text style={{ fontSize: 13, fontWeight: '800', color: theme.textPrimary }}>
+                                {item.quantity ? `${item.quantity} ` : ''}
+                                {item.name}
+                              </Text>
+                              <Text style={{ fontSize: 11, fontWeight: '600', color: theme.textMuted, marginTop: 1 }}>
+                                {item.category}
+                              </Text>
+                            </View>
+                          </View>
+                        ))}
+                        {m.saved ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                            <Check size={15} color="#10b981" />
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#10b981' }}>
+                              Alışveriş listesine eklendi
+                            </Text>
+                          </View>
+                        ) : (
+                          <AppButton
+                            title="Alışveriş Listesine Ekle"
+                            icon={<Plus size={17} color="#fff" />}
+                            size="sm"
+                            loading={savingIndex === i}
+                            loadingTitle="Ekleniyor..."
+                            onPress={() => handleSaveShopping(i, m.items!)}
+                            style={{ marginTop: 4 }}
+                          />
+                        )}
+                      </View>
+                    ) : null}
 
-         {messages.map((m, i) => (
-           <View key={i} className={`mb-4 flex-row ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              {m.role === 'assistant' && (
-                <View className="w-8 h-8 rounded-full bg-violet-100 dark:bg-violet-900/50 items-center justify-center mr-2 mt-1">
-                  <Bot size={16} color="#8b5cf6" />
+                    {m.books && m.books.length > 0 ? (
+                      <View style={{ marginTop: 12, gap: 9 }}>
+                        {m.books.map((book, idx) => (
+                          <View
+                            key={`${book.title}-${idx}`}
+                            style={{
+                              backgroundColor: theme.cardSubtle,
+                              borderRadius: 14,
+                              padding: 11,
+                            }}
+                          >
+                            <Text style={{ fontSize: 13.5, fontWeight: '800', color: theme.textPrimary }}>
+                              {book.title}
+                            </Text>
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary, marginTop: 2 }}>
+                              {book.author || 'Yazar bilgisi yok'}
+                              {book.pageCount ? ` • ${book.pageCount} sayfa` : ''}
+                            </Text>
+                            <TouchableOpacity
+                              onPress={() => handleAddBook(i, book)}
+                              disabled={!!book.saved}
+                              activeOpacity={0.75}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                alignSelf: 'flex-start',
+                                gap: 5,
+                                marginTop: 8,
+                                paddingHorizontal: 10,
+                                paddingVertical: 6,
+                                borderRadius: 10,
+                                backgroundColor: book.saved
+                                  ? 'rgba(16,185,129,0.12)'
+                                  : isDark
+                                    ? 'rgba(139,92,246,0.2)'
+                                    : 'rgba(139,92,246,0.1)',
+                              }}
+                            >
+                              {book.saved ? (
+                                <Check size={13} color="#10b981" />
+                              ) : (
+                                <Library size={13} color="#8b5cf6" />
+                              )}
+                              <Text
+                                style={{
+                                  fontSize: 11.5,
+                                  fontWeight: '800',
+                                  color: book.saved ? '#10b981' : '#8b5cf6',
+                                }}
+                              >
+                                {book.saved ? 'Kütüphanede' : 'Kütüphaneye Ekle'}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                  </Card>
                 </View>
-              )}
-              <View className={`p-4 rounded-2xl max-w-[80%] ${m.role === 'user' ? 'bg-violet-500 rounded-tr-none' : 'bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-tl-none shadow-sm'}`}>
-                 <Text className={`text-base ${m.role === 'user' ? 'text-white' : 'text-slate-700 dark:text-slate-200'}`}>
-                   {m.text}
-                 </Text>
               </View>
-           </View>
-         ))}
+            )}
+          </View>
+        ))}
 
-         {loading && (
-           <View className="flex-row justify-start mb-4">
-              <View className="w-8 h-8 rounded-full bg-violet-100 dark:bg-violet-900/50 items-center justify-center mr-2 mt-1">
-                <Bot size={16} color="#8b5cf6" />
-              </View>
-              <View className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-tl-none shadow-sm flex-row items-center">
-                 <ActivityIndicator size="small" color="#8b5cf6" />
-                 <Text className="ml-2 text-slate-500">Düşünüyor...</Text>
-              </View>
-           </View>
-         )}
+        {loading ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 39 }}>
+            <Card padded={false} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 9 }}>
+              <ActivityIndicator size="small" color="#8b5cf6" />
+              <Text style={{ fontSize: 12.5, fontWeight: '600', color: theme.textMuted }}>
+                {mode === 'books' ? 'Kitaplar aranıyor...' : 'Liste hazırlanıyor...'}
+              </Text>
+            </Card>
+          </View>
+        ) : null}
       </ScrollView>
 
-      {/* Message Input Container */}
-      <View className="p-4 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800">
-         <View className="flex-row items-center bg-slate-100 dark:bg-slate-800 rounded-full px-4 py-2">
-            <TextInput 
-              value={prompt}
-              onChangeText={setPrompt}
-              placeholder="Yapay zeka asistanına sorun..."
-              placeholderTextColor="#94a3b8"
-              className="flex-1 text-slate-900 dark:text-white h-10 font-medium"
-              onSubmitEditing={handleSend}
-            />
-            <TouchableOpacity 
-              onPress={handleSend}
-              className={`w-10 h-10 rounded-full items-center justify-center ${prompt.trim() ? 'bg-violet-500' : 'bg-slate-300 dark:bg-slate-700'}`}
-              disabled={!prompt.trim() || loading}
-            >
-               <Send size={18} color="white" className="ml-1" />
-            </TouchableOpacity>
-         </View>
+      {/* Giriş alanı */}
+      <View
+        style={{
+          paddingHorizontal: 16,
+          paddingTop: 10,
+          paddingBottom: Math.max(insets.bottom, 10) + 6,
+          backgroundColor: theme.card,
+          borderTopWidth: 1,
+          borderTopColor: theme.cardBorder,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-end',
+            backgroundColor: theme.inputBg,
+            borderWidth: 1,
+            borderColor: theme.inputBorder,
+            borderRadius: 22,
+            paddingLeft: 14,
+            paddingRight: 5,
+            paddingVertical: 5,
+          }}
+        >
+          <TextInput
+            value={prompt}
+            onChangeText={setPrompt}
+            placeholder={mode === 'shopping' ? 'Ürünleri yazın: 2 ekmek, 1 kg peynir...' : 'Kitap adı veya yazar yazın...'}
+            placeholderTextColor={theme.textMuted}
+            multiline
+            style={{
+              flex: 1,
+              maxHeight: 110,
+              fontSize: 14.5,
+              fontWeight: '600',
+              color: theme.textPrimary,
+              paddingVertical: 9,
+              paddingRight: 8,
+            }}
+            onSubmitEditing={() => handleSend()}
+          />
+          <TouchableOpacity
+            onPress={() => handleSend()}
+            disabled={!prompt.trim() || loading}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Mesaj gönder"
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: prompt.trim() && !loading ? '#8b5cf6' : theme.cardSubtle,
+            }}
+          >
+            {loading ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Send size={17} color={prompt.trim() ? '#fff' : theme.textMuted} />
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
-    </SafeAreaView>
+    </KeyboardAvoidingView>
+  );
+}
+
+function LinearBubble({ children }: { children: React.ReactNode }) {
+  return (
+    <View
+      style={{
+        backgroundColor: '#8b5cf6',
+        borderRadius: 18,
+        borderBottomRightRadius: 6,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+      }}
+    >
+      {children}
+    </View>
   );
 }

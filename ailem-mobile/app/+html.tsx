@@ -7,11 +7,14 @@ import type { ReactNode } from 'react';
 // do not have access to the DOM or browser APIs.
 export default function Root({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="tr">
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+        <meta name="theme-color" content="#6366f1" />
+        <meta name="description" content="Ailem — aileniz için görev, takvim, bütçe, kütüphane ve ödül yönetimi." />
+        <title>Ailem — Aile Yönetim Paneli</title>
 
         {/*
           Disable body scrolling on web. This makes ScrollView components work closer to how they do on native.
@@ -29,11 +32,11 @@ export default function Root({ children }: { children: ReactNode }) {
 }
 
 const responsiveBackground = `
-body {
-  background-color: #fff;
+html, body {
+  background-color: #f5f6fb;
 }
 @media (prefers-color-scheme: dark) {
-  body {
-    background-color: #000;
+  html, body {
+    background-color: #090d16;
   }
 }`;

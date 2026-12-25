@@ -1,35 +1,87 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Dimensions, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useColorScheme } from 'nativewind';
-import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, TrendingUp, TrendingDown, Star, Trash2, RotateCcw } from 'lucide-react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocalSearchParams } from 'expo-router';
+import { format, isThisWeek, isToday, parseISO, startOfDay, subDays } from 'date-fns';
+import { tr } from 'date-fns/locale';
+import {
+  BarChart3,
+  ClipboardList,
+  History,
+  List,
+  RotateCcw,
+  Star,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react-native';
 
 import { useAuth } from '../context/auth-context';
-import { onBehaviorRecordsUpdate, deleteBehaviorRecord, onStickerRecordsUpdate, removeSticker } from '../lib/dataService';
-import { BehaviorRecord, FamilyMember, StickerRecord } from '../lib/data';
-import { format, isToday, isThisWeek, parseISO, subDays, startOfDay } from 'date-fns';
-import { tr } from 'date-fns/locale';
+import {
+  deleteBehaviorRecord,
+  onBehaviorRecordsUpdate,
+  onStickerRecordsUpdate,
+  removeSticker,
+} from '../lib/dataService';
+import type { BehaviorRecord, StickerRecord } from '../lib/data';
+import { useAppTheme } from '../constants/theme';
+import {
+  Badge,
+  Card,
+  Chip,
+  EmptyState,
+  IconTile,
+  ScreenHeader,
+  SectionHeader,
+  SegmentedControl,
+} from '../components/ui';
 
-const { width } = Dimensions.get('window');
+type HistoryTab = 'stars' | 'stickers';
+type TypeFilter = 'all' | 'positive' | 'negative';
+type ViewMode = 'list' | 'chart';
+
+const POSITIVE = '#10b981';
+const NEGATIVE = '#f43f5e';
+const PURPLE = '#8b5cf6';
+const AMBER = '#f59e0b';
 
 export default function BehaviorHistoryScreen() {
-  const router = useRouter();
-  const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const insets = useSafeAreaInsets();
+  const { theme, isDark, colors } = useAppTheme();
   const { familyId, familyMembers, user } = useAuth();
   const params = useLocalSearchParams<{ memberId?: string; memberName?: string }>();
 
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
   const [records, setRecords] = useState<BehaviorRecord[]>([]);
   const [stickerRecords, setStickerRecords] = useState<StickerRecord[]>([]);
-  const [historyTab, setHistoryTab] = useState<'stars' | 'stickers'>('stars');
+  const [historyTab, setHistoryTab] = useState<HistoryTab>('stars');
   const [filterMemberId, setFilterMemberId] = useState<string | null>(params.memberId || null);
-  const [filterType, setFilterType] = useState<'all' | 'positive' | 'negative'>('all');
-  const [viewMode, setViewMode] = useState<'list' | 'chart'>('list');
+  const [filterType, setFilterType] = useState<TypeFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
-  const childMembers = useMemo(() =>
-    (familyMembers || []).filter(m => m.role === 'Kız Çocuk' || m.role === 'Erkek Çocuk'),
+  const childMembers = useMemo(
+    () =>
+      (familyMembers || []).filter(
+        (m) => m.role === 'Kız Çocuk' || m.role === 'Erkek Çocuk'
+      ),
     [familyMembers]
   );
 
@@ -37,119 +89,166 @@ export default function BehaviorHistoryScreen() {
     if (!familyId) return;
     const unsub1 = onBehaviorRecordsUpdate(familyId, setRecords);
     const unsub2 = onStickerRecordsUpdate(familyId, setStickerRecords);
-    return () => { unsub1(); unsub2(); };
-  }, [familyId]);
+    return () => {
+      if (typeof unsub1 === 'function') unsub1();
+      if (typeof unsub2 === 'function') unsub2();
+    };
+  }, [familyId, refreshNonce]);
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    setRefreshNonce((n) => n + 1);
+    setTimeout(() => setRefreshing(false), 500);
+  }, []);
 
   const handleUndoStickerRecord = (rec: StickerRecord) => {
     if (!familyId) return;
-    const member = familyMembers?.find(m => m.id === rec.memberId);
+    const member = familyMembers?.find((m) => m.id === rec.memberId);
     if (!member || (member.stickerBalance ?? 0) < rec.count) {
-      Alert.alert('Yetersiz Bakiye', `${rec.memberName} için yeterli etiket bakiyesi kalmamış.`);
+      notify('Yetersiz Bakiye', `${rec.memberName} için yeterli etiket bakiyesi kalmamış.`);
       return;
     }
     const spent = rec.starsSpent ?? 0;
+    const removeOnly = async () => {
+      try {
+        await removeSticker(
+          familyId,
+          rec.memberId,
+          rec.memberName,
+          rec.count,
+          user?.displayName || user?.email || 'Ebeveyn',
+          0,
+          'Geçmişten geri alındı'
+        );
+      } catch (err: any) {
+        notify('Hata', err?.message || 'Etiket geri alınamadı.');
+      }
+    };
+    const removeWithRefund = async () => {
+      try {
+        await removeSticker(
+          familyId,
+          rec.memberId,
+          rec.memberName,
+          rec.count,
+          user?.displayName || user?.email || 'Ebeveyn',
+          spent,
+          `Geçmişten iptal (+${spent} ⭐ iade)`
+        );
+      } catch (err: any) {
+        notify('Hata', err?.message || 'Etiket geri alınamadı.');
+      }
+    };
+    const message = `${rec.memberName} için ${rec.count} etiket geri alınsın mı?${spent > 0 ? `\n(Alınırken ${spent} ⭐ harcanmıştı)` : ''}`;
+    if (Platform.OS === 'web') {
+      if (spent > 0) {
+        if (
+          window.confirm(
+            `${message}\n\nTamam: ${spent} ⭐ iade et\nİptal: sadece etiketi geri al`
+          )
+        ) {
+          void removeWithRefund();
+        } else if (window.confirm(`${rec.memberName} için sadece etiketi geri almak istiyor musunuz?`)) {
+          void removeOnly();
+        }
+      } else if (window.confirm(message)) {
+        void removeOnly();
+      }
+      return;
+    }
     const buttons: any[] = [{ text: 'İptal', style: 'cancel' }];
     buttons.push({
       text: 'Sadece Etiket Sil',
       style: 'destructive',
-      onPress: async () => {
-        try {
-          await removeSticker(familyId, rec.memberId, rec.memberName, rec.count, user?.displayName || user?.email || 'Ebeveyn', 0, 'Geçmişten geri alındı');
-        } catch (err: any) {
-          Alert.alert('Hata', err?.message || 'Etiket geri alınamadı.');
-        }
-      },
+      onPress: () => { void removeOnly(); },
     });
     if (spent > 0) {
       buttons.push({
         text: `+${spent}⭐ İade Et`,
-        onPress: async () => {
-          try {
-            await removeSticker(familyId, rec.memberId, rec.memberName, rec.count, user?.displayName || user?.email || 'Ebeveyn', spent, `Geçmişten iptal (+${spent} ⭐ iade)`);
-          } catch (err: any) {
-            Alert.alert('Hata', err?.message || 'Etiket geri alınamadı.');
-          }
-        },
+        onPress: () => { void removeWithRefund(); },
       });
     }
-    Alert.alert(
-      'Etiketi Geri Al',
-      `${rec.memberName} için ${rec.count} etiket geri alınsın mı?${spent > 0 ? `\n(Alınırken ${spent} ⭐ harcanmıştı)` : ''}`,
-      buttons
-    );
+    Alert.alert('Etiketi Geri Al', message, buttons);
   };
 
   const handleDeleteRecord = (rec: BehaviorRecord) => {
     if (!familyId) return;
     const verb = rec.type === 'positive' ? 'düşülecektir' : 'geri eklenecektir';
-    Alert.alert(
-      'Kayıt Silinsin mi?',
-      `"${rec.title}" kaydı silinecektir. ${rec.memberName} kullanıcısının bakiyesinden ${rec.stars} ⭐ ${verb}.`,
-      [
-        { text: 'İptal', style: 'cancel' },
-        {
-          text: 'Sil', style: 'destructive', onPress: async () => {
-            try {
-              await deleteBehaviorRecord(familyId, rec.id);
-            } catch {
-              Alert.alert('Hata', 'Kayıt silinirken bir hata oluştu.');
-            }
-          }
-        }
-      ]
-    );
+    const message = `"${rec.title}" kaydı silinecektir. ${rec.memberName} kullanıcısının bakiyesinden ${rec.stars} ⭐ ${verb}.`;
+    const runDelete = async () => {
+      try {
+        await deleteBehaviorRecord(familyId, rec.id);
+      } catch {
+        notify('Hata', 'Kayıt silinirken bir hata oluştu.');
+      }
+    };
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert('Kayıt Silinsin mi?', message, [
+      { text: 'İptal', style: 'cancel' },
+      { text: 'Sil', style: 'destructive', onPress: () => { void runDelete(); } },
+    ]);
   };
 
   const filteredStickerRecords = useMemo(() => {
     if (!filterMemberId) return stickerRecords;
-    return stickerRecords.filter(rec => rec.memberId === filterMemberId);
+    return stickerRecords.filter((rec) => rec.memberId === filterMemberId);
   }, [stickerRecords, filterMemberId]);
 
   const filteredRecords = useMemo(() => {
     let r = records;
-    if (filterMemberId) r = r.filter(rec => rec.memberId === filterMemberId);
-    if (filterType !== 'all') r = r.filter(rec => rec.type === filterType);
+    if (filterMemberId) r = r.filter((rec) => rec.memberId === filterMemberId);
+    if (filterType !== 'all') r = r.filter((rec) => rec.type === filterType);
     return r;
   }, [records, filterMemberId, filterType]);
 
-  // Last 7 days chart data
   const chartData = useMemo(() => {
     const days: { label: string; date: Date; positive: number; negative: number }[] = [];
     for (let i = 6; i >= 0; i--) {
       const date = subDays(new Date(), i);
       const dayStart = startOfDay(date);
       const dayLabel = format(date, 'EEE', { locale: tr });
-      const dayRecords = records.filter(r => {
+      const dayRecords = records.filter((r) => {
         if (filterMemberId && r.memberId !== filterMemberId) return false;
         const recDate = startOfDay(parseISO(r.createdAt));
         return recDate.getTime() === dayStart.getTime();
       });
-      const positive = dayRecords.filter(r => r.type === 'positive').reduce((s, r) => s + r.stars, 0);
-      const negative = dayRecords.filter(r => r.type === 'negative').reduce((s, r) => s + r.stars, 0);
+      const positive = dayRecords
+        .filter((r) => r.type === 'positive')
+        .reduce((s, r) => s + r.stars, 0);
+      const negative = dayRecords
+        .filter((r) => r.type === 'negative')
+        .reduce((s, r) => s + r.stars, 0);
       days.push({ label: dayLabel, date, positive, negative });
     }
     return days;
   }, [records, filterMemberId]);
 
-  const maxChartValue = useMemo(() => Math.max(...chartData.map(d => Math.max(d.positive, d.negative)), 5), [chartData]);
+  const maxChartValue = useMemo(
+    () => Math.max(...chartData.map((d) => Math.max(d.positive, d.negative)), 5),
+    [chartData]
+  );
 
-  // Summary stats
   const stats = useMemo(() => {
-    const positives = filteredRecords.filter(r => r.type === 'positive');
-    const negatives = filteredRecords.filter(r => r.type === 'negative');
+    const positives = filteredRecords.filter((r) => r.type === 'positive');
+    const negatives = filteredRecords.filter((r) => r.type === 'negative');
     return {
       totalPositive: positives.reduce((s, r) => s + r.stars, 0),
       totalNegative: negatives.reduce((s, r) => s + r.stars, 0),
       countPositive: positives.length,
       countNegative: negatives.length,
-      thisWeek: filteredRecords.filter(r => isThisWeek(parseISO(r.createdAt), { locale: tr })).length,
-      today: filteredRecords.filter(r => isToday(parseISO(r.createdAt))).length,
+      thisWeek: filteredRecords.filter((r) =>
+        isThisWeek(parseISO(r.createdAt), { locale: tr })
+      ).length,
+      today: filteredRecords.filter((r) => isToday(parseISO(r.createdAt))).length,
     };
   }, [filteredRecords]);
 
   const groupedByDate = useMemo(() => {
     const groups = new Map<string, BehaviorRecord[]>();
-    filteredRecords.forEach(r => {
+    filteredRecords.forEach((r) => {
       const dateKey = format(parseISO(r.createdAt), 'd MMMM yyyy', { locale: tr });
       if (!groups.has(dateKey)) groups.set(dateKey, []);
       groups.get(dateKey)!.push(r);
@@ -158,252 +257,408 @@ export default function BehaviorHistoryScreen() {
   }, [filteredRecords]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: isDark ? '#0A0A1A' : '#F0F4FF' }}>
-      <Stack.Screen options={{ headerShown: false }} />
-
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <LinearGradient colors={isDark ? ['#0D1B2A', '#1A0A2E'] : ['#E8F5E9', '#F3E5F5']} style={{ flex: 1 }} />
-        <View style={{ position: 'absolute', top: -60, left: -60, width: 200, height: 200, borderRadius: 100, backgroundColor: 'rgba(0,200,83,0.08)' }} />
-        <View style={{ position: 'absolute', bottom: -40, right: -40, width: 160, height: 160, borderRadius: 80, backgroundColor: 'rgba(255,61,0,0.07)' }} />
-      </View>
-
-      {/* Header */}
-      <View style={{ backgroundColor: isDark ? 'rgba(13,27,42,0.9)' : 'rgba(255,255,255,0.75)', borderBottomWidth: 1, borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.9)' }}>
-        <SafeAreaView edges={['top']} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, height: 52 }}>
-          <TouchableOpacity onPress={() => router.back()} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', marginLeft: -8 }}>
-            <ChevronLeft size={28} color="#00C853" />
-          </TouchableOpacity>
-          <View style={{ alignItems: 'center' }}>
-            <Text style={{ fontSize: 17, fontWeight: '700', color: isDark ? '#E0FFE8' : '#1B5E20' }}>📊 Davranış Geçmişi</Text>
-            <Text style={{ fontSize: 10, color: isDark ? '#00C853' : '#2E7D32', fontWeight: '600' }}>Yıldız kayıtları</Text>
-          </View>
-          {/* View toggle */}
-          <View style={{ flexDirection: 'row', backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', borderRadius: 12, padding: 3 }}>
-            {(['list', 'chart'] as const).map(mode => (
-              <TouchableOpacity
-                key={mode}
-                onPress={() => setViewMode(mode)}
-                style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: viewMode === mode ? '#00C853' : 'transparent' }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '700', color: viewMode === mode ? 'white' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>{mode === 'list' ? '≡' : '📊'}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-
-        {/* History Tabs: Stars vs Stickers */}
-        <View style={{ flexDirection: 'row', paddingHorizontal: 16, gap: 8, paddingBottom: 10 }}>
-          <TouchableOpacity
-            onPress={() => setHistoryTab('stars')}
-            style={{ flex: 1, paddingVertical: 8, borderRadius: 12, alignItems: 'center', backgroundColor: historyTab === 'stars' ? '#00C853' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)') }}
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
+      <ScreenHeader
+        title="Davranış Geçmişi"
+        subtitle="Yıldız ve etiket kayıtları"
+        icon={<History size={19} color="#ffffff" />}
+        iconColors={['#8b5cf6', '#7c3aed']}
+        right={
+          <View
+            style={{
+              flexDirection: 'row',
+              backgroundColor: theme.cardSubtle,
+              borderRadius: 12,
+              padding: 3,
+              borderWidth: 1,
+              borderColor: theme.cardBorder,
+            }}
           >
-            <Text style={{ fontSize: 12, fontWeight: '800', color: historyTab === 'stars' ? 'white' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>
-              ⭐ Yıldızlar ({filteredRecords.length})
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setHistoryTab('stickers')}
-            style={{ flex: 1, paddingVertical: 8, borderRadius: 12, alignItems: 'center', backgroundColor: historyTab === 'stickers' ? '#8B5CF6' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)') }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '800', color: historyTab === 'stickers' ? 'white' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>
-              🌟 Etiketler ({filteredStickerRecords.length})
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Filters */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingBottom: 12, flexDirection: 'row' }}>
-          {/* Member filter */}
-          <TouchableOpacity
+            {(['list', 'chart'] as const).map((mode) => {
+              const active = viewMode === mode;
+              return (
+                <TouchableOpacity
+                  key={mode}
+                  onPress={() => setViewMode(mode)}
+                  accessibilityRole="button"
+                  accessibilityLabel={mode === 'list' ? 'Liste görünümü' : 'Grafik görünümü'}
+                  style={{
+                    width: 34,
+                    height: 30,
+                    borderRadius: 9,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: active ? colors.primary : 'transparent',
+                  }}
+                >
+                  {mode === 'list' ? (
+                    <List size={16} color={active ? '#ffffff' : theme.textMuted} />
+                  ) : (
+                    <BarChart3 size={16} color={active ? '#ffffff' : theme.textMuted} />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        }
+      >
+        <SegmentedControl<HistoryTab>
+          value={historyTab}
+          onChange={setHistoryTab}
+          options={[
+            { key: 'stars', label: `Yıldızlar (${filteredRecords.length})` },
+            { key: 'stickers', label: `Etiketler (${filteredStickerRecords.length})` },
+          ]}
+        />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8, paddingTop: 10, paddingBottom: 2 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Chip
+            label="Hepsi"
+            active={!filterMemberId}
+            color={colors.primary}
             onPress={() => setFilterMemberId(null)}
-            style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: !filterMemberId ? '#00C853' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)') }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: !filterMemberId ? 'white' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>👨‍👩‍👧 Hepsi</Text>
-          </TouchableOpacity>
-          {childMembers.map(m => (
-            <TouchableOpacity
+          />
+          {childMembers.map((m) => (
+            <Chip
               key={m.id}
+              label={m.name}
+              emoji={m.avatar || '👦'}
+              active={filterMemberId === m.id}
+              color={colors.primary}
               onPress={() => setFilterMemberId(m.id)}
-              style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: filterMemberId === m.id ? '#00C853' : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)') }}
-            >
-              <Text style={{ fontSize: 12, fontWeight: '700', color: filterMemberId === m.id ? 'white' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>{m.avatar || '👦'} {m.name}</Text>
-            </TouchableOpacity>
+            />
           ))}
-          <View style={{ width: 1, backgroundColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)', height: 28, alignSelf: 'center' }} />
-          {(['all', 'positive', 'negative'] as const).map(type => (
-            <TouchableOpacity
-              key={type}
-              onPress={() => setFilterType(type)}
-              style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: filterType === type ? (type === 'positive' ? '#00C853' : type === 'negative' ? '#FF3D00' : '#00C853') : (isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)') }}
-            >
-              <Text style={{ fontSize: 12, fontWeight: '700', color: filterType === type ? 'white' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>
-                {type === 'all' ? 'Tümü' : type === 'positive' ? '⭐ Olumlu' : '📉 Olumsuz'}
-              </Text>
-            </TouchableOpacity>
-          ))}
+          <View
+            style={{
+              width: 1,
+              alignSelf: 'stretch',
+              marginVertical: 6,
+              marginHorizontal: 2,
+              backgroundColor: theme.divider,
+            }}
+          />
+          <Chip
+            label="Tümü"
+            active={filterType === 'all'}
+            color={colors.primary}
+            onPress={() => setFilterType('all')}
+          />
+          <Chip
+            label="Olumlu"
+            emoji="⭐"
+            active={filterType === 'positive'}
+            color={POSITIVE}
+            onPress={() => setFilterType('positive')}
+          />
+          <Chip
+            label="Olumsuz"
+            emoji="📉"
+            active={filterType === 'negative'}
+            color={NEGATIVE}
+            onPress={() => setFilterType('negative')}
+          />
         </ScrollView>
-      </View>
+      </ScreenHeader>
 
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: 18,
+          paddingTop: 6,
+          paddingBottom: Math.max(insets.bottom, 16) + 28,
+          gap: 14,
+        }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
+      >
         {historyTab === 'stickers' ? (
           filteredStickerRecords.length === 0 ? (
-            <View style={{ alignItems: 'center', paddingVertical: 60 }}>
-              <Text style={{ fontSize: 52, marginBottom: 16 }}>🌟</Text>
-              <Text style={{ fontSize: 18, fontWeight: '700', color: isDark ? '#E0FFE8' : '#1B5E20', marginBottom: 8 }}>Etiket kaydı yok</Text>
-              <Text style={{ fontSize: 14, color: isDark ? '#00C853' : '#2E7D32', textAlign: 'center', lineHeight: 20 }}>Etiket eklendikçe veya geri alındıkça burada görünür.</Text>
-            </View>
+            <EmptyState
+              icon={<Star size={28} color={PURPLE} />}
+              title="Etiket kaydı yok"
+              description="Etiket eklendikçe veya geri alındıkça burada görünür."
+              accent={PURPLE}
+            />
           ) : (
             <View style={{ gap: 10 }}>
               {filteredStickerRecords.map((rec) => {
                 const isRemoved = rec.type === 'sticker_removed';
                 const isBig = rec.type === 'big_reward_awarded';
-                const accent = isRemoved ? '#FF3D00' : isBig ? '#F59E0B' : '#8B5CF6';
-                const member = familyMembers?.find(m => m.id === rec.memberId);
-                const canUndo = rec.type === 'sticker_awarded' && member && (member.stickerBalance ?? 0) >= rec.count;
+                const accent = isRemoved ? NEGATIVE : isBig ? AMBER : PURPLE;
+                const member = familyMembers?.find((m) => m.id === rec.memberId);
+                const canUndo =
+                  rec.type === 'sticker_awarded' && member && (member.stickerBalance ?? 0) >= rec.count;
                 return (
-                  <View
-                    key={rec.id}
-                    style={{
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.85)',
-                      borderRadius: 16,
-                      padding: 14,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      borderLeftWidth: 4,
-                      borderLeftColor: accent,
-                    }}
-                  >
-                    <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: `${accent}20`, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '900', color: accent }}>
-                        {isRemoved ? `-${rec.count}` : isBig ? `🏆` : `+${rec.count}`}🌟
-                      </Text>
+                  <Card key={rec.id} padded={false} accent={accent}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14 }}>
+                      <View
+                        style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: 15,
+                          backgroundColor: `${accent}1f`,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginRight: 12,
+                        }}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: '900', color: accent }}>
+                          {isRemoved ? `-${rec.count}` : isBig ? '🏆' : `+${rec.count}`}🌟
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 14.5, fontWeight: '800', color: theme.textPrimary }}>
+                          {isRemoved ? 'Etiket Geri Alındı' : isBig ? 'Büyük Ödül Verildi' : 'Etiket Verildi'}
+                        </Text>
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textMuted, marginTop: 2 }}>
+                          {rec.memberName}
+                          {rec.note ? ` • ${rec.note}` : ''}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                        <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.textMuted }}>
+                          {format(parseISO(rec.createdAt), 'd MMM HH:mm', { locale: tr })}
+                        </Text>
+                        {canUndo ? (
+                          <TouchableOpacity
+                            onPress={() => handleUndoStickerRecord(rec)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Etiketi geri al"
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              backgroundColor: `${NEGATIVE}1f`,
+                              paddingHorizontal: 9,
+                              paddingVertical: 5,
+                              borderRadius: 9,
+                            }}
+                          >
+                            <RotateCcw size={12} color={NEGATIVE} />
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: NEGATIVE }}>Geri Al</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '700', color: isDark ? '#E0FFE8' : '#1B5E20' }}>
-                        {isRemoved ? 'Etiket Geri Alındı' : isBig ? 'Büyük Ödül Verildi' : 'Etiket Verildi'}
-                      </Text>
-                      <Text style={{ fontSize: 11.5, color: isDark ? '#9B7EC8' : '#7B5CB8', marginTop: 2 }}>
-                        {rec.memberName}{rec.note ? ` • ${rec.note}` : ''}
-                      </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                      <Text style={{ fontSize: 10, color: isDark ? '#5B4A7A' : '#B0A0D0' }}>
-                        {format(parseISO(rec.createdAt), 'd MMM HH:mm', { locale: tr })}
-                      </Text>
-                      {canUndo && (
-                        <TouchableOpacity
-                          onPress={() => handleUndoStickerRecord(rec)}
-                          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,61,0,0.12)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}
-                        >
-                          <RotateCcw size={12} color="#FF3D00" />
-                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#FF3D00' }}>Geri Al</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  </View>
+                  </Card>
                 );
               })}
             </View>
           )
         ) : (
-        <>
-
-        {/* Stats Row */}
-        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-          {[
-            { label: 'Toplam Kazanılan', value: `+${stats.totalPositive} ⭐`, color: '#00C853', icon: <TrendingUp size={16} color="#00C853" /> },
-            { label: 'Toplam Kaybedilen', value: `-${stats.totalNegative} ⭐`, color: '#FF3D00', icon: <TrendingDown size={16} color="#FF3D00" /> },
-            { label: 'Bu Hafta', value: stats.thisWeek.toString(), color: '#A259FF', icon: <Star size={16} color="#A259FF" /> },
-          ].map((s, i) => (
-            <View key={i} style={{ flex: 1, backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.85)', borderRadius: 16, padding: 12, borderWidth: 1, borderColor: isDark ? `${s.color}22` : `${s.color}30` }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 }}>{s.icon}<Text style={{ fontSize: 9, fontWeight: '700', color: s.color, letterSpacing: 0.5 }}>{s.label.toUpperCase()}</Text></View>
-              <Text style={{ fontSize: 16, fontWeight: '900', color: s.color }}>{s.value}</Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Chart View */}
-        {viewMode === 'chart' && (
-          <View style={{ backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.85)', borderRadius: 20, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.9)' }}>
-            <Text style={{ fontSize: 13, fontWeight: '700', color: isDark ? '#E0FFE8' : '#1B5E20', marginBottom: 16 }}>Son 7 Gün</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 140 }}>
-              {chartData.map((day, i) => {
-                const posH = (day.positive / maxChartValue) * 100;
-                const negH = (day.negative / maxChartValue) * 100;
-                const isTodays = isToday(day.date);
-                return (
-                  <View key={i} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-                    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 2, width: '100%' }}>
-                      <View style={{ flex: 1, backgroundColor: '#00C85355', borderRadius: 6, overflow: 'hidden', justifyContent: 'flex-end', height: '100%' }}>
-                        {day.positive > 0 && (
-                          <View style={{ height: `${posH}%`, backgroundColor: '#00C853', borderRadius: 6, minHeight: 4 }} />
-                        )}
-                      </View>
-                      <View style={{ flex: 1, backgroundColor: '#FF3D0033', borderRadius: 6, overflow: 'hidden', justifyContent: 'flex-end', height: '100%' }}>
-                        {day.negative > 0 && (
-                          <View style={{ height: `${negH}%`, backgroundColor: '#FF3D00', borderRadius: 6, minHeight: 4 }} />
-                        )}
-                      </View>
-                    </View>
-                    <Text style={{ fontSize: 10, fontWeight: isTodays ? '900' : '600', color: isTodays ? '#00C853' : (isDark ? '#9B7EC8' : '#7B5CB8') }}>{day.label}</Text>
-                  </View>
-                );
-              })}
-            </View>
-            <View style={{ flexDirection: 'row', gap: 16, marginTop: 12, justifyContent: 'center' }}>
-              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}><View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: '#00C853' }} /><Text style={{ fontSize: 11, color: isDark ? '#9B7EC8' : '#7B5CB8' }}>Olumlu</Text></View>
-              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}><View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: '#FF3D00' }} /><Text style={{ fontSize: 11, color: isDark ? '#9B7EC8' : '#7B5CB8' }}>Olumsuz</Text></View>
-            </View>
-          </View>
-        )}
-
-        {/* List View */}
-        {filteredRecords.length === 0 ? (
-          <View style={{ alignItems: 'center', paddingVertical: 60 }}>
-            <Text style={{ fontSize: 52, marginBottom: 16 }}>📋</Text>
-            <Text style={{ fontSize: 18, fontWeight: '700', color: isDark ? '#E0FFE8' : '#1B5E20', marginBottom: 8 }}>Henüz kayıt yok</Text>
-            <Text style={{ fontSize: 14, color: isDark ? '#00C853' : '#2E7D32', textAlign: 'center', lineHeight: 20 }}>Davranış ekranından yıldız verdikçe burada görünür.</Text>
-          </View>
-        ) : (
-          groupedByDate.map(([dateKey, recs]) => (
-            <View key={dateKey} style={{ marginBottom: 16 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#9B7EC8' : '#7B5CB8', letterSpacing: 1 }}>{dateKey.toUpperCase()}</Text>
-                <View style={{ flex: 1, height: 1, backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.1)', marginLeft: 10 }} />
-              </View>
-              <View style={{ gap: 8 }}>
-                {recs.map(rec => (
-                  <View key={rec.id} style={{ backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.85)', borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', borderLeftWidth: 4, borderLeftColor: rec.type === 'positive' ? '#00C853' : '#FF3D00', borderTopWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.9)', borderRightColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.9)', borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.9)' }}>
-                    <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: rec.type === 'positive' ? 'rgba(0,200,83,0.15)' : 'rgba(255,61,0,0.12)', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '900', color: rec.type === 'positive' ? '#00C853' : '#FF3D00' }}>
-                        {rec.type === 'positive' ? '+' : '-'}{rec.stars}⭐
+          <>
+            {/* Özet */}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {[
+                {
+                  label: 'Kazanılan',
+                  value: `+${stats.totalPositive}`,
+                  color: POSITIVE,
+                  icon: <TrendingUp size={14} color={POSITIVE} />,
+                },
+                {
+                  label: 'Kaybedilen',
+                  value: `-${stats.totalNegative}`,
+                  color: NEGATIVE,
+                  icon: <TrendingDown size={14} color={NEGATIVE} />,
+                },
+                {
+                  label: 'Bu Hafta',
+                  value: `${stats.thisWeek}`,
+                  color: PURPLE,
+                  icon: <Star size={14} color={PURPLE} />,
+                },
+              ].map((s) => (
+                <Card key={s.label} style={{ flex: 1 }} padded={false}>
+                  <View style={{ padding: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+                      {s.icon}
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 10, fontWeight: '800', color: s.color, letterSpacing: 0.3 }}
+                      >
+                        {s.label.toUpperCase()}
                       </Text>
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '700', color: isDark ? '#E0FFE8' : '#1B5E20' }}>{rec.title}</Text>
-                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 3 }}>
-                        <Text style={{ fontSize: 11, color: isDark ? '#9B7EC8' : '#7B5CB8' }}>{rec.memberName}</Text>
-                        {rec.note ? <Text style={{ fontSize: 11, color: isDark ? '#7A6A9A' : '#9B7EC8', fontStyle: 'italic' }}>• {rec.note}</Text> : null}
-                      </View>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                      <Text style={{ fontSize: 10, color: isDark ? '#5B4A7A' : '#B0A0D0' }}>
-                        {format(parseISO(rec.createdAt), 'HH:mm')}
-                      </Text>
-                      <TouchableOpacity onPress={() => handleDeleteRecord(rec)} style={{ padding: 4 }}>
-                        <Trash2 size={15} color="#FF4D4D" />
-                      </TouchableOpacity>
-                    </View>
+                    <Text style={{ fontSize: 17, fontWeight: '900', color: s.color }}>{s.value} ⭐</Text>
                   </View>
-                ))}
-              </View>
+                </Card>
+              ))}
             </View>
-          ))
-        )}
-        </>
+
+            {viewMode === 'chart' ? (
+              <Card>
+                <SectionHeader
+                  title="Son 7 Gün"
+                  subtitle="Günlük olumlu / olumsuz yıldız dağılımı"
+                  icon={<BarChart3 size={17} color={PURPLE} />}
+                  iconColors={['#8b5cf6', '#7c3aed']}
+                  style={{ marginBottom: 14 }}
+                />
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 140 }}>
+                  {chartData.map((day, i) => {
+                    const posH = (day.positive / maxChartValue) * 100;
+                    const negH = (day.negative / maxChartValue) * 100;
+                    const isTodays = isToday(day.date);
+                    return (
+                      <View key={i} style={{ flex: 1, alignItems: 'center', gap: 5 }}>
+                        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 2, width: '100%' }}>
+                          <View
+                            style={{
+                              flex: 1,
+                              backgroundColor: `${POSITIVE}22`,
+                              borderRadius: 6,
+                              overflow: 'hidden',
+                              justifyContent: 'flex-end',
+                              height: '100%',
+                            }}
+                          >
+                            {day.positive > 0 ? (
+                              <View
+                                style={{
+                                  height: `${posH}%`,
+                                  backgroundColor: POSITIVE,
+                                  borderRadius: 6,
+                                  minHeight: 4,
+                                }}
+                              />
+                            ) : null}
+                          </View>
+                          <View
+                            style={{
+                              flex: 1,
+                              backgroundColor: `${NEGATIVE}22`,
+                              borderRadius: 6,
+                              overflow: 'hidden',
+                              justifyContent: 'flex-end',
+                              height: '100%',
+                            }}
+                          >
+                            {day.negative > 0 ? (
+                              <View
+                                style={{
+                                  height: `${negH}%`,
+                                  backgroundColor: NEGATIVE,
+                                  borderRadius: 6,
+                                  minHeight: 4,
+                                }}
+                              />
+                            ) : null}
+                          </View>
+                        </View>
+                        <Text
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: isTodays ? '900' : '600',
+                            color: isTodays ? colors.primary : theme.textMuted,
+                          }}
+                        >
+                          {day.label}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 16, marginTop: 14, justifyContent: 'center' }}>
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: POSITIVE }} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '600', color: theme.textMuted }}>Olumlu</Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: NEGATIVE }} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '600', color: theme.textMuted }}>Olumsuz</Text>
+                  </View>
+                </View>
+              </Card>
+            ) : null}
+
+            {filteredRecords.length === 0 ? (
+              <EmptyState
+                icon={<ClipboardList size={28} color={PURPLE} />}
+                title="Henüz kayıt yok"
+                description="Ödüller ekranından yıldız verdikçe burada görünür."
+                accent={PURPLE}
+              />
+            ) : (
+              groupedByDate.map(([dateKey, recs]) => (
+                <View key={dateKey}>
+                  <SectionHeader title={dateKey} subtitle={`${recs.length} kayıt`} />
+                  <View style={{ gap: 8 }}>
+                    {recs.map((rec) => {
+                      const isPos = rec.type === 'positive';
+                      const accent = isPos ? POSITIVE : NEGATIVE;
+                      return (
+                        <Card key={rec.id} padded={false} accent={accent}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14 }}>
+                            <IconTile
+                              colors={isPos ? ['#10b981', '#059669'] : ['#f43f5e', '#e11d48']}
+                              size={42}
+                            >
+                              <Text style={{ fontSize: 12, fontWeight: '900', color: '#ffffff' }}>
+                                {isPos ? '+' : '-'}
+                                {rec.stars}⭐
+                              </Text>
+                            </IconTile>
+                            <View style={{ flex: 1, minWidth: 0, marginLeft: 12 }}>
+                              <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: '800', color: theme.textPrimary }}>
+                                {rec.title}
+                              </Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+                                <Badge label={rec.memberName} color={accent} />
+                                {rec.note ? (
+                                  <Text
+                                    numberOfLines={1}
+                                    style={{ flex: 1, fontSize: 11.5, fontWeight: '500', color: theme.textMuted, fontStyle: 'italic' }}
+                                  >
+                                    {rec.note}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </View>
+                            <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                              <Text style={{ fontSize: 10.5, fontWeight: '600', color: theme.textMuted }}>
+                                {format(parseISO(rec.createdAt), 'HH:mm')}
+                              </Text>
+                              <TouchableOpacity
+                                onPress={() => handleDeleteRecord(rec)}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${rec.title} kaydını sil`}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                style={{
+                                  width: 32,
+                                  height: 32,
+                                  borderRadius: 11,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  backgroundColor: isDark ? 'rgba(239,68,68,0.15)' : '#fef2f2',
+                                }}
+                              >
+                                <Trash2 size={15} color={NEGATIVE} />
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        </Card>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))
+            )}
+          </>
         )}
       </ScrollView>
     </View>
   );
 }
+
+const styles = StyleSheet.create({});

@@ -3,18 +3,46 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/auth-provider';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
-import { BookOpen, BrainCircuit, Check, Flame, Gamepad2, Users, ListChecks, Youtube, Heart, Clock, Trophy, CheckCircle2, Sparkles, ChevronRight } from 'lucide-react';
+import {
+    BookOpen,
+    BrainCircuit,
+    Check,
+    ChevronRight,
+    Clock,
+    Flame,
+    Gamepad2,
+    Heart,
+    LayoutGrid,
+    ListChecks,
+    Sparkles,
+    Trophy,
+    Users,
+    Youtube,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { updateTask, checkAndAwardBadges, updateFamilyMemberInFamily, updateHabitCompletion, updatePrayerProgress } from '@/lib/dataService';
-import { FamilyMember, Task, UserLibrary, MemorizationProgress, MemorizationItem, Book as BookType, PrayerProgress, Video } from '@/lib/data';
+import {
+    updateTask,
+    checkAndAwardBadges,
+    updateFamilyMemberInFamily,
+    updateHabitCompletion,
+    updatePrayerProgress,
+} from '@/lib/dataService';
+import {
+    FamilyMember,
+    Task,
+    UserLibrary,
+    MemorizationProgress,
+    MemorizationItem,
+    Book as BookType,
+    PrayerProgress,
+    Video,
+} from '@/lib/data';
 import { Progress } from './ui/progress';
 import { format, isToday, parseISO, subDays, isValid } from 'date-fns';
 import { tr } from 'date-fns/locale';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 
 interface MemberDashboardCardProps {
     member: FamilyMember;
@@ -25,66 +53,60 @@ interface MemberDashboardCardProps {
     memorizationItems: MemorizationItem[];
     memorizationProgress: MemorizationProgress[];
     prayerProgress: PrayerProgress[];
+    expanded?: boolean;
 }
 
-// --- Bölüm Temaları (Light & Dark Mode Uyumlu App-Like Tasarım) ---
-const sectionThemes = {
-    prayer: { 
-        container: "bg-teal-50/50 dark:bg-teal-950/20 border-teal-100/50 dark:border-teal-900/30 shadow-sm",
-        title: "text-teal-800 dark:text-teal-400",
-        icon: "text-teal-600 dark:text-teal-500",
-        itemBg: "bg-white dark:bg-slate-900 border-teal-100 dark:border-teal-900/50 hover:bg-teal-50 dark:hover:bg-teal-900/30",
-        activeItem: "bg-teal-500 dark:bg-teal-600 text-white shadow-md shadow-teal-500/20"
+type ModuleTab = 'overview' | 'tasks' | 'habits' | 'prayer' | 'reading' | 'videos' | 'memorization';
+
+const roleThemes: Record<string, { badge: string; gradient: string; ring: string }> = {
+    Baba: {
+        badge: 'bg-blue-100/80 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-200/80 dark:border-blue-500/30',
+        gradient: 'from-blue-500 to-indigo-600',
+        ring: 'ring-blue-100 dark:ring-blue-500/20',
     },
-    habits: { 
-        container: "bg-orange-50/50 dark:bg-orange-950/20 border-orange-100/50 dark:border-orange-900/30 shadow-sm",
-        title: "text-orange-800 dark:text-orange-400",
-        icon: "text-orange-600 dark:text-orange-500",
-        itemBg: "bg-white dark:bg-slate-900 border-orange-100 dark:border-orange-900/50 hover:bg-orange-50 dark:hover:bg-orange-900/30",
-        progressCheck: "bg-gradient-to-br from-orange-400 to-orange-500 dark:from-orange-500 dark:to-orange-600 border-none"
+    Anne: {
+        badge: 'bg-pink-100/80 dark:bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-200/80 dark:border-pink-500/30',
+        gradient: 'from-pink-500 to-purple-600',
+        ring: 'ring-pink-100 dark:ring-pink-500/20',
     },
-    memorization: { 
-        container: "bg-violet-50/50 dark:bg-violet-950/20 border-violet-100/50 dark:border-violet-900/30 shadow-sm",
-        title: "text-violet-800 dark:text-violet-400",
-        icon: "text-violet-600 dark:text-violet-500",
-        itemHover: "active:scale-[0.98] transition-transform bg-white dark:bg-slate-900 border border-violet-100 dark:border-violet-900/50",
-        badge: "bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800"
+    'Kız Çocuk': {
+        badge: 'bg-violet-100/80 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-200/80 dark:border-violet-500/30',
+        gradient: 'from-violet-500 to-fuchsia-600',
+        ring: 'ring-violet-100 dark:ring-violet-500/20',
     },
-    videos: { 
-        container: "bg-rose-50/50 dark:bg-rose-950/20 border-rose-100/50 dark:border-rose-900/30 shadow-sm",
-        title: "text-rose-800 dark:text-rose-400",
-        icon: "text-rose-600 dark:text-rose-500",
-        itemHover: "active:scale-[0.98] transition-transform bg-white dark:bg-slate-900 border border-rose-100 dark:border-rose-900/50",
-        progressIndicator: "bg-rose-500 dark:bg-rose-600"
+    'Erkek Çocuk': {
+        badge: 'bg-emerald-100/80 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-500/30',
+        gradient: 'from-emerald-500 to-teal-600',
+        ring: 'ring-emerald-100 dark:ring-emerald-500/20',
     },
-    reading: { 
-        container: "bg-amber-50/50 dark:bg-amber-950/20 border-amber-100/50 dark:border-amber-900/30 shadow-sm",
-        title: "text-amber-800 dark:text-amber-400",
-        icon: "text-amber-600 dark:text-amber-500",
-        itemHover: "active:scale-[0.98] transition-transform bg-white dark:bg-slate-900 border border-amber-100 dark:border-amber-900/50",
-        bookCover: "bg-gradient-to-br from-amber-100 to-orange-100 dark:from-amber-900/40 dark:to-orange-900/40 text-amber-600 dark:text-amber-500 border border-amber-200 dark:border-amber-800",
-        progressIndicator: "bg-gradient-to-r from-amber-400 to-orange-500"
+    Bebek: {
+        badge: 'bg-amber-100/80 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-500/30',
+        gradient: 'from-amber-500 to-orange-500',
+        ring: 'ring-amber-100 dark:ring-amber-500/20',
     },
-    todo: { 
-        container: "bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-100/50 dark:border-indigo-900/30 shadow-sm",
-        title: "text-indigo-800 dark:text-indigo-400",
-        icon: "text-indigo-600 dark:text-indigo-500",
-        itemHover: "active:scale-[0.98] transition-all bg-white dark:bg-slate-900 border border-indigo-100/50 dark:border-indigo-900/50",
-        checkbox: "data-[state=checked]:bg-indigo-500 data-[state=checked]:border-indigo-500 border-indigo-300 dark:border-indigo-700 text-white"
-    }
 };
 
-// Rol Temaları (Açık ve Koyu Tema Uyumlu)
-const roleThemes: { [key: string]: { text: string, badge: string, bgRing: string, gradient: string } } = {
-    Baba: { text: "text-blue-900 dark:text-blue-100", badge: "bg-blue-100/80 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800", bgRing: "ring-blue-100 dark:ring-blue-900/50", gradient: "from-blue-500 to-indigo-500" },
-    Anne: { text: "text-pink-900 dark:text-pink-100", badge: "bg-pink-100/80 dark:bg-pink-900/30 text-pink-700 dark:text-pink-400 border border-pink-200 dark:border-pink-800", bgRing: "ring-pink-100 dark:ring-pink-900/50", gradient: "from-pink-500 to-purple-500" },
-    'Kız Çocuk': { text: "text-violet-900 dark:text-violet-100", badge: "bg-violet-100/80 dark:bg-violet-900/30 text-violet-700 dark:text-violet-400 border border-violet-200 dark:border-violet-800", bgRing: "ring-violet-100 dark:ring-violet-900/50", gradient: "from-purple-500 to-pink-500" },
-    'Erkek Çocuk': { text: "text-emerald-900 dark:text-emerald-100", badge: "bg-emerald-100/80 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800", bgRing: "ring-emerald-100 dark:ring-emerald-900/50", gradient: "from-emerald-500 to-cyan-500" },
-    Bebek: { text: "text-amber-900 dark:text-amber-100", badge: "bg-amber-100/80 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800", bgRing: "ring-amber-100 dark:ring-amber-900/50", gradient: "from-amber-500 to-orange-500" },
-    'Ev İşleri': { text: "text-cyan-900 dark:text-cyan-100", badge: "bg-cyan-100/80 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-800", bgRing: "ring-cyan-100 dark:ring-cyan-900/50", gradient: "from-cyan-500 to-blue-500" },
+const defaultRoleTheme = {
+    badge: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+    gradient: 'from-slate-500 to-slate-700',
+    ring: 'ring-slate-100 dark:ring-slate-800',
 };
 
-const defaultTheme = { text: "text-slate-900 dark:text-slate-100", badge: "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700", bgRing: "ring-slate-100 dark:ring-slate-800", gradient: "from-slate-500 to-slate-600" };
+const DAY_SHORT_TR: Record<number, string> = {
+    0: 'Pz',
+    1: 'Pt',
+    2: 'Sa',
+    3: 'Ça',
+    4: 'Pe',
+    5: 'Cu',
+    6: 'Ct',
+};
+
+const safeParseDate = (dateStr?: string | null) => {
+    if (!dateStr) return null;
+    const parsed = parseISO(dateStr);
+    return isValid(parsed) ? parsed : null;
+};
 
 export function MemberDashboardCard({
     member,
@@ -95,126 +117,158 @@ export function MemberDashboardCard({
     memorizationItems,
     memorizationProgress,
     prayerProgress,
+    expanded = false,
 }: MemberDashboardCardProps) {
     const { toast } = useToast();
     const { familyId, familyMembers } = useAuth();
-    
+
     const [isClient, setIsClient] = React.useState(false);
+    const [activeTab, setActiveTab] = React.useState<ModuleTab>('overview');
+
     React.useEffect(() => {
         setIsClient(true);
     }, []);
-    
-    // --- Veri Hesaplamaları ---
-    const { habits, pendingTasks, readingBooks, pendingMemorization, todaysPrayers, earnedFreeTimeMinutes, pendingVideos } = React.useMemo(() => {
+
+    React.useEffect(() => {
+        setActiveTab('overview');
+    }, [member.id, expanded]);
+
+    const todayKey = format(new Date(), 'yyyy-MM-dd');
+
+    const {
+        habits,
+        habitsDoneToday,
+        pendingTasks,
+        readingBooks,
+        pendingMemorization,
+        todaysPrayers,
+        prayersDoneToday,
+        earnedFreeTimeMinutes,
+        pendingVideos,
+    } = React.useMemo(() => {
         const memberId = member.id;
         let completedActivityCount = 0;
-        const todayKey = format(new Date(), 'yyyy-MM-dd');
 
-        const memberTasks = tasks.filter(t => t.assigneeId === memberId);
-        
-        const habits = memberTasks.filter(t => t.isRecurring);
-        habits.forEach(habit => {
+        const memberTasks = tasks.filter((t) => t.assigneeId === memberId);
+
+        const memberHabits = memberTasks.filter((t) => t.isRecurring);
+        let habitDone = 0;
+        memberHabits.forEach((habit) => {
             if (habit.completedDates?.includes(todayKey)) {
                 completedActivityCount++;
+                habitDone++;
             }
         });
 
-        const otherTasks = memberTasks.filter(t => !t.isRecurring && !t.completed);
-        const memberLib = userLibraries.find(lib => lib.memberId === memberId);
-        let readingBooksData: (BookType & { libraryStatus: 'reading' | 'to-read', progress?: number })[] = [];
+        const otherTasks = memberTasks
+            .filter((t) => !t.isRecurring && !t.completed)
+            .sort((a, b) => {
+                const da = safeParseDate(a.dueDate)?.getTime() ?? Infinity;
+                const db = safeParseDate(b.dueDate)?.getTime() ?? Infinity;
+                return da - db;
+            });
+
+        const memberLib = userLibraries.find((lib) => lib.memberId === memberId);
+        const readingBooksData: (BookType & { progress?: number })[] = [];
         if (memberLib?.books) {
-            readingBooksData = memberLib.books
-                .filter(libBook => libBook.status === 'reading')
-                .map(libBook => {
-                    const bookDetail = books.find(b => b.id === libBook.bookId);
-                    return bookDetail ? { ...bookDetail, libraryStatus: libBook.status, progress: libBook.progress } : null;
-                })
-                .filter(Boolean) as (BookType & { libraryStatus: 'reading' | 'to-read', progress?: number })[];
+            memberLib.books
+                .filter((libBook) => libBook.status === 'reading')
+                .forEach((libBook) => {
+                    const bookDetail = books.find((b) => b.id === libBook.bookId);
+                    if (bookDetail) {
+                        readingBooksData.push({ ...bookDetail, progress: libBook.progress });
+                    }
+                });
         }
-            
-        const memberProgress = memorizationProgress.filter(p => p.memberId === memberId);
-        const completedMemorizationIds = new Set(memberProgress.filter(p => p.completed && p.completedAt && isClient && isToday(parseISO(p.completedAt))).map(p => p.itemId));
+
+        const memberProgress = memorizationProgress.filter((p) => p.memberId === memberId);
+        const completedMemorizationIds = new Set(
+            memberProgress
+                .filter((p) => p.completed && p.completedAt && isClient && isToday(parseISO(p.completedAt)))
+                .map((p) => p.itemId)
+        );
         completedActivityCount += completedMemorizationIds.size;
-        
+
         const pendingMemorizationData = memberProgress
-            .filter(p => !p.completed)
-            .map(p => memorizationItems.find(item => item.id === p.itemId))
+            .filter((p) => !p.completed)
+            .map((p) => memorizationItems.find((item) => item.id === p.itemId))
             .filter((item): item is MemorizationItem => !!item);
-        
-        const memberPrayerData = prayerProgress.find(p => p.memberId === member.id);
+
+        const memberPrayerData = prayerProgress.find((p) => p.memberId === member.id);
         const todaysCompletions = memberPrayerData?.completions?.[todayKey] || [];
         completedActivityCount += todaysCompletions.length;
-        
-        const prayerTimes = ["Sabah", "Öğle", "İkindi", "Akşam", "Yatsı"];
-        const todaysPrayersData = prayerTimes.map(prayer => ({
+
+        const prayerTimes = ['Sabah', 'Öğle', 'İkindi', 'Akşam', 'Yatsı'];
+        const todaysPrayersData = prayerTimes.map((prayer) => ({
             name: prayer,
             completed: todaysCompletions.includes(prayer),
         }));
 
-        const memberVideos = videos.filter(v => v.assigneeId === memberId && (v.completedVideos || 0) > 0 && (v.completedVideos || 0) < v.totalVideos);
-        
-        const earnedTime = completedActivityCount * 15;
+        const memberVideos = videos.filter(
+            (v) => v.assigneeId === memberId && (v.completedVideos || 0) < v.totalVideos
+        );
 
-        return { 
-            habits, 
-            pendingTasks: otherTasks, 
-            readingBooks: readingBooksData, 
-            pendingVideos: memberVideos, 
-            pendingMemorization: pendingMemorizationData, 
-            todaysPrayers: todaysPrayersData, 
-            earnedFreeTimeMinutes: earnedTime 
+        return {
+            habits: memberHabits,
+            habitsDoneToday: habitDone,
+            pendingTasks: otherTasks,
+            readingBooks: readingBooksData,
+            pendingVideos: memberVideos,
+            pendingMemorization: pendingMemorizationData,
+            todaysPrayers: todaysPrayersData,
+            prayersDoneToday: todaysCompletions.length,
+            earnedFreeTimeMinutes: completedActivityCount * 15,
         };
-    }, [member.id, tasks, userLibraries, books, videos, memorizationItems, memorizationProgress, prayerProgress, isClient]);
-    
-    // --- Aksiyonlar ---
+    }, [member.id, tasks, userLibraries, books, videos, memorizationItems, memorizationProgress, prayerProgress, isClient, todayKey]);
+
     const handleTaskCompletion = async (task: Task) => {
         if (!familyId || !member) return;
         try {
             await updateTask(task.id, { completed: true });
-            const xpChange = task.points;
+            const xpChange = task.points || 0;
             await updateFamilyMemberInFamily(familyId, member.id, {
                 xp: (member.xp || 0) + xpChange,
                 completedTasks: (member.completedTasks || 0) + 1,
                 level: Math.floor(((member.xp || 0) + xpChange) / 1000) + 1,
             });
             await checkAndAwardBadges(member.id, familyId, { type: 'task_completed', task });
-            toast({ title: "🎉 Görev Tamamlandı!", description: `${task.points} XP kazandın.`, className: "bg-indigo-100 dark:bg-indigo-900 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200" });
-        } catch (error) {
-            toast({ title: "Hata", variant: "destructive" });
+            toast({ title: '🎉 Görev Tamamlandı!', description: `${xpChange} XP kazandın.` });
+        } catch {
+            toast({ title: 'Görev güncellenemedi', variant: 'destructive' });
         }
     };
-    
+
     const handleHabitCompletion = async (habitId: string, day: Date) => {
-        const habit = habits.find(h => h.id === habitId);
+        const habit = habits.find((h) => h.id === habitId);
         if (!habit) return;
         const dateKey = format(day, 'yyyy-MM-dd');
         const isCompleted = habit.completedDates?.includes(dateKey) || false;
         try {
             await updateHabitCompletion(habit.id, day, !isCompleted);
-             if (!isCompleted) toast({ title: '🎉 Süper!', description: `"${habit.title}" tamamlandı.`, className: "bg-orange-100 dark:bg-orange-900 border-orange-200 dark:border-orange-800 text-orange-800 dark:text-orange-200" });
-        } catch(e) {
-            toast({ title: 'Hata', variant: 'destructive'});
+            if (!isCompleted) {
+                toast({ title: '🎉 Süper!', description: `"${habit.title}" tamamlandı.` });
+            }
+        } catch {
+            toast({ title: 'Alışkanlık güncellenemedi', variant: 'destructive' });
         }
     };
 
     const handlePrayerCompletion = async (prayerName: string) => {
         if (!familyId || !member) return;
-        const todayKey = format(new Date(), 'yyyy-MM-dd');
-        const memberPrayerData = prayerProgress.find(p => p.memberId === member.id);
+        const memberPrayerData = prayerProgress.find((p) => p.memberId === member.id);
         const currentCompletions = memberPrayerData?.completions || {};
         const todaysCompletions = [...(currentCompletions[todayKey] || [])];
-        
-        let newTodaysCompletions;
+
+        let newTodaysCompletions: string[];
         let isCompleting = false;
         if (todaysCompletions.includes(prayerName)) {
-            newTodaysCompletions = todaysCompletions.filter(p => p !== prayerName);
+            newTodaysCompletions = todaysCompletions.filter((p) => p !== prayerName);
         } else {
             newTodaysCompletions = [...todaysCompletions, prayerName];
             isCompleting = true;
         }
 
         const newCompletions = { ...currentCompletions, [todayKey]: newTodaysCompletions };
-
         try {
             await updatePrayerProgress(member.id, newCompletions);
             if (isCompleting) {
@@ -223,354 +277,634 @@ export function MemberDashboardCard({
                     xp: (member.xp || 0) + xpChange,
                     level: Math.floor(((member.xp || 0) + xpChange) / 1000) + 1,
                 });
-                toast({ title: '🎉 Harika!', description: `${prayerName} namazı kılındı. +${xpChange} XP`, className: "bg-teal-100 dark:bg-teal-900 border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-200" });
+                toast({ title: '🎉 Harika!', description: `${prayerName} namazı kılındı. +${xpChange} XP` });
             }
-        } catch (error) {
-            toast({ title: 'Hata', variant: 'destructive' });
+        } catch {
+            toast({ title: 'Namaz kaydedilemedi', variant: 'destructive' });
         }
     };
-    
-    const theme = roleThemes[member.role] || defaultTheme;
-    const allPendingItems = [...habits, ...pendingTasks, ...readingBooks, ...pendingMemorization, ...pendingVideos, ...todaysPrayers.filter(p => !p.completed)];
-    const lastSevenDays = Array.from({ length: 7 }).map((_, i) => subDays(new Date(), i)).reverse();
 
-    // --- EV KARTI (APP-LIKE) ---
+    const theme = roleThemes[member.role] || defaultRoleTheme;
+    const lastSevenDays = React.useMemo(
+        () => Array.from({ length: 7 }).map((_, i) => subDays(new Date(), i)).reverse(),
+        []
+    );
+
     if (member.id === 'house') {
-        const houseTasks = tasks.filter(t => (t.category === 'Ev İşleri' || t.category === 'Görev') && !t.completed);
+        const houseTasks = tasks.filter(
+            (t) => (t.category === 'Ev İşleri' || t.category === 'Görev') && !t.completed
+        );
         if (houseTasks.length === 0) return null;
-        
+
         return (
-             <Link href="/tasks" className="block active:scale-[0.98] transition-transform duration-200 group relative z-10">
-                <Card className="shadow-sm border border-cyan-100 dark:border-cyan-900/50 bg-gradient-to-br from-cyan-50 to-blue-50 dark:from-cyan-950/30 dark:to-blue-950/30 overflow-hidden h-full rounded-[1.5rem] md:rounded-[2rem]">
-                    <div className="absolute top-0 right-0 -mt-8 -mr-8 w-24 h-24 bg-cyan-200/50 dark:bg-cyan-900/30 rounded-full blur-2xl pointer-events-none"></div>
-                    <CardHeader className="pb-3 border-b border-cyan-100 dark:border-cyan-900/30 relative">
-                        <CardTitle className='flex items-center gap-2 text-base md:text-lg text-cyan-800 dark:text-cyan-400 font-bold'>
-                            <div className="p-1.5 md:p-2 bg-white dark:bg-slate-900 shadow-sm rounded-xl text-cyan-600 dark:text-cyan-500 border border-cyan-100 dark:border-cyan-800"><Users className="w-4 h-4 md:w-5 md:h-5"/></div>
-                            Ev Görevleri
-                        </CardTitle>
-                        <CardDescription className="text-cyan-600/80 dark:text-cyan-500/80 font-medium text-xs">Ortak sorumluluklar</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-2 md:space-y-3 pt-4 relative">
-                    {houseTasks.slice(0, 3).map(task => {
-                        const assignee = familyMembers.find(m => m.id === task.assigneeId);
+            <Link
+                href="/tasks"
+                className="block rounded-[2rem] border border-cyan-200/70 dark:border-cyan-800/50 bg-gradient-to-br from-cyan-50/90 to-sky-50/70 dark:from-cyan-950/30 dark:to-slate-900/90 p-5 shadow-sm hover:shadow-md transition-all h-full"
+            >
+                <div className="flex items-center justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white flex items-center justify-center shadow-sm">
+                            <Users className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h3 className="text-base font-black text-slate-900 dark:text-white">Ev Görevleri</h3>
+                            <p className="text-xs font-medium text-cyan-700/80 dark:text-cyan-400/80">
+                                {houseTasks.length} ortak sorumluluk
+                            </p>
+                        </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                </div>
+                <div className="space-y-2">
+                    {houseTasks.slice(0, 4).map((task) => {
+                        const assignee = familyMembers.find((m) => m.id === task.assigneeId);
                         return (
-                            <div key={task.id} className="flex items-center gap-3 p-2.5 md:p-3 rounded-[1rem] md:rounded-2xl bg-white dark:bg-slate-900 border border-cyan-100/50 dark:border-cyan-900/50 shadow-sm transition-all">
-                            <Checkbox id={`home-task-${task.id}`} className="border-cyan-300 dark:border-cyan-700 text-cyan-600 data-[state=checked]:bg-cyan-600 data-[state=checked]:border-cyan-600 rounded-full w-4 h-4" />
-                            <div className="flex-grow">
-                                <label htmlFor={`home-task-${task.id}`} className="font-semibold cursor-pointer text-xs md:text-sm text-slate-700 dark:text-slate-300 leading-tight block">{task.title}</label>
-                            </div>
-                            {assignee && <Badge variant="secondary" className="bg-cyan-100/50 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-800 text-[9px] md:text-[10px] font-bold px-1.5 md:px-2 py-0">
-                                {assignee.name.split(' ')[0]}
-                            </Badge>}
+                            <div
+                                key={task.id}
+                                className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-white/90 dark:bg-slate-900/80 border border-cyan-100/80 dark:border-cyan-900/40"
+                            >
+                                <span className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                    {task.title}
+                                </span>
+                                {assignee && (
+                                    <Badge
+                                        variant="secondary"
+                                        className="shrink-0 bg-cyan-100/70 dark:bg-cyan-900/40 text-cyan-700 dark:text-cyan-300 border-0 text-[10px] font-bold"
+                                    >
+                                        {assignee.name.split(' ')[0]}
+                                    </Badge>
+                                )}
                             </div>
                         );
                     })}
-                     {houseTasks.length > 3 && <p className="text-[10px] md:text-xs text-center text-cyan-600/70 dark:text-cyan-500/70 pt-1 font-bold flex items-center justify-center gap-1"><Sparkles className="w-3 h-3"/> + {houseTasks.length - 3} görev daha</p>}
-                    </CardContent>
-                </Card>
-            </Link>
-        )
-    }
-
-    if (allPendingItems.length === 0) return null;
-
-    return (
-        <Card className="shadow-none border-0 bg-transparent flex flex-col gap-4 md:gap-6 relative z-10 px-0 md:px-2">
-            
-            {/* --- HEADER --- */}
-            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 p-4 md:p-6 rounded-[1.5rem] md:rounded-[2rem] bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 shadow-sm relative overflow-hidden">
-                 <div className="absolute top-0 right-0 w-24 h-24 md:w-32 md:h-32 bg-slate-100 dark:bg-slate-800 rounded-full blur-2xl -mr-8 -mt-8 pointer-events-none opacity-50"></div>
-                 
-                 <div className="relative shrink-0 z-10">
-                    <div className={cn("w-16 h-16 md:w-20 md:h-20 rounded-[1.2rem] flex items-center justify-center text-2xl md:text-3xl font-black text-white shadow-sm bg-gradient-to-br ring-2 ring-offset-2 ring-offset-white dark:ring-offset-slate-900", theme.gradient, theme.bgRing)}>
-                        {member.name.charAt(0).toUpperCase()}
-                    </div>
-                    {['Baba', 'Anne'].includes(member.role) && (
-                        <div className="absolute -bottom-2 -right-2 bg-gradient-to-br from-amber-400 to-orange-500 text-white rounded-full p-1.5 shadow-sm border-2 border-white dark:border-slate-900">
-                            <Trophy className="w-3 h-3 md:w-4 md:h-4 fill-current" />
-                        </div>
+                    {houseTasks.length > 4 && (
+                        <p className="text-xs font-bold text-center text-cyan-700/75 dark:text-cyan-400/80 pt-1">
+                            +{houseTasks.length - 4} görev daha
+                        </p>
                     )}
                 </div>
-                <div className="text-center sm:text-left flex-grow z-10">
-                    <h3 className={cn("text-xl md:text-2xl font-black tracking-tight", theme.text)}>{member.name}</h3>
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 mt-1">
-                        <Badge variant="outline" className={cn("text-[9px] md:text-[10px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded-full", theme.badge)}>
-                            {member.role}
-                        </Badge>
-                        {member.xp ? <span className="text-[10px] md:text-xs text-slate-500 dark:text-slate-400 font-bold flex items-center gap-1"><Sparkles className="w-3 h-3 text-amber-500 fill-amber-500"/> {member.xp.toLocaleString()} XP</span> : null}
-                    </div>
+            </Link>
+        );
+    }
+    const tabs: { id: ModuleTab; label: string; count?: string }[] = [
+        { id: 'overview', label: 'Özet' },
+    ];
+    if (pendingTasks.length > 0) tabs.push({ id: 'tasks', label: 'Görev', count: `${pendingTasks.length}` });
+    if (habits.length > 0) tabs.push({ id: 'habits', label: 'Alışkanlık', count: `${habitsDoneToday}/${habits.length}` });
+    tabs.push({ id: 'prayer', label: 'Namaz', count: `${prayersDoneToday}/5` });
+    if (readingBooks.length > 0) tabs.push({ id: 'reading', label: 'Kitap', count: `${readingBooks.length}` });
+    if (pendingVideos.length > 0) tabs.push({ id: 'videos', label: 'Video', count: `${pendingVideos.length}` });
+    if (pendingMemorization.length > 0) tabs.push({ id: 'memorization', label: 'Ezber', count: `${pendingMemorization.length}` });
+
+    const effectiveTab: ModuleTab = tabs.some((t) => t.id === activeTab) ? activeTab : 'overview';
+
+    const totalPendingCount =
+        pendingTasks.length +
+        readingBooks.length +
+        pendingVideos.length +
+        pendingMemorization.length +
+        habits.length +
+        (5 - prayersDoneToday);
+
+    const renderPrayerSection = (compact = false) => (
+        <div className="rounded-2xl border border-teal-100/90 dark:border-teal-900/40 bg-teal-50/40 dark:bg-teal-950/20 p-3.5">
+            <div className="flex items-center justify-between mb-2.5">
+                <h4 className="text-xs font-black text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                    Namaz Takibi
+                </h4>
+                <span className="text-[11px] font-bold text-teal-700/80 dark:text-teal-400/80">
+                    {prayersDoneToday}/5 vakit
+                </span>
+            </div>
+            <div className={cn('grid grid-cols-5', compact ? 'gap-1.5' : 'gap-2.5')}>
+                {todaysPrayers.map((prayer) => (
+                    <button
+                        type="button"
+                        key={prayer.name}
+                        onClick={() => handlePrayerCompletion(prayer.name)}
+                        className={cn(
+                            'flex flex-col items-center justify-center gap-1 rounded-xl border transition-all active:scale-95',
+                            compact ? 'py-2 px-1' : 'py-2.5 px-2',
+                            prayer.completed
+                                ? 'bg-teal-500 border-teal-500 text-white shadow-sm shadow-teal-500/20'
+                                : 'bg-white dark:bg-slate-900 border-teal-100 dark:border-teal-900/50 text-slate-600 dark:text-slate-300 hover:border-teal-300 dark:hover:border-teal-700'
+                        )}
+                    >
+                        <Heart className={cn('w-3.5 h-3.5', prayer.completed && 'fill-white')} />
+                        <span className="text-[10px] font-bold leading-none">{prayer.name}</span>
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+
+    const renderTasksSection = (limit?: number) => {
+        const list = limit ? pendingTasks.slice(0, limit) : pendingTasks;
+        if (list.length === 0) return null;
+
+        return (
+            <div className="rounded-2xl border border-indigo-100/90 dark:border-indigo-900/40 bg-indigo-50/35 dark:bg-indigo-950/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black text-indigo-800 dark:text-indigo-300 flex items-center gap-1.5">
+                        <ListChecks className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                        Yapılacaklar ({pendingTasks.length})
+                    </h4>
+                    {limit && pendingTasks.length > limit ? (
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('tasks')}
+                            className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                            +{pendingTasks.length - limit} daha →
+                        </button>
+                    ) : (
+                        <Link href="/tasks" className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
+                            Tümü →
+                        </Link>
+                    )}
                 </div>
 
-                {/* Serbest Zaman */}
-                {member.role.includes('Çocuk') && (
-                    <div className="sm:ml-auto w-full sm:w-auto mt-2 sm:mt-0 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30 rounded-[1.2rem] md:rounded-[1.5rem] p-3 md:p-4 flex items-center justify-between sm:justify-start gap-3 md:gap-4 shadow-sm z-10">
-                        <div className="flex items-center gap-3">
-                            <div className="p-2 md:p-2.5 bg-gradient-to-br from-emerald-400 to-emerald-500 rounded-[10px] text-white shadow-sm">
-                                <Gamepad2 className="w-4 h-4 md:w-5 md:h-5" />
+                <div className="space-y-2">
+                    {list.map((task) => {
+                        const dueDate = safeParseDate(task.dueDate);
+                        return (
+                            <div
+                                key={task.id}
+                                className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100/80 dark:border-indigo-900/40"
+                            >
+                                <Checkbox
+                                    id={`personal-task-${task.id}-${member.id}`}
+                                    onCheckedChange={() => handleTaskCompletion(task)}
+                                    className="rounded-full size-4 border-indigo-300 dark:border-indigo-700 data-[state=checked]:bg-indigo-600 data-[state=checked]:border-indigo-600 shrink-0"
+                                />
+                                <label
+                                    htmlFor={`personal-task-${task.id}-${member.id}`}
+                                    className="text-sm font-semibold text-slate-800 dark:text-slate-200 leading-snug cursor-pointer flex-1 min-w-0 truncate"
+                                >
+                                    {task.title}
+                                </label>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    {task.points > 0 && (
+                                        <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/40 px-1.5 py-0.5 rounded-md">
+                                            +{task.points} XP
+                                        </span>
+                                    )}
+                                    {dueDate && (
+                                        <span className="text-[10px] font-bold text-rose-500">
+                                            {format(dueDate, 'd MMM', { locale: tr })}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
-                            <div className="text-left">
-                                <p className="text-[9px] md:text-[10px] text-emerald-600/80 dark:text-emerald-500/80 font-extrabold uppercase tracking-wider">Serbest Zaman</p>
-                                <p className="text-lg md:text-xl font-black text-emerald-600 dark:text-emerald-400 leading-none mt-0.5">{earnedFreeTimeMinutes}<span className="text-[10px] md:text-xs font-bold ml-0.5 opacity-80">dk</span></p>
-                            </div>
-                        </div>
-                    </div>
-                )}
+                        );
+                    })}
+                </div>
             </div>
+        );
+    };
 
-            {/* --- GRID --- */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5 items-start">
-                
-                {/* SOL KOLON */}
-                <div className="space-y-4 md:space-y-5">
-                      
-                      {/* 1. NAMAZ TAKİBİ */}
-                    <div className={cn("rounded-[1.5rem] md:rounded-[2rem] p-4 border", sectionThemes.prayer.container)}>
-                            <h4 className={cn("font-extrabold text-[10px] md:text-xs uppercase tracking-widest mb-3 md:mb-4 flex items-center gap-1.5 md:gap-2", sectionThemes.prayer.title)}>
-                                <Clock className={cn("h-3.5 w-3.5 md:h-4 md:w-4", sectionThemes.prayer.icon)}/> Namaz Takibi
-                            </h4>
-                            <div className="flex justify-between items-center gap-1 p-1.5 md:p-2 bg-white dark:bg-slate-900 rounded-[1.2rem] border border-teal-100 dark:border-teal-900/50 shadow-sm">
-                                {todaysPrayers.map(prayer => (
-                                    <div key={prayer.name} className="flex flex-col items-center gap-1 flex-1 py-1 group cursor-pointer" onClick={() => handlePrayerCompletion(prayer.name)}>
-                                                 <div className={cn(
-                                                "w-8 h-8 md:w-10 md:h-10 rounded-[12px] flex items-center justify-center transition-all duration-300 shadow-sm",
-                                                prayer.completed 
-                                                    ? `${sectionThemes.prayer.activeItem} scale-105` 
-                                                    : "bg-teal-50 dark:bg-teal-900/30 border border-teal-100 dark:border-teal-800 text-slate-400 dark:text-slate-500 group-active:scale-95"
-                                            )}>
-                                                <Heart className={cn("w-3.5 h-3.5 md:w-4 md:h-4 transition-all", prayer.completed ? "fill-white" : "fill-none")} />
-                                             </div>
-                                            <p className={cn("text-[9px] md:text-[10px] font-bold transition-colors", prayer.completed ? "text-teal-600 dark:text-teal-400" : "text-slate-400 dark:text-slate-500")}>{prayer.name}</p>
-                                    </div>
-                                ))}
+    const renderHabitsSection = () => {
+        if (habits.length === 0) return null;
+        return (
+            <div className="rounded-2xl border border-orange-100/90 dark:border-orange-900/40 bg-orange-50/35 dark:bg-orange-950/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black text-orange-800 dark:text-orange-300 flex items-center gap-1.5">
+                        <Flame className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+                        Alışkanlık Zinciri ({habitsDoneToday}/{habits.length})
+                    </h4>
+                    <Link href="/habits" className="text-[11px] font-bold text-orange-600 dark:text-orange-400 hover:underline">
+                        Tümü →
+                    </Link>
+                </div>
+
+                <div className="space-y-2.5">
+                    {habits.map((habit) => (
+                        <div
+                            key={habit.id}
+                            className="rounded-xl p-3 bg-white dark:bg-slate-900 border border-orange-100/80 dark:border-orange-900/40 space-y-2.5"
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="font-bold text-sm text-slate-800 dark:text-slate-200 truncate">{habit.title}</p>
+                                {typeof habit.streak === 'number' && habit.streak > 0 && (
+                                    <span className="shrink-0 text-[10px] font-bold text-orange-600 dark:text-orange-400 bg-orange-100/70 dark:bg-orange-900/30 px-2 py-0.5 rounded-full">
+                                        🔥 {habit.streak} gün
+                                    </span>
+                                )}
                             </div>
-                        </div>
-
-                    {/* 2. ALIŞKANLIKLAR */}
-                    {habits.length > 0 && (
-                          <div className={cn("rounded-[1.5rem] md:rounded-[2rem] p-4 border", sectionThemes.habits.container)}>
-                            <h4 className={cn("font-extrabold text-[10px] md:text-xs uppercase tracking-widest mb-3 md:mb-4 flex items-center gap-1.5 md:gap-2", sectionThemes.habits.title)}>
-                                <Flame className={cn("h-3.5 w-3.5 md:h-4 md:w-4", sectionThemes.habits.icon)}/> Alışkanlık Zinciri
-                            </h4>
-                            <div className="space-y-3">
-                                 {habits.map(habit => {
+                            <div className="grid grid-cols-7 gap-1.5">
+                                {lastSevenDays.map((day) => {
+                                    const dayKey = format(day, 'yyyy-MM-dd');
+                                    const isCompleted = habit.completedDates?.includes(dayKey) || false;
+                                    const isTodayDate = isToday(day);
                                     return (
-                                              <div key={habit.id} className={cn("rounded-[1.2rem] p-3 md:p-4 border shadow-sm", sectionThemes.habits.itemBg)}>
-                                                <div className="flex justify-between items-center mb-3">
-                                                  <p className="font-bold text-xs md:text-sm text-slate-800 dark:text-slate-200 line-clamp-1">{habit.title}</p>
-                                                  <Badge variant="secondary" className="bg-orange-100/80 dark:bg-orange-900/40 text-orange-700 dark:text-orange-400 text-[8px] md:text-[9px] border border-orange-200 dark:border-orange-800 font-bold px-1.5 py-0">Haftalık</Badge>
-                                                </div>
-                                                <div className="flex justify-between items-center">
-                                                  {lastSevenDays.map(day => {
-                                                    const dayKey = format(day, 'yyyy-MM-dd');
-                                                    const isCompleted = habit.completedDates?.includes(dayKey) || false;
-                                                    const isTodayDate = isToday(day);
-                                                    return (
-                                                        <div key={dayKey} className="flex flex-col items-center gap-1 cursor-pointer group active:scale-90 transition-transform" onClick={() => handleHabitCompletion(habit.id, day)}>
-                                                              <div className={cn(
-                                                                "w-7 h-7 md:w-8 md:h-8 rounded-[10px] flex items-center justify-center transition-all duration-200",
-                                                                isCompleted 
-                                                                  ? `${sectionThemes.habits.progressCheck} text-white shadow-sm` 
-                                                                  : "bg-orange-50 dark:bg-orange-900/30 border border-orange-100 dark:border-orange-800 text-transparent",
-                                                                isTodayDate && !isCompleted && "ring-2 ring-orange-400 dark:ring-orange-500 ring-offset-1 ring-offset-white dark:ring-offset-slate-900"
-                                                              )}>
-                                                                  <Check className="w-3.5 h-3.5 md:w-4 md:h-4" strokeWidth={3} />
-                                                              </div>
-                                                              <p className={cn("text-[8px] md:text-[9px] font-bold uppercase", isTodayDate ? "text-orange-600 dark:text-orange-400" : "text-slate-400 dark:text-slate-500")}>{format(day, 'EEE', { locale: tr }).slice(0,1)}</p>
-                                                        </div>
-                                                    )
-                                                  })}
-                                                </div>
-                                              </div>
-                                    )
+                                        <button
+                                            type="button"
+                                            key={dayKey}
+                                            onClick={() => handleHabitCompletion(habit.id, day)}
+                                            className="flex flex-col items-center gap-1 group active:scale-90 transition-transform"
+                                        >
+                                            <div
+                                                className={cn(
+                                                    'w-full max-w-[36px] aspect-square rounded-lg flex items-center justify-center transition-all',
+                                                    isCompleted
+                                                        ? 'bg-gradient-to-br from-orange-400 to-orange-600 text-white shadow-sm'
+                                                        : 'bg-orange-50 dark:bg-orange-900/25 border border-orange-100 dark:border-orange-800/60 text-transparent',
+                                                    isTodayDate && !isCompleted && 'ring-2 ring-orange-400 dark:ring-orange-500'
+                                                )}
+                                            >
+                                                <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                                            </div>
+                                            <span
+                                                className={cn(
+                                                    'text-[10px] font-bold leading-none',
+                                                    isTodayDate ? 'text-orange-600 dark:text-orange-400' : 'text-slate-400 dark:text-slate-500'
+                                                )}
+                                            >
+                                                {DAY_SHORT_TR[day.getDay()]}
+                                            </span>
+                                        </button>
+                                    );
                                 })}
                             </div>
                         </div>
-                    )}
-
-                    {/* 3. EZBERLER */}
-                    {pendingMemorization.length > 0 && (
-                        <div className={cn("rounded-[1.5rem] md:rounded-[2rem] p-4 border", sectionThemes.memorization.container)}>
-                            <h4 className={cn("font-extrabold text-[10px] md:text-xs uppercase tracking-widest mb-3 md:mb-4 flex items-center gap-1.5 md:gap-2", sectionThemes.memorization.title)}>
-                                <BrainCircuit className={cn("h-3.5 w-3.5 md:h-4 md:w-4", sectionThemes.memorization.icon)}/> Ezberler
-                            </h4>
-                            <div className="grid grid-cols-2 gap-2 md:gap-3">
-                                {pendingMemorization.slice(0,2).map(item => (
-                                    <Link href="/memorization" key={item.id} className="block group">
-                                              <div className={cn("p-3 rounded-[1rem] md:rounded-2xl text-center shadow-sm flex flex-col items-center justify-center min-h-[80px]", sectionThemes.memorization.itemHover)}>
-                                                  <p className="font-bold text-xs md:text-sm text-slate-800 dark:text-slate-200 line-clamp-2 leading-tight">{item.title}</p>
-                                                  <span className={cn("text-[8px] md:text-[9px] font-bold mt-2 inline-block px-2 py-0.5 rounded-sm", sectionThemes.memorization.badge)}>Çalışılıyor</span>
-                                              </div>
-                                    </Link>
-                                ))}
-                            </div>
-                        </div>
-                    )}
+                    ))}
                 </div>
-
-                {/* SAĞ KOLON */}
-                <div className="space-y-4 md:space-y-5">
-                    
-                    {/* 4. VIDEO DERSLER */}
-                    {pendingVideos.length > 0 && (
-                          <div className={cn("rounded-[1.5rem] md:rounded-[2rem] p-4 border", sectionThemes.videos.container)}>
-                            <h4 className={cn("font-extrabold text-[10px] md:text-xs uppercase tracking-widest mb-3 md:mb-4 flex items-center gap-1.5 md:gap-2", sectionThemes.videos.title)}>
-                                <Youtube className={cn("h-3.5 w-3.5 md:h-4 md:w-4", sectionThemes.videos.icon)}/> Video Dersler
-                            </h4>
-                            <div className="space-y-2 md:space-y-3">
-                                {pendingVideos.slice(0, 2).map(video => (
-                                     <Link href="/videos" key={video.id} className="block group">
-                                              <div className={cn("p-3 md:p-4 rounded-[1rem] md:rounded-2xl shadow-sm", sectionThemes.videos.itemHover)}>
-                                                  <div className="flex justify-between items-start mb-2 md:mb-3">
-                                                      <p className="font-bold text-xs md:text-sm text-slate-800 dark:text-slate-200 line-clamp-1 pr-2">{video.title}</p>
-                                                      <div className="bg-rose-100 dark:bg-rose-900/30 p-1 md:p-1.5 rounded-[8px] shadow-sm shrink-0 border border-rose-200 dark:border-rose-800">
-                                                          <Youtube className="w-3.5 h-3.5 md:w-4 md:h-4 text-rose-500 dark:text-rose-400"/>
-                                                      </div>
-                                                  </div>
-                                                  <div className="space-y-1 md:space-y-1.5">
-                                                      <Progress value={((video.completedVideos || 0) / video.totalVideos) * 100} className="h-1.5 md:h-2 bg-rose-100 dark:bg-rose-950/50 rounded-full" indicatorClassName={sectionThemes.videos.progressIndicator}/>
-                                                      <p className="text-[9px] md:text-[10px] text-rose-500 dark:text-rose-400 text-right font-bold">{video.completedVideos || 0} / {video.totalVideos} izlendi</p>
-                                                  </div>
-                                              </div>
-                                      </Link>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* 5. OKUMA KÖŞESİ */}
-                    {readingBooks.length > 0 && (
-                        <div className={cn("rounded-[1.5rem] md:rounded-[2rem] p-4 border", sectionThemes.reading.container)}>
-                             <h4 className={cn("font-extrabold text-[10px] md:text-xs uppercase tracking-widest mb-3 md:mb-4 flex items-center gap-1.5 md:gap-2", sectionThemes.reading.title)}>
-                                <BookOpen className={cn("h-3.5 w-3.5 md:h-4 md:w-4", sectionThemes.reading.icon)}/> Okuma Köşesi
-                            </h4>
-                            <div className="space-y-2 md:space-y-3">
-                                {readingBooks.slice(0, 2).map(book => (
-                                    <Link href="/library" key={book.id} className="block group">
-                                              <div className={cn("flex items-center gap-3 p-2.5 md:p-3 rounded-[1rem] md:rounded-2xl shadow-sm", sectionThemes.reading.itemHover)}>
-                                                  <div className={cn("w-10 h-14 md:w-12 md:h-16 rounded-[8px] md:rounded-[10px] shadow-sm flex items-center justify-center shrink-0", sectionThemes.reading.bookCover)}>
-                                                      <BookOpen className="w-4 h-4 md:w-5 md:h-5 opacity-70"/>
-                                                  </div>
-                                                  <div className="flex-grow min-w-0">
-                                                      <div>
-                                                          <p className="font-bold text-xs md:text-sm text-slate-800 dark:text-slate-200 truncate">{book.title}</p>
-                                                          <p className="text-[9px] md:text-[10px] text-slate-500 dark:text-slate-400 truncate font-medium mt-0.5">{book.author}</p>
-                                                      </div>
-                                                      {book.libraryStatus === 'reading' && book.progress !== undefined && (
-                                                          <div className="space-y-1 md:space-y-1.5 mt-2">
-                                                              <div className="flex justify-between items-center text-[9px] font-bold text-amber-600 dark:text-amber-500">
-                                                                  <span>%{book.progress.toFixed(0)}</span>
-                                                                  <span>{Math.round((book.progress / 100) * (book.pageCount || 0))} / {book.pageCount} sf</span>
-                                                              </div>
-                                                              <div className="w-full bg-amber-100 dark:bg-amber-950/50 rounded-full h-1.5 overflow-hidden">
-                                                                  <div className={cn("h-full rounded-full transition-all", sectionThemes.reading.progressIndicator)} style={{ width: `${book.progress}%` }}></div>
-                                                              </div>
-                                                          </div>
-                                                      )}
-                                                  </div>
-                                              </div>
-                                      </Link>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* DAVRANIŞ & ÖDÜL TAKİBİ */}
-                    <div className="rounded-[1.5rem] md:rounded-[2rem] p-4 border bg-gradient-to-br from-amber-500/10 via-purple-500/10 to-pink-500/10 border-amber-200/50 dark:border-amber-900/40 shadow-sm mb-4">
-                        <div className="flex items-center justify-between mb-3">
-                            <h4 className="font-extrabold text-[10px] md:text-xs uppercase tracking-widest text-amber-800 dark:text-amber-400 flex items-center gap-2">
-                                <Sparkles className="h-4 w-4 text-amber-500 fill-amber-500" /> Yıldız & Ödül Durumu
-                            </h4>
-                            <Link href="/rewards" className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1">
-                                Detaylar & Çizelge Yazdır <ChevronRight className="w-3 h-3" />
+            </div>
+        );
+    };
+    const renderReadingSection = () => {
+        if (readingBooks.length === 0) return null;
+        return (
+            <div className="rounded-2xl border border-amber-100/90 dark:border-amber-900/40 bg-amber-50/35 dark:bg-amber-950/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                        <BookOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                        Okuma Köşesi ({readingBooks.length})
+                    </h4>
+                    <Link href="/library" className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline">
+                        Kitaplık →
+                    </Link>
+                </div>
+                <div className="space-y-2">
+                    {readingBooks.slice(0, expanded ? 4 : 3).map((book) => {
+                        const pct = Math.max(0, Math.min(100, book.progress || 0));
+                        return (
+                            <Link
+                                href={`/library/${book.id}`}
+                                key={book.id}
+                                className="flex items-center gap-3 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-100/80 dark:border-amber-900/40 hover:border-amber-300 dark:hover:border-amber-700 transition-colors"
+                            >
+                                <div className="w-10 h-12 rounded-lg bg-gradient-to-br from-amber-100 to-orange-100 dark:from-amber-900/40 dark:to-orange-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 overflow-hidden">
+                                    {book.image ? (
+                                        <img src={book.image} alt={book.title} className="w-full h-full object-cover" />
+                                    ) : (
+                                        <BookOpen className="w-4 h-4 opacity-75" />
+                                    )}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <p className="font-bold text-sm text-slate-800 dark:text-slate-200 truncate">{book.title}</p>
+                                    {book.author && (
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{book.author}</p>
+                                    )}
+                                    <div className="flex items-center gap-2 mt-1.5">
+                                        <div className="flex-1 h-1.5 rounded-full bg-amber-100 dark:bg-amber-950/60 overflow-hidden">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500"
+                                                style={{ width: `${pct}%` }}
+                                            />
+                                        </div>
+                                        <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 shrink-0">
+                                            %{pct.toFixed(0)}
+                                        </span>
+                                    </div>
+                                </div>
                             </Link>
+                        );
+                    })}
+                </div>
+            </div>
+        );
+    };
+
+    const renderVideosSection = () => {
+        if (pendingVideos.length === 0) return null;
+        return (
+            <div className="rounded-2xl border border-rose-100/90 dark:border-rose-900/40 bg-rose-50/35 dark:bg-rose-950/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                        <Youtube className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                        Video Dersler ({pendingVideos.length})
+                    </h4>
+                    <Link href="/videos" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline">
+                        Tümü →
+                    </Link>
+                </div>
+                <div className="space-y-2">
+                    {pendingVideos.slice(0, expanded ? 4 : 3).map((video) => {
+                        const pct = video.totalVideos > 0 ? Math.round(((video.completedVideos || 0) / video.totalVideos) * 100) : 0;
+                        return (
+                            <Link
+                                href="/videos"
+                                key={video.id}
+                                className="block p-3 rounded-xl bg-white dark:bg-slate-900 border border-rose-100/80 dark:border-rose-900/40 hover:border-rose-300 dark:hover:border-rose-700 transition-colors"
+                            >
+                                <div className="flex items-center justify-between gap-2 mb-2">
+                                    <p className="font-bold text-sm text-slate-800 dark:text-slate-200 truncate">{video.title}</p>
+                                    <span className="text-[10px] font-black text-rose-600 dark:text-rose-400 shrink-0">
+                                        {video.completedVideos || 0}/{video.totalVideos}
+                                    </span>
+                                </div>
+                                <Progress value={pct} className="h-1.5 bg-rose-100 dark:bg-rose-950/60 rounded-full" indicatorClassName="bg-rose-500" />
+                            </Link>
+                        );
+                    })}
+                </div>
+            </div>
+        );
+    };
+
+    const renderMemorizationSection = () => {
+        if (pendingMemorization.length === 0) return null;
+        return (
+            <div className="rounded-2xl border border-violet-100/90 dark:border-violet-900/40 bg-violet-50/35 dark:bg-violet-950/20 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black text-violet-800 dark:text-violet-300 flex items-center gap-1.5">
+                        <BrainCircuit className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+                        Ezberler ({pendingMemorization.length})
+                    </h4>
+                    <Link href="/memorization" className="text-[11px] font-bold text-violet-600 dark:text-violet-400 hover:underline">
+                        Tümü →
+                    </Link>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {pendingMemorization.slice(0, expanded ? 6 : 4).map((item) => (
+                        <Link
+                            href="/memorization"
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-violet-100/80 dark:border-violet-900/40 hover:border-violet-300 dark:hover:border-violet-700 transition-colors"
+                        >
+                            <span className="font-bold text-sm text-slate-800 dark:text-slate-200 truncate">{item.title}</span>
+                            <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-md bg-violet-100/80 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">
+                                Çalışılıyor
+                            </span>
+                        </Link>
+                    ))}
+                </div>
+            </div>
+        );
+    };
+
+    const secondarySummaryChips: { tab: ModuleTab; label: string; color: string; icon: React.ReactNode }[] = [];
+    if (habits.length > 0) {
+        secondarySummaryChips.push({
+            tab: 'habits',
+            label: `${habitsDoneToday}/${habits.length} Alışkanlık`,
+            color: 'bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-200/70 dark:border-orange-500/25',
+            icon: <Flame className="w-3.5 h-3.5" />,
+        });
+    }
+    if (readingBooks.length > 0) {
+        secondarySummaryChips.push({
+            tab: 'reading',
+            label: `${readingBooks.length} Kitap`,
+            color: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-200/70 dark:border-amber-500/25',
+            icon: <BookOpen className="w-3.5 h-3.5" />,
+        });
+    }
+    if (pendingVideos.length > 0) {
+        secondarySummaryChips.push({
+            tab: 'videos',
+            label: `${pendingVideos.length} Video`,
+            color: 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-200/70 dark:border-rose-500/25',
+            icon: <Youtube className="w-3.5 h-3.5" />,
+        });
+    }
+    if (pendingMemorization.length > 0) {
+        secondarySummaryChips.push({
+            tab: 'memorization',
+            label: `${pendingMemorization.length} Ezber`,
+            color: 'bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-200/70 dark:border-violet-500/25',
+            icon: <BrainCircuit className="w-3.5 h-3.5" />,
+        });
+    }
+    return (
+        <div className="rounded-[2rem] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 p-5 shadow-sm flex flex-col gap-4 h-full">
+            {/* HEADER */}
+            <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="relative shrink-0">
+                        <div
+                            className={cn(
+                                'w-12 h-12 rounded-2xl flex items-center justify-center text-lg font-black text-white shadow-sm bg-gradient-to-br ring-2 ring-offset-2 ring-offset-white dark:ring-offset-slate-900',
+                                theme.gradient,
+                                theme.ring
+                            )}
+                        >
+                            {member.name.charAt(0).toUpperCase()}
                         </div>
-                        <div className="grid grid-cols-3 gap-2 text-center">
-                            <div className="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-xl border border-amber-100 dark:border-amber-900/40">
-                                <p className="text-base font-black text-amber-600 dark:text-amber-400">{member.starBalance || 0} ⭐</p>
-                                <p className="text-[9px] font-bold text-slate-500 uppercase mt-0.5">Yıldız Bakiyesi</p>
+                        {['Baba', 'Anne'].includes(member.role) && (
+                            <div className="absolute -bottom-1 -right-1 bg-gradient-to-br from-amber-400 to-orange-500 text-white rounded-full p-1 shadow border-2 border-white dark:border-slate-900">
+                                <Trophy className="w-2.5 h-2.5 fill-current" />
                             </div>
-                            <div className="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-xl border border-purple-100 dark:border-purple-900/40">
-                                <p className="text-base font-black text-purple-600 dark:text-purple-400">{member.stickerBalance || 0} 🌟</p>
-                                <p className="text-[9px] font-bold text-slate-500 uppercase mt-0.5">Etiket Bakiyesi</p>
-                            </div>
-                            <div className="bg-white/80 dark:bg-slate-900/80 p-2.5 rounded-xl border border-pink-100 dark:border-pink-900/40">
-                                <p className="text-base font-black text-pink-600 dark:text-pink-400">{member.totalBigRewardsEarned || 0} 🏆</p>
-                                <p className="text-[9px] font-bold text-slate-500 uppercase mt-0.5">Kazanılan Ödül</p>
-                            </div>
+                        )}
+                    </div>
+                    <div className="min-w-0">
+                        <h3 className="text-lg font-black tracking-tight text-slate-900 dark:text-white truncate">{member.name}</h3>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <Badge variant="outline" className={cn('text-[10px] font-bold px-2 py-0 rounded-full border', theme.badge)}>
+                                {member.role}
+                            </Badge>
+                            {member.xp ? (
+                                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                    {member.xp.toLocaleString()} XP
+                                </span>
+                            ) : null}
                         </div>
                     </div>
+                </div>
 
-                    {/* 6. YAPILACAKLAR */}
-                    {pendingTasks.length > 0 && (
-                        <div className={cn("rounded-[1.5rem] md:rounded-[2rem] p-4 border", sectionThemes.todo.container)}>
-                             <h4 className={cn("font-extrabold text-[10px] md:text-xs uppercase tracking-widest mb-3 md:mb-4 flex items-center gap-1.5 md:gap-2", sectionThemes.todo.title)}>
-                                <ListChecks className={cn("h-3.5 w-3.5 md:h-4 md:w-4", sectionThemes.todo.icon)}/> Yapılacaklar
-                            </h4>
-                            <div className="space-y-4">
-                                {(() => {
-                                    const todoItems: { id: string; type: 'task'; item: any; dueDate: Date | null; categoryGroup: string; }[] = [];
-                                    
-                                    const safeParseDate = (dateStr: string | undefined | null) => {
-                                        if (!dateStr) return null;
-                                        const parsed = parseISO(dateStr);
-                                        return isValid(parsed) ? parsed : null;
-                                    };
-                                    
-                                    pendingTasks.forEach(t => {
-                                        let group = 'Diğer Görevler';
-                                        if (t.category === 'Ev İşleri' || t.category === 'Aile') group = 'Ev İşleri';
-                                        todoItems.push({ id: `task-${t.id}`, type: 'task', item: t, dueDate: safeParseDate(t.dueDate), categoryGroup: group });
-                                    });
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <Link
+                        href="/rewards"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/25 text-[11px] font-black text-amber-700 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-500/20 transition-colors"
+                        title="Yıldız & Ödül Detayları"
+                    >
+                        <span>⭐ {member.starBalance || 0}</span>
+                        <span className="text-amber-300 dark:text-amber-600">·</span>
+                        <span>🌟 {member.stickerBalance || 0}</span>
+                        {(member.totalBigRewardsEarned || 0) > 0 && (
+                            <>
+                                <span className="text-amber-300 dark:text-amber-600">·</span>
+                                <span>🏆 {member.totalBigRewardsEarned}</span>
+                            </>
+                        )}
+                    </Link>
 
-                                    todoItems.sort((a, b) => {
-                                        if (!a.dueDate && !b.dueDate) return 0;
-                                        if (!a.dueDate) return 1;
-                                        if (!b.dueDate) return -1;
-                                        return a.dueDate.getTime() - b.dueDate.getTime();
-                                    });
-
-                                    const groups = [
-                                        { name: 'Ev İşleri', items: todoItems.filter(t => t.categoryGroup === 'Ev İşleri') },
-                                        { name: 'Diğer Görevler', items: todoItems.filter(t => t.categoryGroup === 'Diğer Görevler') }
-                                    ];
-
-                                    return groups.map(group => {
-                                        if (group.items.length === 0) return null;
-                                        return (
-                                            <div key={group.name} className="space-y-2">
-                                                <h5 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider pl-1">{group.name}</h5>
-                                                {group.items.map(todo => {
-                                                    if (todo.type === 'task') {
-                                                        const task = todo.item as Task;
-                                                        return (
-                                                            <div key={todo.id} className={cn("flex items-start gap-2.5 p-2.5 md:p-3 rounded-[1rem] shadow-sm", sectionThemes.todo.itemHover)}>
-                                                                <Checkbox
-                                                                    id={`personal-task-${task.id}-${member.id}`}
-                                                                    onCheckedChange={() => handleTaskCompletion(task)}
-                                                                    className={cn("mt-0.5 rounded-full size-4", sectionThemes.todo.checkbox)}
-                                                                />
-                                                                <div className="flex-grow pt-0.5">
-                                                                    <label htmlFor={`personal-task-${task.id}-${member.id}`} className="text-xs md:text-sm font-bold text-slate-700 dark:text-slate-300 leading-tight cursor-pointer block">{task.title}</label>
-                                                                    <div className="flex items-center gap-2 mt-1">
-                                                                        {task.points > 0 && <span className="text-[8px] md:text-[9px] text-indigo-600 dark:text-indigo-400 font-bold inline-block bg-indigo-50 dark:bg-indigo-900/30 px-1.5 py-0.5 rounded-sm">+{task.points} XP</span>}
-                                                                        {todo.dueDate && <span className="text-[9px] text-rose-500 font-bold">{format(todo.dueDate, 'dd MMM', { locale: tr })}</span>}
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    }
-
-                                                    return null;
-                                                })}
-                                            </div>
-                                        );
-                                    });
-                                })()}
-                            </div>
-                        </div>
+                    {member.role.includes('Çocuk') && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/25 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                            <Gamepad2 className="w-3 h-3" />
+                            {earnedFreeTimeMinutes} dk serbest zaman
+                        </span>
                     )}
                 </div>
             </div>
-        </Card>
+
+            {expanded ? (
+                totalPendingCount === 0 ? (
+                    <div className="rounded-2xl border border-emerald-200/70 dark:border-emerald-500/20 bg-emerald-50/70 dark:bg-emerald-500/10 p-6 text-center">
+                        <Sparkles className="w-7 h-7 text-emerald-500 mx-auto mb-2" />
+                        <p className="text-sm font-black text-emerald-800 dark:text-emerald-200">
+                            Harika! Bugün için bekleyen görev kalmadı.
+                        </p>
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                        <div className="space-y-4">
+                            {renderPrayerSection(false)}
+                            {renderHabitsSection()}
+                            {renderMemorizationSection()}
+                        </div>
+                        <div className="space-y-4">
+                            {renderTasksSection()}
+                            {renderReadingSection()}
+                            {renderVideosSection()}
+                        </div>
+                    </div>
+                )
+            ) : (
+                <>
+                    {tabs.length > 1 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                            {tabs.map((tab) => {
+                                const isActive = effectiveTab === tab.id;
+                                return (
+                                    <button
+                                        type="button"
+                                        key={tab.id}
+                                        onClick={() => setActiveTab(tab.id)}
+                                        className={cn(
+                                            'shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all',
+                                            isActive
+                                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white shadow-sm'
+                                                : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10'
+                                        )}
+                                    >
+                                        {tab.id === 'overview' && <LayoutGrid className="w-3 h-3" />}
+                                        <span>{tab.label}</span>
+                                        {tab.count && (
+                                            <span
+                                                className={cn(
+                                                    'text-[10px] font-black px-1.5 py-0.5 rounded-md leading-none',
+                                                    isActive
+                                                        ? 'bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-900'
+                                                        : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300'
+                                                )}
+                                            >
+                                                {tab.count}
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    <div className="space-y-3 flex-1">
+                        {effectiveTab === 'overview' && (
+                            <>
+                                {renderPrayerSection(true)}
+
+                                {pendingTasks.length > 0 ? (
+                                    renderTasksSection(3)
+                                ) : habits.length > 0 ? (
+                                    <div className="rounded-2xl border border-orange-100/90 dark:border-orange-900/40 bg-orange-50/35 dark:bg-orange-950/20 p-3.5">
+                                        <div className="flex items-center justify-between mb-2">
+                                            <h4 className="text-xs font-black text-orange-800 dark:text-orange-300 flex items-center gap-1.5">
+                                                <Flame className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+                                                Bugünkü Alışkanlıklar
+                                            </h4>
+                                            <button
+                                                type="button"
+                                                onClick={() => setActiveTab('habits')}
+                                                className="text-[11px] font-bold text-orange-600 dark:text-orange-400 hover:underline"
+                                            >
+                                                7 günlük zincir →
+                                            </button>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            {habits.slice(0, 3).map((habit) => {
+                                                const done = habit.completedDates?.includes(todayKey) || false;
+                                                return (
+                                                    <button
+                                                        type="button"
+                                                        key={habit.id}
+                                                        onClick={() => handleHabitCompletion(habit.id, new Date())}
+                                                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-orange-100/80 dark:border-orange-900/40 text-left hover:border-orange-300 transition-colors"
+                                                    >
+                                                        <span
+                                                            className={cn(
+                                                                'w-4 h-4 rounded-md flex items-center justify-center shrink-0 transition-colors',
+                                                                done ? 'bg-orange-500 text-white' : 'border border-orange-300 dark:border-orange-700'
+                                                            )}
+                                                        >
+                                                            {done && <Check className="w-3 h-3" strokeWidth={3} />}
+                                                        </span>
+                                                        <span
+                                                            className={cn(
+                                                                'text-sm font-semibold truncate',
+                                                                done ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-200'
+                                                            )}
+                                                        >
+                                                            {habit.title}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    totalPendingCount === 0 && (
+                                        <div className="rounded-2xl border border-emerald-200/70 dark:border-emerald-500/20 bg-emerald-50/70 dark:bg-emerald-500/10 px-4 py-3 flex items-center gap-2.5">
+                                            <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" />
+                                            <p className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                                                Harika! Bugün için bekleyen görev kalmadı.
+                                            </p>
+                                        </div>
+                                    )
+                                )}
+
+                                {secondarySummaryChips.length > 0 && (
+                                    <div className="flex flex-wrap gap-2 pt-0.5">
+                                        {secondarySummaryChips.map((chip) => (
+                                            <button
+                                                type="button"
+                                                key={chip.tab}
+                                                onClick={() => setActiveTab(chip.tab)}
+                                                className={cn(
+                                                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-transform active:scale-95 hover:opacity-90',
+                                                    chip.color
+                                                )}
+                                            >
+                                                {chip.icon}
+                                                <span>{chip.label}</span>
+                                                <ChevronRight className="w-3 h-3 opacity-70" />
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </>
+                        )}
+
+                        {effectiveTab === 'tasks' && renderTasksSection()}
+                        {effectiveTab === 'habits' && renderHabitsSection()}
+                        {effectiveTab === 'prayer' && renderPrayerSection(false)}
+                        {effectiveTab === 'reading' && renderReadingSection()}
+                        {effectiveTab === 'videos' && renderVideosSection()}
+                        {effectiveTab === 'memorization' && renderMemorizationSection()}
+                    </div>
+                </>
+            )}
+        </div>
     );
 }

@@ -30,6 +30,8 @@ const formSchema = z.object({
   category: z.string().optional(),
   color: z.string().optional(),
   reminderMinutes: z.coerce.number().optional(),
+  startTime: z.string().optional(),
+  endTime: z.string().optional(),
 });
 
 type NewEventFormProps = {
@@ -50,6 +52,8 @@ export function NewEventForm({ onSave, initialData }: NewEventFormProps) {
       category: "Genel",
       color: "bg-slate-500",
       reminderMinutes: 0,
+      startTime: "",
+      endTime: "",
     },
   });
 
@@ -65,6 +69,8 @@ export function NewEventForm({ onSave, initialData }: NewEventFormProps) {
         category: initialData.category || "Genel",
         color: initialData.color || "bg-slate-500",
         reminderMinutes: initialData.reminderMinutes || 0,
+        startTime: initialData.startTime || "",
+        endTime: initialData.endTime || "",
       });
     } else {
       form.reset({
@@ -74,6 +80,8 @@ export function NewEventForm({ onSave, initialData }: NewEventFormProps) {
         category: "Genel",
         color: "bg-slate-500",
         reminderMinutes: 0,
+        startTime: "",
+        endTime: "",
       });
     }
   }, [initialData, form]);
@@ -87,10 +95,18 @@ export function NewEventForm({ onSave, initialData }: NewEventFormProps) {
         category: values.category,
         color: values.color,
         reminderMinutes: values.reminderMinutes,
+        startTime: values.startTime || undefined,
+        endTime: values.recurrence === 'one-time' ? (values.endTime || undefined) : undefined,
     };
     
     if (!eventData.endDate) {
       delete eventData.endDate;
+    }
+    if (!eventData.startTime) {
+      delete eventData.startTime;
+    }
+    if (!eventData.endTime) {
+      delete eventData.endTime;
     }
 
     try {
@@ -181,6 +197,21 @@ export function NewEventForm({ onSave, initialData }: NewEventFormProps) {
           )}
         />
         
+        <div className="grid grid-cols-2 gap-4">
+            <FormField control={form.control} name="startTime" render={({ field }) => (
+                <FormItem>
+                <FormLabel>Başlangıç Saati</FormLabel>
+                <FormControl><Input type="time" {...field} /></FormControl>
+                </FormItem>
+            )} />
+            <FormField control={form.control} name="endTime" render={({ field }) => (
+                <FormItem>
+                <FormLabel>Bitiş Saati</FormLabel>
+                <FormControl><Input type="time" {...field} disabled={form.watch('recurrence') !== 'one-time'} /></FormControl>
+                </FormItem>
+            )} />
+        </div>
+
         <div className="grid grid-cols-2 gap-4">
             <FormField control={form.control} name="category" render={({ field }) => (
                 <FormItem>

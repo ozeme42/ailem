@@ -11,6 +11,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Plus, Target, Trash2, Edit, Youtube, Map, Trophy, Sparkles, MoreVertical } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { NewGoalForm } from '@/components/new-goal-form';
+import { PageHeader } from '@/components/page-header';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 
@@ -127,7 +128,7 @@ export default function GoalsClient() {
         if (totalCompletedUnits >= goal.totalUnits) return "Tüm hedefler tamamlandı!";
         if (isVideoGoal) return `Sıradaki: Video ${totalCompletedUnits + 1}`;
         
-        for (const section of goal.sections.sort((a, b) => a.order - b.order)) {
+        for (const section of [...goal.sections].sort((a, b) => a.order - b.order)) {
             if (section.status !== 'completed') return `${section.title}`;
         }
         return "Tüm hedefler tamamlandı!";
@@ -140,31 +141,14 @@ export default function GoalsClient() {
 
 
     return (
-        <div className={cn("min-h-screen pb-24 md:pb-10 font-sans flex flex-col", appColors.bg)}>
-            
-            {/* HEADER */}
-            <div className={cn("sticky top-0 z-40 w-full", appColors.headerBg)}>
-                <div className="max-w-7xl mx-auto px-4 py-3 md:py-4">
-                    <div className="flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                            <div className="bg-gradient-to-br from-indigo-500 to-purple-600 p-2.5 rounded-2xl shadow-sm text-white">
-                                <Map className="w-5 h-5 md:w-6 md:h-6" />
-                            </div>
-                            <div>
-                                <h1 className={cn("text-lg md:text-xl font-black tracking-tight leading-none", appColors.textMain)}>
-                                    Yol Haritaları
-                                </h1>
-                                <p className={cn("text-[10px] md:text-xs font-bold uppercase tracking-wider mt-1", appColors.textMuted)}>
-                                    Hedefler ve Gelişim
-                                </p>
-                            </div>
-                        </div>
-
+        <div className="space-y-6">
+            <PageHeader title="Yol Haritaları">
+                <div className="flex flex-wrap items-center justify-center gap-3">
                         <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
                             <DialogTrigger asChild>
-                                <Button onClick={() => handleOpenDialog(null)} className="rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-md shadow-indigo-500/20">
-                                    <Plus className="md:mr-2 h-5 w-5 md:h-4 md:w-4" />
-                                    <span className="hidden md:inline">Yeni Hedef</span>
+                                <Button onClick={() => handleOpenDialog(null)} className="rounded-xl bg-white text-indigo-700 hover:bg-white/90 font-bold shadow-lg shadow-indigo-900/20">
+                                    <Plus className="mr-1.5 h-4 w-4" />
+                                    <span>Yeni Hedef</span>
                                 </Button>
                             </DialogTrigger>
                             <DialogContent className="w-[100vw] h-[100dvh] md:w-full md:h-auto md:max-w-xl md:max-h-[85vh] p-0 bg-white dark:bg-slate-900 border-none md:border md:border-slate-200 dark:md:border-white/10 text-slate-900 dark:text-slate-100 md:rounded-[2rem] flex flex-col overflow-hidden">
@@ -188,48 +172,50 @@ export default function GoalsClient() {
                                     </Button>
                                 </DialogFooter>
                             </DialogContent>
-                        </Dialog>
-                    </div>
-
-                    {/* STORY-LIKE AVATARS */}
-                    <div className="flex items-center gap-4 mt-5 overflow-x-auto scrollbar-hide pb-2">
-                        {/* "Tümü" Avatar */}
-                        <div className="flex flex-col items-center gap-1.5 cursor-pointer" onClick={() => setSelectedMemberId('all')}>
-                            <div className={cn(
-                                "w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center shadow-sm transition-all duration-300",
-                                selectedMemberId === 'all' 
-                                    ? "bg-indigo-100 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400 ring-[3px] ring-offset-[3px] ring-indigo-500 dark:ring-offset-slate-950 scale-105" 
-                                    : "bg-white dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700 opacity-80 scale-95 hover:scale-100"
-                            )}>
-                                <Map className="w-6 h-6" />
-                            </div>
-                            <span className={cn("text-[11px] font-bold truncate w-16 text-center", selectedMemberId === 'all' ? appColors.textMain : appColors.textMuted)}>
-                                Tümü
-                            </span>
-                        </div>
-
-                        {familyMembers.map((member) => {
-                            const isSelected = selectedMemberId === member.id;
-                            return (
-                                <div key={member.id} className="flex flex-col items-center gap-1.5 cursor-pointer" onClick={() => setSelectedMemberId(member.id)}>
-                                    <div className={cn(
-                                        "w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center text-xl font-black text-white shadow-sm transition-all duration-300",
-                                        isSelected ? "ring-[3px] ring-offset-[3px] ring-indigo-500 dark:ring-offset-slate-950 scale-105" : "opacity-80 scale-95 hover:scale-100"
-                                    )} style={{ backgroundColor: member.color }}>
-                                        {member.name.charAt(0)}
-                                    </div>
-                                    <span className={cn("text-[11px] font-bold truncate w-16 text-center", isSelected ? appColors.textMain : appColors.textMuted)}>
-                                        {member.name.split(' ')[0]}
-                                    </span>
-                                </div>
-                            );
-                        })}
-                    </div>
+                    </Dialog>
+                    <span className="rounded-full border border-white/15 bg-white/15 px-3 py-1.5 text-xs font-bold text-white/90 backdrop-blur">
+                        {goals.length} yol haritası
+                    </span>
                 </div>
-            </div>
-            
+
+                {/* STORY-LIKE AVATARS */}
+                <div className="mt-5 flex items-center gap-4 overflow-x-auto scrollbar-hide pb-2 sm:justify-center">
+                    {/* "Tümü" Avatar */}
+                    <div className="flex flex-col items-center gap-1.5 cursor-pointer" onClick={() => setSelectedMemberId('all')}>
+                        <div className={cn(
+                            "w-12 h-12 md:w-14 md:h-14 rounded-full flex items-center justify-center shadow-sm transition-all duration-300 border",
+                            selectedMemberId === 'all'
+                                ? "bg-white text-indigo-600 border-white ring-4 ring-white/25 scale-105"
+                                : "bg-white/15 text-white border-white/20 opacity-85 hover:opacity-100"
+                        )}>
+                            <Map className="w-5 h-5" />
+                        </div>
+                        <span className={cn("text-[11px] font-bold truncate w-16 text-center", selectedMemberId === 'all' ? "text-white" : "text-white/70")}>
+                            Tümü
+                        </span>
+                    </div>
+
+                    {familyMembers.map((member) => {
+                        const isSelected = selectedMemberId === member.id;
+                        return (
+                            <div key={member.id} className="flex flex-col items-center gap-1.5 cursor-pointer" onClick={() => setSelectedMemberId(member.id)}>
+                                <div className={cn(
+                                    "w-12 h-12 md:w-14 md:h-14 rounded-full flex items-center justify-center text-lg font-black text-white shadow-md transition-all duration-300 border-2 border-white/60",
+                                    isSelected ? "ring-4 ring-white/30 scale-105" : "opacity-80 scale-95 hover:opacity-100"
+                                )} style={{ backgroundColor: member.color }}>
+                                    {member.name.charAt(0)}
+                                </div>
+                                <span className={cn("text-[11px] font-bold truncate w-16 text-center", isSelected ? "text-white" : "text-white/70")}>
+                                    {member.name.split(' ')[0]}
+                                </span>
+                            </div>
+                        );
+                    })}
+                </div>
+            </PageHeader>
+
             {/* CONTENT AREA */}
-            <div className="flex-1 max-w-7xl mx-auto w-full px-4 mt-6">
+            <div className="flex-1 max-w-7xl mx-auto w-full">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pb-8">
                     {filteredGoals.length > 0 ? (
                         filteredGoals.map((goal, index) => {

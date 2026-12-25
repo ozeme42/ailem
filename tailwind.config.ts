@@ -20,6 +20,11 @@ const config = {
     },
     colors: {
         ...colors,
+        slate: {
+          ...colors.slate,
+          900: '#131a2a',
+          950: '#090d16',
+        },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

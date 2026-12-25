@@ -1,613 +1,831 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { Video } from '@/lib/data';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { useToast } from '@/hooks/use-toast';
-import { Input } from '@/components/ui/input';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { 
-  PlusCircle, Search, Trash2, Edit, Settings, Youtube, 
-  Folder, Plus, ArrowLeft, PlayCircle, FolderOpen, 
-  ExternalLink, CheckCircle2, Trophy, MoreVertical, FileText,
-  CalendarDays, Target, CalendarClock, ListTodo, ChevronDown
-} from 'lucide-react';
-import { onVideosUpdate, onTagsUpdate, addVideo, updateVideo, deleteVideo, updateTags, deleteTag } from '@/lib/dataService';
-import { useAuth } from '@/components/auth-provider';
-import { NewVideoForm, VideoFormData } from '@/components/new-video-form';
-import { Progress } from '@/components/ui/progress';
-import { cn } from '@/lib/utils';
-import { useRouter } from 'next/navigation';
-import { format } from 'date-fns';
-import { tr } from 'date-fns/locale';
-
-// --- TİPLER VE RENKLER ---
+import React, { useState, useMemo, useCallback, useEffect } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { Video } from "@/lib/data";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { useToast } from "@/hooks/use-toast";
+import { Input } from "@/components/ui/input";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  PlusCircle,
+  Search,
+  Trash2,
+  Edit,
+  Youtube,
+  Plus,
+  Minus,
+  ArrowLeft,
+  PlayCircle,
+  FolderOpen,
+  ExternalLink,
+  CheckCircle2,
+  Trophy,
+  MoreVertical,
+  FileText,
+  CalendarDays,
+  Target,
+  CalendarClock,
+  ListTodo,
+  ChevronDown,
+  LayoutGrid,
+  List,
+  Layers,
+  Clock,
+} from "lucide-react";
+import {
+  onVideosUpdate,
+  onTagsUpdate,
+  addVideo,
+  updateVideo,
+  deleteVideo,
+  updateTags,
+  deleteTag,
+} from "@/lib/dataService";
+import { useAuth } from "@/components/auth-provider";
+import { NewVideoForm, VideoFormData } from "@/components/new-video-form";
+import { Progress } from "@/components/ui/progress";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+import { cn } from "@/lib/utils";
+import { useRouter } from "next/navigation";
+import { format } from "date-fns";
+import { tr } from "date-fns/locale";
 
 interface StudyPlan {
-    videoId: string;
-    targetDate: string; // YYYY-MM-DD
-    targetCount: number; // Kaç video izlenecek
-    completedToday: number; // Bugün kaç tane izlendi
+  videoId: string;
+  targetDate: string;
+  targetCount: number;
+  completedToday: number;
 }
 
-// Tema tipi tanımı
-type ThemeColor = {
-    gradient: string;
-    border: string;
-    text: string;
-    subtext: string;
-    icon: string;
-    iconBg: string;
-    bar: string;
-    barBg: string;
-    hover: string;
-    rowBg: string;
-};
-
-const themeColors = {
-    PAGE_BG: "bg-slate-50",
-    HEADER_BG: "bg-white/80 backdrop-blur-xl border-b border-slate-200",
-    CARD_BG: "bg-white border border-slate-200 shadow-sm",
-    TEXT_MAIN: "text-slate-900",
-    TEXT_MUTED: "text-slate-500",
-    ICON_BOX: "bg-gradient-to-br from-rose-500 to-pink-600 p-2 rounded-xl shadow-md text-white",
-    BUTTON_GLASS: "bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-sm",
-};
-
-// Kategoriler için genişletilmiş renk paleti
-const shelfColors: ThemeColor[] = [
-    { 
-        gradient: 'from-blue-50 to-indigo-50', 
-        border: 'border-blue-200', 
-        text: 'text-blue-900', 
-        subtext: 'text-blue-600', 
-        icon: 'text-blue-600', 
-        iconBg: 'bg-blue-100',
-        bar: 'bg-blue-500', 
-        barBg: 'bg-blue-100',
-        hover: 'hover:border-blue-300',
-        rowBg: 'bg-blue-50/40'
-    },
-    { 
-        gradient: 'from-emerald-50 to-teal-50', 
-        border: 'border-emerald-200', 
-        text: 'text-emerald-900', 
-        subtext: 'text-emerald-600', 
-        icon: 'text-emerald-600', 
-        iconBg: 'bg-emerald-100',
-        bar: 'bg-emerald-500', 
-        barBg: 'bg-emerald-100',
-        hover: 'hover:border-emerald-300',
-        rowBg: 'bg-emerald-50/40'
-    },
-    { 
-        gradient: 'from-amber-50 to-orange-50', 
-        border: 'border-amber-200', 
-        text: 'text-amber-900', 
-        subtext: 'text-amber-600', 
-        icon: 'text-amber-600', 
-        iconBg: 'bg-amber-100',
-        bar: 'bg-amber-500', 
-        barBg: 'bg-amber-100',
-        hover: 'hover:border-amber-300',
-        rowBg: 'bg-amber-50/40'
-    },
-    { 
-        gradient: 'from-rose-50 to-pink-50', 
-        border: 'border-rose-200', 
-        text: 'text-rose-900', 
-        subtext: 'text-rose-600', 
-        icon: 'text-rose-600', 
-        iconBg: 'bg-rose-100',
-        bar: 'bg-rose-500', 
-        barBg: 'bg-rose-100',
-        hover: 'hover:border-rose-300',
-        rowBg: 'bg-rose-50/40'
-    },
-    { 
-        gradient: 'from-violet-50 to-purple-50', 
-        border: 'border-violet-200', 
-        text: 'text-violet-900', 
-        subtext: 'text-violet-600', 
-        icon: 'text-violet-600', 
-        iconBg: 'bg-violet-100',
-        bar: 'bg-violet-500', 
-        barBg: 'bg-violet-100',
-        hover: 'hover:border-violet-300',
-        rowBg: 'bg-violet-50/40'
-    },
-    { 
-        gradient: 'from-cyan-50 to-sky-50', 
-        border: 'border-cyan-200', 
-        text: 'text-cyan-900', 
-        subtext: 'text-cyan-600', 
-        icon: 'text-cyan-600', 
-        iconBg: 'bg-cyan-100',
-        bar: 'bg-cyan-500', 
-        barBg: 'bg-cyan-100',
-        hover: 'hover:border-cyan-300',
-        rowBg: 'bg-cyan-50/40'
-    },
+const SHELF_ACCENTS = [
+  { dot: "bg-indigo-500", text: "text-indigo-600 dark:text-indigo-400", bar: "bg-indigo-500", soft: "bg-indigo-500/12" },
+  { dot: "bg-rose-500", text: "text-rose-600 dark:text-rose-400", bar: "bg-rose-500", soft: "bg-rose-500/12" },
+  { dot: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-400", bar: "bg-emerald-500", soft: "bg-emerald-500/12" },
+  { dot: "bg-amber-500", text: "text-amber-600 dark:text-amber-400", bar: "bg-amber-500", soft: "bg-amber-500/12" },
+  { dot: "bg-sky-500", text: "text-sky-600 dark:text-sky-400", bar: "bg-sky-500", soft: "bg-sky-500/12" },
+  { dot: "bg-violet-500", text: "text-violet-600 dark:text-violet-400", bar: "bg-violet-500", soft: "bg-violet-500/12" },
 ];
 
+function extractYouTubeId(url?: string | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.hostname === "youtu.be") return u.pathname.slice(1) || null;
+    if (u.hostname.includes("youtube.com")) return u.searchParams.get("v") || null;
+  } catch {}
+  return null;
+}
+
+function getThumbUrl(video: Video): string | null {
+  const ytId = extractYouTubeId(video.url);
+  return video.thumbnail || (ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : null);
+}
+
 const shelfFormSchema = z.object({
-    name: z.string().min(1, "Kategori adı boş olamaz."),
+  name: z.string().min(1, "Kategori adı boş olamaz."),
 });
 type ShelfFormData = z.infer<typeof shelfFormSchema>;
 
-// --- ALT BİLEŞEN: HIZLI SEÇİM IZGARASI ---
-const QuickSelectGrid = ({ total, current, onSelect }: { total: number, current: number, onSelect: (val: number) => void }) => {
-    const numbers = useMemo(() => Array.from({ length: total + 1 }, (_, i) => i), [total]);
-
-    return (
-        <div className="grid grid-cols-5 gap-1 p-1 max-h-[200px] overflow-y-auto pr-2 custom-scrollbar">
-            {numbers.map((num) => (
-                <button
-                    key={num}
-                    onClick={() => onSelect(num)}
-                    className={cn(
-                        "text-xs font-mono font-bold p-2 rounded-md transition-all border",
-                        current === num 
-                            ? "bg-rose-600 text-white border-rose-600 shadow-md scale-105 z-10" 
-                            : current > num
-                                ? "bg-rose-50 text-rose-300 border-rose-100 hover:bg-rose-100"
-                                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900"
-                    )}
-                >
-                    {num}
-                </button>
-            ))}
-        </div>
-    );
+const QuickSelectGrid = ({
+  total,
+  current,
+  onSelect,
+}: {
+  total: number;
+  current: number;
+  onSelect: (val: number) => void;
+}) => {
+  const numbers = useMemo(() => Array.from({ length: total + 1 }, (_, i) => i), [total]);
+  return (
+    <div className="grid grid-cols-5 gap-1.5 p-1 max-h-[210px] overflow-y-auto">
+      {numbers.map((num) => (
+        <button
+          key={num}
+          type="button"
+          onClick={() => onSelect(num)}
+          className={cn(
+            "text-xs font-mono font-bold py-2 rounded-lg transition-all border",
+            current === num
+              ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+              : current > num
+              ? "bg-rose-500/12 text-rose-600 dark:text-rose-300 border-rose-200/70 dark:border-rose-500/25"
+              : "bg-background text-foreground border-border hover:bg-secondary"
+          )}
+        >
+          {num}
+        </button>
+      ))}
+    </div>
+  );
 };
 
-// --- ALT BİLEŞEN: ARŞİV LİSTE SATIRI ---
-function VideoRow({ video, onEdit, onDelete, theme }: { video: Video, onEdit: (video: Video) => void, onDelete: (id: string) => void, theme: ThemeColor }) {
-    const [completed, setCompleted] = useState(video.completedVideos || 0);
-    const [isPopoverOpen, setIsPopoverOpen] = useState(false);
-    
-    const progress = video.totalVideos > 0 ? (completed / video.totalVideos) * 100 : 0;
-    const isCompleted = completed === video.totalVideos && video.totalVideos > 0;
+function VideoCard({
+  video,
+  onEdit,
+  onDelete,
+  assigneeName,
+  assigneeColor,
+}: {
+  video: Video;
+  onEdit: (video: Video) => void;
+  onDelete: (id: string) => void;
+  assigneeName?: string;
+  assigneeColor?: string;
+}) {
+  const [completed, setCompleted] = useState(video.completedVideos || 0);
+  const [isPopoverOpen, setIsPopoverOpen] = useState(false);
 
-    const updateDB = async (val: number) => {
-        if (val !== video.completedVideos) {
-            await updateVideo(video.id, { completedVideos: val });
-        }
-    };
+  useEffect(() => {
+    setCompleted(video.completedVideos || 0);
+  }, [video.completedVideos]);
 
-    const handleIncrement = async () => {
-        if (completed < video.totalVideos) {
-            const newVal = completed + 1;
-            setCompleted(newVal);
-            await updateDB(newVal);
-        }
-    };
+  const progress = video.totalVideos > 0 ? Math.round((completed / video.totalVideos) * 100) : 0;
+  const isCompleted = video.totalVideos > 0 && completed >= video.totalVideos;
+  const thumb = getThumbUrl(video);
 
-    const handleDecrement = async () => {
-        if (completed > 0) {
-            const newVal = completed - 1;
-            setCompleted(newVal);
-            await updateDB(newVal);
-        }
-    };
+  const updateDB = async (val: number) => {
+    if (val !== video.completedVideos) {
+      await updateVideo(video.id, { completedVideos: val });
+    }
+  };
 
-    const handleQuickSelect = async (val: number) => {
-        setCompleted(val);
-        setIsPopoverOpen(false);
-        await updateDB(val);
-    };
+  return (
+    <div
+      className={cn(
+        "group rounded-[1.75rem] border bg-card shadow-sm hover:shadow-lg transition-all overflow-hidden flex flex-col",
+        isCompleted
+          ? "border-emerald-300/70 dark:border-emerald-500/35"
+          : "border-border hover:border-rose-300/70 dark:hover:border-rose-500/35"
+      )}
+    >
+      {/* 16:9 Thumbnail Area */}
+      <div className="relative aspect-video bg-slate-900 overflow-hidden">
+        {thumb ? (
+          <img
+            src={thumb}
+            alt={video.title}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          />
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-[#090d16] via-[#2b102f] to-[#9f1239] flex items-center justify-center">
+            <Youtube className="w-12 h-12 text-white/40" />
+          </div>
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/25" />
 
-    return (
-        <div className={cn(
-            "group relative flex flex-col sm:flex-row items-start sm:items-center gap-3 p-3 pl-4 rounded-xl transition-all duration-300 shadow-sm border",
-            isCompleted 
-                ? "bg-emerald-50/80 border-emerald-200" 
-                : cn("hover:shadow-md", theme.rowBg, theme.border, theme.hover)
-        )}>
-            {/* İlerleme Çizgisi: Tamamlandıysa Yeşil, Değilse Temanın Gradienti */}
-            <div 
-                className={cn("absolute bottom-0 left-0 h-[3px] transition-all duration-700 rounded-b-xl", 
-                    isCompleted ? "bg-emerald-500" : cn("bg-gradient-to-r", theme.gradient.replace("from-", "from-").replace("to-", "to-").replace("50", "500"))) // Basitçe gradienti koyulaştırıyoruz veya manuel class kullanıyoruz
-                }
-                style={{ width: `${progress}%` }} 
-            >
-                {/* Gradient düzeltmesi: Tailwind classlarını string manipülasyonu yerine doğrudan theme üzerinden alalım. 
-                    Daha temiz çözüm: Progress bar rengini theme'den al.
-                */}
-                 <div className={cn("w-full h-full", isCompleted ? "bg-emerald-500" : theme.bar)} />
-            </div>
-
-            <div className="flex items-center gap-4 flex-1 min-w-0 w-full pb-2 sm:pb-0">
-                {/* İkon Kutusu */}
-                <div className={cn(
-                    "w-10 h-10 rounded-lg flex items-center justify-center shrink-0 border transition-colors",
-                    isCompleted 
-                        ? "bg-emerald-100 border-emerald-200 text-emerald-600" 
-                        : cn(theme.iconBg, theme.border, theme.icon)
-                )}>
-                    {isCompleted ? <CheckCircle2 className="w-5 h-5" /> : <PlayCircle className="w-5 h-5" />}
-                </div>
-                
-                <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                        <h4 className={cn("text-sm font-semibold truncate", isCompleted ? "text-emerald-700 line-through decoration-emerald-300" : "text-slate-800")}>
-                            {video.title}
-                        </h4>
-                        {video.url && (
-                            <a href={video.url} target="_blank" rel="noopener noreferrer" className="opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 hover:text-rose-500 p-1">
-                                <ExternalLink className="w-3 h-3" />
-                            </a>
-                        )}
-                    </div>
-                    <div className="flex gap-2 mt-1">
-                        {video.tags?.map(tag => (
-                            <span key={tag} className="text-[10px] text-slate-500 font-mono bg-white/50 px-1.5 py-0.5 rounded border border-slate-200/50">#{tag}</span>
-                        ))}
-                    </div>
-                </div>
-            </div>
-
-            <div className="flex items-center justify-between w-full sm:w-auto gap-3 pl-2 sm:border-l sm:border-slate-200/50">
-                <div className="flex items-center gap-0.5 bg-white/50 rounded-lg p-0.5 border border-slate-200/50">
-                    <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        onClick={handleDecrement}
-                        disabled={completed === 0}
-                        className="h-8 w-8 rounded-md hover:bg-rose-100 hover:text-rose-600 text-slate-500 disabled:opacity-20"
-                    >
-                        -
-                    </Button>
-
-                    <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
-                        <PopoverTrigger asChild>
-                            <button className="h-8 min-w-[70px] px-1 flex flex-col items-center justify-center cursor-pointer hover:bg-white/80 rounded transition-colors group/counter border border-transparent hover:border-slate-200">
-                                <span className={cn("font-mono text-base font-bold leading-none mt-0.5", isCompleted ? "text-emerald-600" : theme.text)}>
-                                    {completed} <span className="text-slate-400 text-[10px] font-normal">/ {video.totalVideos}</span>
-                                </span>
-                            </button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-72 bg-white border-slate-200 text-slate-800 p-3 shadow-xl">
-                            <div className="flex justify-between items-center mb-3 px-1 border-b border-slate-100 pb-2">
-                                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Hızlı Seçim</span>
-                                <span className="text-xs font-mono text-slate-600">%{Math.round(progress)}</span>
-                            </div>
-                            <QuickSelectGrid total={video.totalVideos} current={completed} onSelect={handleQuickSelect} />
-                        </PopoverContent>
-                    </Popover>
-
-                    <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        onClick={handleIncrement}
-                        disabled={isCompleted}
-                        className={cn(
-                            "h-8 w-8 rounded-md text-slate-500 disabled:opacity-20",
-                            isCompleted ? "text-emerald-300" : "hover:bg-rose-100 hover:text-rose-600"
-                        )}
-                    >
-                        +
-                    </Button>
-                </div>
-
-                <Popover>
-                    <PopoverTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-slate-700 hover:bg-white/50 rounded-full">
-                            <MoreVertical className="w-4 h-4" />
-                        </Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="end" className="w-40 p-1 bg-white border-slate-200 shadow-lg">
-                        <button onClick={() => onEdit(video)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 rounded-md hover:text-slate-900 transition-colors text-left">
-                            <Edit className="w-3.5 h-3.5 text-blue-500" /> Düzenle
-                        </button>
-                        <div className="h-px bg-slate-100 my-1" />
-                        <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                                <button className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-rose-50 rounded-md hover:text-rose-600 transition-colors text-left">
-                                    <Trash2 className="w-3.5 h-3.5 text-rose-500" /> Listeyi Sil
-                                </button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent className="bg-white border-slate-200 text-slate-900">
-                                <AlertDialogHeader><AlertDialogTitle>Listeyi Sil</AlertDialogTitle><AlertDialogDescription className="text-slate-500">"{video.title}" silinsin mi?</AlertDialogDescription></AlertDialogHeader>
-                                <AlertDialogFooter><AlertDialogCancel className="bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-600">İptal</AlertDialogCancel><AlertDialogAction onClick={() => onDelete(video.id)} className="bg-rose-600 hover:bg-rose-700 text-white">Sil</AlertDialogAction></AlertDialogFooter>
-                            </AlertDialogContent>
-                        </AlertDialog>
-                    </PopoverContent>
-                </Popover>
-            </div>
-        </div>
-    );
-}
-
-// --- YENİ BİLEŞEN: AÇILIR KAPANIR RAF (CollapsibleShelf) ---
-function CollapsibleShelf({ name, videos, onEdit, onDelete, colorIndex }: { name: string, videos: Video[], onEdit: (v: Video) => void, onDelete: (id: string) => void, colorIndex: number }) {
-    // Varsayılan olarak kapalı (isOpen: false)
-    const [isOpen, setIsOpen] = useState(false);
-
-    const theme = shelfColors[colorIndex % shelfColors.length];
-
-    const totalVids = videos.reduce((acc, v) => acc + v.totalVideos, 0);
-    const completedVids = videos.reduce((acc, v) => acc + (v.completedVideos || 0), 0);
-    const shelfProgress = totalVids > 0 ? Math.round((completedVids / totalVids) * 100) : 0;
-    const isAllDone = shelfProgress === 100 && totalVids > 0;
-
-    return (
-        <div className={cn("border rounded-2xl overflow-hidden shadow-sm transition-all hover:shadow-md bg-gradient-to-br", theme.gradient, theme.border, theme.hover)}>
-            {/* Header Kısmı - Tıklanabilir */}
-            <div 
-                onClick={() => setIsOpen(!isOpen)} 
-                className="p-4 cursor-pointer flex flex-col gap-3 select-none"
-            >
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        {/* Ok İkonu */}
-                        <div className={cn("transition-transform duration-300", isOpen && "rotate-180", theme.subtext)}>
-                            <ChevronDown className="w-5 h-5" />
-                        </div>
-
-                        <FolderOpen className={cn("h-6 w-6 transition-colors", isAllDone ? "text-emerald-600" : theme.icon)} />
-                        
-                        <div>
-                            <h3 className={cn("text-lg font-bold tracking-tight leading-none", theme.text)}>{name}</h3>
-                            <span className={cn("text-[10px] font-bold uppercase tracking-widest opacity-80", theme.subtext)}>
-                                {videos.length} Dosya • {totalVids} Video
-                            </span>
-                        </div>
-                    </div>
-                    
-                    <div className="text-right">
-                         <span className={cn("text-base font-mono font-bold", isAllDone ? "text-emerald-600" : theme.icon)}>
-                            %{shelfProgress}
-                         </span>
-                    </div>
-                </div>
-
-                {/* Header içindeki ilerleme çubuğu */}
-                <div className="w-full flex items-center gap-3">
-                     <Progress value={shelfProgress} className={cn("h-2 flex-1", theme.barBg)} indicatorClassName={isAllDone ? "bg-emerald-500" : theme.bar} />
-                     <span className={cn("text-xs font-medium whitespace-nowrap", theme.subtext)}>{completedVids} / {totalVids}</span>
-                </div>
-            </div>
-
-            {/* İçerik Kısmı - Sadece açıksa göster */}
-            {isOpen && (
-                <div className="bg-white/40 p-3 border-t border-white/20 flex flex-col gap-3 animate-in slide-in-from-top-2 duration-300">
-                     {videos.map((video) => (
-                        <VideoRow key={video.id} video={video} onEdit={onEdit} onDelete={onDelete} theme={theme} />
-                     ))}
-                </div>
+        {/* Top badges */}
+        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black backdrop-blur-md border",
+              isCompleted
+                ? "bg-emerald-500/90 text-white border-emerald-400/50"
+                : "bg-black/55 text-white border-white/20"
             )}
+          >
+            {isCompleted ? <><CheckCircle2 className="w-3 h-3" /> Tamamlandı</> : `%${progress}`}
+          </span>
+
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="w-7 h-7 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/20 backdrop-blur-md flex items-center justify-center transition-colors"
+                title="İşlemler"
+              >
+                <MoreVertical className="w-3.5 h-3.5" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-40 p-1 bg-card border-border shadow-xl rounded-xl">
+              <button
+                type="button"
+                onClick={() => onEdit(video)}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-foreground hover:bg-secondary rounded-lg text-left"
+              >
+                <Edit className="w-3.5 h-3.5 text-primary" /> Düzenle
+              </button>
+              <div className="h-px bg-border my-1" />
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <button
+                    type="button"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-rose-500 hover:bg-rose-500/10 rounded-lg text-left"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Listeyi Sil
+                  </button>
+                </AlertDialogTrigger>
+                <AlertDialogContent className="rounded-3xl">
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Listeyi Sil</AlertDialogTitle>
+                    <AlertDialogDescription>&ldquo;{video.title}&rdquo; kalıcı olarak silinsin mi?</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel className="rounded-xl">İptal</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => onDelete(video.id)} className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl">
+                      Sil
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </PopoverContent>
+          </Popover>
         </div>
-    );
+
+        {/* Center Play Link on hover */}
+        {video.url && (
+          <a
+            href={video.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+            title="YouTube'da Aç"
+          >
+            <span className="w-12 h-12 rounded-full bg-rose-600/95 text-white flex items-center justify-center shadow-xl hover:scale-110 transition-transform">
+              <PlayCircle className="w-6 h-6" />
+            </span>
+          </a>
+        )}
+
+        {/* Bottom progress bar on thumbnail */}
+        <div className="absolute bottom-0 inset-x-0 h-1.5 bg-white/25">
+          <div
+            className={cn("h-full transition-all duration-500", isCompleted ? "bg-emerald-400" : "bg-rose-500")}
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Card Body */}
+      <div className="p-4 flex flex-col flex-1 gap-3">
+        <div className="flex-1 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className={cn("font-black text-sm leading-snug line-clamp-2", isCompleted ? "text-emerald-700 dark:text-emerald-300" : "text-foreground")}>
+              {video.title}
+            </h3>
+            {video.url && (
+              <a
+                href={video.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-muted-foreground hover:text-rose-500 shrink-0 p-0.5"
+                title="YouTube'da Aç"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {assigneeName && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-secondary text-foreground border border-border">
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: assigneeColor || "#e11d48" }} />
+                {assigneeName.split(" ")[0]}
+              </span>
+            )}
+            {(video.tags || ["Genel"]).slice(0, 2).map((tag) => (
+              <span key={tag} className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-300">
+                #{tag}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Tactile Stepper Footer */}
+        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            disabled={completed <= 0}
+            onClick={async () => {
+              if (completed > 0) {
+                const v = completed - 1;
+                setCompleted(v);
+                await updateDB(v);
+              }
+            }}
+            className="h-9 w-9 rounded-xl shrink-0"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </Button>
+
+          <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="flex-1 h-9 rounded-xl bg-secondary/70 hover:bg-secondary border border-border font-mono text-xs font-black transition-colors"
+              >
+                <span className={isCompleted ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}>{completed}</span>
+                <span className="text-muted-foreground font-semibold"> / {video.totalVideos} video</span>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent className="w-72 bg-card border-border p-3 shadow-xl rounded-2xl">
+              <div className="flex justify-between items-center mb-2.5 px-1 pb-2 border-b border-border">
+                <span className="text-xs font-bold text-muted-foreground uppercase">Hızlı Bölüm Seçimi</span>
+                <span className="text-xs font-mono font-black text-foreground">%{progress}</span>
+              </div>
+              <QuickSelectGrid
+                total={video.totalVideos}
+                current={completed}
+                onSelect={async (val) => {
+                  setCompleted(val);
+                  setIsPopoverOpen(false);
+                  await updateDB(val);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
+
+          <Button
+            type="button"
+            size="icon"
+            disabled={isCompleted}
+            onClick={async () => {
+              if (completed < video.totalVideos) {
+                const v = completed + 1;
+                setCompleted(v);
+                await updateDB(v);
+              }
+            }}
+            className={cn(
+              "h-9 w-9 rounded-xl shrink-0 text-white",
+              isCompleted ? "bg-emerald-500" : "bg-rose-600 hover:bg-rose-700"
+            )}
+          >
+            {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
-// --- DOSYA RAFI (Video Shelf Wrapper) ---
-function VideoShelf({ videos, onEdit, onDelete }: { videos: Video[], onEdit: (video: Video) => void, onDelete: (id: string) => void }) {
+function VideoRow({
+  video,
+  onEdit,
+  onDelete,
+  accent,
+}: {
+  video: Video;
+  onEdit: (video: Video) => void;
+  onDelete: (id: string) => void;
+  accent: (typeof SHELF_ACCENTS)[0];
+}) {
+  const [completed, setCompleted] = useState(video.completedVideos || 0);
+  const [isPopoverOpen, setIsPopoverOpen] = useState(false);
+
+  useEffect(() => {
+    setCompleted(video.completedVideos || 0);
+  }, [video.completedVideos]);
+
+  const progress = video.totalVideos > 0 ? Math.round((completed / video.totalVideos) * 100) : 0;
+  const isCompleted = completed >= video.totalVideos && video.totalVideos > 0;
+  const thumb = getThumbUrl(video);
+
+  const updateDB = async (val: number) => {
+    if (val !== video.completedVideos) {
+      await updateVideo(video.id, { completedVideos: val });
+    }
+  };
+
+  return (
+    <div
+      className={cn(
+        "group flex flex-col sm:flex-row items-start sm:items-center gap-3.5 p-3 rounded-2xl border bg-background/60 transition-all",
+        isCompleted ? "border-emerald-300/60 dark:border-emerald-500/30" : "border-border hover:border-rose-300/60 dark:hover:border-rose-500/30"
+      )}
+    >
+      <div className="flex items-center gap-3.5 flex-1 min-w-0 w-full">
+        {thumb ? (
+          <img src={thumb} alt={video.title} className="w-24 h-14 rounded-xl object-cover shrink-0 border border-border" />
+        ) : (
+          <div className={cn("w-24 h-14 rounded-xl flex items-center justify-center shrink-0 border border-border", accent.soft, accent.text)}>
+            {isCompleted ? <CheckCircle2 className="w-6 h-6" /> : <PlayCircle className="w-6 h-6" />}
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-center gap-2">
+            <h4 className={cn("text-sm font-black truncate", isCompleted ? "text-emerald-700 dark:text-emerald-300 line-through" : "text-foreground")}>
+              {video.title}
+            </h4>
+            {video.url && (
+              <a href={video.url} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-rose-500 shrink-0" title="YouTube'da Aç">
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+          <div className="flex items-center gap-2.5">
+            <div className="flex-1 max-w-[200px] h-1.5 rounded-full bg-secondary overflow-hidden">
+              <div className={cn("h-full rounded-full transition-all", isCompleted ? "bg-emerald-500" : accent.bar)} style={{ width: `${progress}%` }} />
+            </div>
+            <span className="text-[11px] font-bold text-muted-foreground">%{progress}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between w-full sm:w-auto gap-2 shrink-0">
+        <div className="flex items-center gap-0.5 bg-card rounded-xl p-0.5 border border-border">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={completed <= 0}
+            onClick={async () => {
+              if (completed > 0) {
+                const v = completed - 1;
+                setCompleted(v);
+                await updateDB(v);
+              }
+            }}
+            className="h-8 w-8 rounded-lg"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </Button>
+          <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
+            <PopoverTrigger asChild>
+              <button type="button" className="h-8 min-w-[64px] px-2 font-mono text-xs font-black hover:bg-secondary rounded-lg transition-colors">
+                {completed}<span className="text-muted-foreground font-semibold">/{video.totalVideos}</span>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent className="w-72 bg-card border-border p-3 shadow-xl rounded-2xl">
+              <div className="flex justify-between items-center mb-2.5 px-1 pb-2 border-b border-border">
+                <span className="text-xs font-bold text-muted-foreground uppercase">Hızlı Seçim</span>
+                <span className="text-xs font-mono font-black">%{progress}</span>
+              </div>
+              <QuickSelectGrid
+                total={video.totalVideos}
+                current={completed}
+                onSelect={async (val) => {
+                  setCompleted(val);
+                  setIsPopoverOpen(false);
+                  await updateDB(val);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={isCompleted}
+            onClick={async () => {
+              if (completed < video.totalVideos) {
+                const v = completed + 1;
+                setCompleted(v);
+                await updateDB(v);
+              }
+            }}
+            className="h-8 w-8 rounded-lg"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="ghost" size="icon" className="h-8 w-8 rounded-full">
+              <MoreVertical className="w-4 h-4" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-40 p-1 bg-card border-border shadow-xl rounded-xl">
+            <button type="button" onClick={() => onEdit(video)} className="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-foreground hover:bg-secondary rounded-lg text-left">
+              <Edit className="w-3.5 h-3.5 text-primary" /> Düzenle
+            </button>
+            <div className="h-px bg-border my-1" />
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <button type="button" className="w-full flex items-center gap-2 px-3 py-2 text-xs font-bold text-rose-500 hover:bg-rose-500/10 rounded-lg text-left">
+                  <Trash2 className="w-3.5 h-3.5" /> Sil
+                </button>
+              </AlertDialogTrigger>
+              <AlertDialogContent className="rounded-3xl">
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Listeyi Sil</AlertDialogTitle>
+                  <AlertDialogDescription>&ldquo;{video.title}&rdquo; silinsin mi?</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel className="rounded-xl">İptal</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => onDelete(video.id)} className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl">Sil</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </PopoverContent>
+        </Popover>
+      </div>
+    </div>
+  );
+}
+function CollapsibleShelf({
+  name,
+  videos,
+  onEdit,
+  onDelete,
+  colorIndex,
+}: {
+  name: string;
+  videos: Video[];
+  onEdit: (v: Video) => void;
+  onDelete: (id: string) => void;
+  colorIndex: number;
+}) {
+  const [isOpen, setIsOpen] = useState(true);
+  const accent = SHELF_ACCENTS[colorIndex % SHELF_ACCENTS.length];
+  const totalVids = videos.reduce((acc, v) => acc + v.totalVideos, 0);
+  const completedVids = videos.reduce((acc, v) => acc + (v.completedVideos || 0), 0);
+  const shelfProgress = totalVids > 0 ? Math.round((completedVids / totalVids) * 100) : 0;
+  const isAllDone = shelfProgress === 100 && totalVids > 0;
+
+  return (
+    <div className="rounded-[2rem] border border-border bg-card shadow-sm overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full p-4 sm:p-5 flex flex-col gap-3 text-left hover:bg-secondary/35 transition-colors"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center shrink-0", isAllDone ? "bg-emerald-500/12 text-emerald-500" : cn(accent.soft, accent.text))}>
+              <FolderOpen className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-black text-foreground truncate">{name}</h3>
+              <span className="text-xs font-bold text-muted-foreground">
+                {videos.length} Liste · {completedVids}/{totalVids} video
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className={cn("text-sm font-mono font-black px-2.5 py-1 rounded-xl", isAllDone ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400" : cn(accent.soft, accent.text))}>
+              %{shelfProgress}
+            </span>
+            <ChevronDown className={cn("w-5 h-5 text-muted-foreground transition-transform duration-300", isOpen && "rotate-180")} />
+          </div>
+        </div>
+        <div className="h-2 rounded-full bg-secondary overflow-hidden">
+          <div className={cn("h-full rounded-full transition-all duration-500", isAllDone ? "bg-emerald-500" : accent.bar)} style={{ width: `${shelfProgress}%` }} />
+        </div>
+      </button>
+
+      {isOpen && (
+        <div className="p-4 pt-1 border-t border-border flex flex-col gap-2.5">
+          {videos.map((video) => (
+            <VideoRow key={video.id} video={video} onEdit={onEdit} onDelete={onDelete} accent={accent} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VideoShelf({
+  videos,
+  onEdit,
+  onDelete,
+  layout,
+  familyMembers,
+}: {
+  videos: Video[];
+  onEdit: (video: Video) => void;
+  onDelete: (id: string) => void;
+  layout: "grid" | "shelves";
+  familyMembers: { id: string; name: string; color?: string }[];
+}) {
   const shelves = useMemo(() => {
     const grouped: Record<string, Video[]> = {};
-    videos.forEach(video => {
+    videos.forEach((video) => {
       const videoTags = video.tags && video.tags.length > 0 ? video.tags : ["Genel"];
-      videoTags.forEach(tag => {
+      videoTags.forEach((tag) => {
         if (!grouped[tag]) grouped[tag] = [];
-        if(!grouped[tag].some(b => b.id === video.id)) {
-            grouped[tag].push(video);
+        if (!grouped[tag].some((b) => b.id === video.id)) {
+          grouped[tag].push(video);
         }
       });
     });
-    return Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b, 'tr'));
+    return Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b, "tr"));
   }, [videos]);
 
   if (videos.length === 0) {
-     return (
-      <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-slate-50 p-12 text-center mt-8">
-        <div className="h-16 w-16 bg-slate-200 rounded-full flex items-center justify-center mb-4">
-             <FileText className="mx-auto h-8 w-8 text-slate-400" />
-        </div>
-        <p className="text-lg font-bold text-slate-600">Dosya Bulunamadı</p>
+    return (
+      <div className="flex flex-col items-center justify-center rounded-[2rem] border-2 border-dashed border-border bg-card p-14 text-center">
+        <FileText className="h-10 w-10 text-muted-foreground/50 mb-3" />
+        <p className="text-lg font-black text-foreground">Video Listesi Bulunamadı</p>
+        <p className="text-sm text-muted-foreground mt-1">Filtreyi değiştir veya yeni video listesi ekle.</p>
       </div>
-     );
+    );
+  }
+
+  if (layout === "grid") {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 pb-10">
+        {videos.map((video) => {
+          const member = familyMembers.find((m) => m.id === video.assigneeId);
+          return (
+            <VideoCard
+              key={video.id}
+              video={video}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              assigneeName={member?.name}
+              assigneeColor={member?.color}
+            />
+          );
+        })}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-4 pb-10">
       {shelves.map(([shelfName, shelfVideos], index) => (
-          <CollapsibleShelf 
-            key={shelfName} 
-            name={shelfName} 
-            videos={shelfVideos} 
-            onEdit={onEdit} 
-            onDelete={onDelete}
-            colorIndex={index}
-          />
+        <CollapsibleShelf
+          key={shelfName}
+          name={shelfName}
+          videos={shelfVideos}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          colorIndex={index}
+        />
       ))}
     </div>
   );
 }
 
-// --- YENİ BİLEŞEN: PLANLAMA MODÜLÜ (Study Planner) ---
 function PlanningModule({ videos }: { videos: Video[] }) {
-    const [plans, setPlans] = useState<StudyPlan[]>([]);
-    const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
-    const [isPlanDialogOpen, setIsPlanDialogOpen] = useState(false);
-    const [selectedVideoForPlan, setSelectedVideoForPlan] = useState<string | null>(null);
-    const [targetCountInput, setTargetCountInput] = useState(1);
+  const { toast } = useToast();
+  const [plans, setPlans] = useState<StudyPlan[]>([]);
+  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [isPlanDialogOpen, setIsPlanDialogOpen] = useState(false);
+  const [selectedVideoForPlan, setSelectedVideoForPlan] = useState<string | null>(null);
+  const [targetCountInput, setTargetCountInput] = useState(1);
 
-    const todaysPlans = plans.filter(p => p.targetDate === selectedDate);
-    const remainingVideos = videos.filter(v => (v.completedVideos || 0) < v.totalVideos);
+  const todaysPlans = plans.filter((p) => p.targetDate === selectedDate);
+  const remainingVideos = videos.filter((v) => (v.completedVideos || 0) < v.totalVideos);
 
-    const handleCreatePlan = () => {
-        if (!selectedVideoForPlan) return;
-        const newPlan: StudyPlan = {
-            videoId: selectedVideoForPlan,
-            targetDate: selectedDate,
-            targetCount: targetCountInput,
-            completedToday: 0
-        };
-        setPlans([...plans, newPlan]);
-        setIsPlanDialogOpen(false);
-        setSelectedVideoForPlan(null);
-    };
+  const handleCreatePlan = () => {
+    if (!selectedVideoForPlan) return;
+    setPlans([...plans, { videoId: selectedVideoForPlan, targetDate: selectedDate, targetCount: targetCountInput, completedToday: 0 }]);
+    setIsPlanDialogOpen(false);
+    setSelectedVideoForPlan(null);
+  };
 
-    const handleDeletePlan = (videoId: string) => {
-        setPlans(plans.filter(p => !(p.videoId === videoId && p.targetDate === selectedDate)));
-    }
+  const handleCompleteOneVideo = async (plan: StudyPlan, video: Video) => {
+    const nextPlanDone = Math.min(plan.targetCount, plan.completedToday + 1);
+    setPlans(
+      plans.map((p) =>
+        p.videoId === plan.videoId && p.targetDate === selectedDate ? { ...p, completedToday: nextPlanDone } : p
+      )
+    );
+    const nextCompleted = Math.min(video.totalVideos, (video.completedVideos || 0) + 1);
+    try {
+      await updateVideo(video.id, { completedVideos: nextCompleted });
+      toast({ title: "İlerleme kaydedildi", description: `${video.title} · ${nextCompleted}/${video.totalVideos}` });
+    } catch {}
+  };
 
-    return (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
-            {/* SOL: GÜNLÜK PLAN LİSTESİ */}
-            <div className="lg:col-span-2 space-y-6">
-                <div className="flex items-center justify-between bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-                    <div className="flex items-center gap-3">
-                        <CalendarDays className="w-6 h-6 text-rose-500" />
-                        <div>
-                            <h2 className="text-lg font-bold text-slate-800">Planlanan Dersler</h2>
-                            <p className="text-xs text-slate-500">
-                                {format(new Date(selectedDate), 'd MMMM yyyy, EEEE', { locale: tr })}
-                            </p>
-                        </div>
-                    </div>
-                    <Input 
-                        type="date" 
-                        value={selectedDate} 
-                        onChange={(e) => setSelectedDate(e.target.value)}
-                        className="w-auto bg-slate-50 border-slate-200 text-slate-800"
-                    />
-                </div>
-
-                {todaysPlans.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center p-12 border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50">
-                        <CalendarClock className="w-12 h-12 text-slate-400 mb-3" />
-                        <h3 className="text-slate-600 font-bold">Bugün için plan yok</h3>
-                        <p className="text-slate-400 text-sm mb-4">Sağ taraftan ders seçerek bugüne hedef ekleyin.</p>
-                    </div>
-                ) : (
-                    <div className="space-y-4">
-                        {todaysPlans.map(plan => {
-                            const video = videos.find(v => v.id === plan.videoId);
-                            if (!video) return null;
-                            const progress = (plan.completedToday / plan.targetCount) * 100;
-                            
-                            return (
-                                <div key={plan.videoId} className="bg-white border border-slate-200 p-5 rounded-2xl flex flex-col gap-4 shadow-sm hover:shadow-md transition-shadow">
-                                    <div className="flex justify-between items-start">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-lg bg-rose-50 flex items-center justify-center text-rose-500 border border-rose-100">
-                                                <Target className="w-5 h-5" />
-                                            </div>
-                                            <div>
-                                                <h4 className="font-bold text-slate-800">{video.title}</h4>
-                                                <div className="flex gap-2 text-xs text-slate-500 mt-1">
-                                                    <span>Hedef: {plan.targetCount} Video</span>
-                                                    <span className="text-slate-300">•</span>
-                                                    <span>Genel Durum: {video.completedVideos}/{video.totalVideos}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <Button variant="ghost" size="icon" onClick={() => handleDeletePlan(plan.videoId)} className="h-8 w-8 text-slate-400 hover:text-rose-500 hover:bg-rose-50">
-                                            <Trash2 className="w-4 h-4" />
-                                        </Button>
-                                    </div>
-                                    
-                                    <div className="space-y-2">
-                                        <div className="flex justify-between text-xs font-bold text-slate-500">
-                                            <span>Günlük İlerleme</span>
-                                            <span className={cn(progress >= 100 ? "text-emerald-500" : "text-rose-500")}>%{Math.round(progress)}</span>
-                                        </div>
-                                        <Progress value={progress} className="h-3 bg-slate-100" indicatorClassName={cn(progress >= 100 ? "bg-emerald-500" : "bg-rose-500")} />
-                                    </div>
-
-                                    <div className="flex justify-end gap-2">
-                                         <Button size="sm" variant="outline" className="h-8 text-xs border-slate-200 bg-white hover:bg-slate-50 text-slate-600" 
-                                            onClick={() => {
-                                                const newCount = Math.min(plan.targetCount, plan.completedToday + 1);
-                                                const updatedPlans = plans.map(p => p.videoId === plan.videoId && p.targetDate === selectedDate ? {...p, completedToday: newCount} : p);
-                                                setPlans(updatedPlans);
-                                            }}
-                                            disabled={plan.completedToday >= plan.targetCount}
-                                         >
-                                            <CheckCircle2 className="w-3.5 h-3.5 mr-2" /> 1 Video Bitirdim
-                                         </Button>
-                                    </div>
-                                </div>
-                            )
-                        })}
-                    </div>
-                )}
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pb-10">
+      <div className="lg:col-span-2 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-card p-5 rounded-[2rem] border border-border shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-rose-500/12 text-rose-500 flex items-center justify-center shrink-0">
+              <CalendarDays className="w-5 h-5" />
             </div>
-
-            {/* SAĞ: DERS EKLEME PANELİ */}
-            <div className="bg-white border-l border-slate-200 p-6 h-full lg:min-h-screen -my-6 -mr-6 lg:fixed lg:right-0 lg:w-[350px] lg:overflow-y-auto shadow-xl">
-                <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
-                    <ListTodo className="w-5 h-5 text-indigo-600" />
-                    Ders Listesi
-                </h3>
-                <p className="text-xs text-slate-500 mb-6">Planlanacak dersi seçin.</p>
-                
-                <div className="space-y-2">
-                    {remainingVideos.map(video => {
-                        const isPlanned = todaysPlans.some(p => p.videoId === video.id);
-                        return (
-                            <div key={video.id} className="group flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 hover:border-slate-300 hover:shadow-sm transition-all">
-                                <div className="min-w-0">
-                                    <p className="text-sm font-medium text-slate-700 truncate pr-2">{video.title}</p>
-                                    <p className="text-[10px] text-slate-400">{video.totalVideos - (video.completedVideos||0)} video kaldı</p>
-                                </div>
-                                {isPlanned ? (
-                                    <span className="text-[10px] bg-emerald-50 text-emerald-600 px-2 py-1 rounded border border-emerald-200 font-bold">Eklendi</span>
-                                ) : (
-                                    <Button 
-                                        size="sm" 
-                                        variant="ghost" 
-                                        className="h-7 w-7 rounded-full bg-white border border-slate-200 hover:bg-rose-500 hover:text-white hover:border-rose-500 p-0 text-slate-500"
-                                        onClick={() => {
-                                            setSelectedVideoForPlan(video.id);
-                                            setIsPlanDialogOpen(true);
-                                        }}
-                                    >
-                                        <Plus className="w-4 h-4" />
-                                    </Button>
-                                )}
-                            </div>
-                        )
-                    })}
-                </div>
+            <div>
+              <h2 className="text-lg font-black text-foreground">Planlanan Dersler</h2>
+              <p className="text-xs text-muted-foreground">
+                {format(new Date(selectedDate), "d MMMM yyyy, EEEE", { locale: tr })}
+              </p>
             </div>
-
-            {/* HEDEF BELİRLEME DIALOG */}
-            <Dialog open={isPlanDialogOpen} onOpenChange={setIsPlanDialogOpen}>
-                <DialogContent className="bg-white border-slate-200 text-slate-900 sm:max-w-xs rounded-3xl shadow-xl">
-                    <DialogHeader>
-                        <DialogTitle>Günlük Hedef</DialogTitle>
-                    </DialogHeader>
-                    <div className="py-4 space-y-4">
-                        <div className="space-y-2">
-                            <label className="text-xs font-bold text-slate-500 uppercase">Kaç Video İzlenecek?</label>
-                            <Input 
-                                type="number" 
-                                min={1} 
-                                value={targetCountInput} 
-                                onChange={(e) => setTargetCountInput(parseInt(e.target.value))}
-                                className="bg-slate-50 border-slate-200 text-center text-2xl font-bold h-16 rounded-2xl focus:border-rose-500 focus:ring-rose-500"
-                            />
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button onClick={handleCreatePlan} className="w-full bg-rose-600 hover:bg-rose-700 text-white rounded-xl h-12 shadow-md">Planı Kaydet</Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+          </div>
+          <Input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="w-auto rounded-xl" />
         </div>
-    )
-}
 
-// --- ANA BİLEŞEN: VIDEOS CLIENT ---
+        {todaysPlans.length === 0 ? (
+          <div className="flex flex-col items-center justify-center p-14 border-2 border-dashed border-border rounded-[2rem] bg-card text-center">
+            <CalendarClock className="w-11 h-11 text-muted-foreground/40 mb-3" />
+            <h3 className="font-black text-foreground">Bugün için plan yok</h3>
+            <p className="text-muted-foreground text-sm mt-1">Sağ taraftan ders seçerek günlük hedef ekleyin.</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {todaysPlans.map((plan) => {
+              const video = videos.find((v) => v.id === plan.videoId);
+              if (!video) return null;
+              const progress = Math.min(100, (plan.completedToday / plan.targetCount) * 100);
+              return (
+                <div key={plan.videoId} className="bg-card border border-border p-5 rounded-[2rem] space-y-4 shadow-sm">
+                  <div className="flex justify-between items-start gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-rose-500/12 flex items-center justify-center text-rose-500 shrink-0">
+                        <Target className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="font-black text-foreground truncate">{video.title}</h4>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Hedef: {plan.completedToday}/{plan.targetCount} · Genel: {video.completedVideos || 0}/{video.totalVideos}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setPlans(plans.filter((p) => !(p.videoId === plan.videoId && p.targetDate === selectedDate)))}
+                      className="text-muted-foreground hover:text-rose-500 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <Progress value={progress} className="h-2.5" indicatorClassName={progress >= 100 ? "bg-emerald-500" : "bg-rose-500"} />
+                  <div className="flex justify-end">
+                    <Button
+                      size="sm"
+                      disabled={plan.completedToday >= plan.targetCount}
+                      onClick={() => handleCompleteOneVideo(plan, video)}
+                      className={cn("rounded-xl font-bold", progress >= 100 ? "bg-emerald-600 text-white" : "bg-rose-600 hover:bg-rose-700 text-white")}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" /> {progress >= 100 ? "Hedef Tamamlandı" : "1 Video Bitirdim"}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-card border border-border p-6 rounded-[2rem] shadow-sm space-y-4 h-fit">
+        <h3 className="text-base font-black text-foreground flex items-center gap-2">
+          <ListTodo className="w-5 h-5 text-primary" /> Ders Listesi ({remainingVideos.length})
+        </h3>
+        <div className="space-y-2 max-h-[420px] overflow-y-auto">
+          {remainingVideos.map((video) => {
+            const isPlanned = todaysPlans.some((p) => p.videoId === video.id);
+            return (
+              <div key={video.id} className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-secondary/50 border border-border">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-foreground truncate">{video.title}</p>
+                  <p className="text-[11px] text-muted-foreground">{video.totalVideos - (video.completedVideos || 0)} video kaldı</p>
+                </div>
+                {isPlanned ? (
+                  <span className="text-[10px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 px-2.5 py-1 rounded-lg font-black shrink-0">Eklendi</span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 w-8 rounded-xl p-0 shrink-0"
+                    onClick={() => { setSelectedVideoForPlan(video.id); setIsPlanDialogOpen(true); }}
+                  >
+                    <Plus className="w-4 h-4" />
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <Dialog open={isPlanDialogOpen} onOpenChange={setIsPlanDialogOpen}>
+        <DialogContent className="sm:max-w-xs rounded-3xl">
+          <DialogHeader>
+            <DialogTitle className="font-black">Günlük Hedef</DialogTitle>
+          </DialogHeader>
+          <div className="py-4 space-y-2">
+            <label className="text-xs font-bold text-muted-foreground uppercase">Kaç Video İzlenecek?</label>
+            <Input
+              type="number"
+              min={1}
+              value={targetCountInput}
+              onChange={(e) => setTargetCountInput(parseInt(e.target.value) || 1)}
+              className="text-center text-2xl font-black h-14 rounded-2xl"
+            />
+          </div>
+          <DialogFooter>
+            <Button onClick={handleCreatePlan} className="w-full bg-rose-600 hover:bg-rose-700 text-white rounded-xl h-11 font-black">
+              Planı Kaydet
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
 export function VideosClient() {
   const router = useRouter();
   const { user, familyMembers } = useAuth();
@@ -616,400 +834,433 @@ export function VideosClient() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState<Video | null>(null);
   const [editingShelf, setEditingShelf] = useState<{ originalName: string; isNew: boolean } | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  
-  const [view, setView] = useState<'videos' | 'management' | 'planning'>('videos');
+
+  const [view, setView] = useState<"videos" | "planning" | "management">("videos");
+  const [layout, setLayout] = useState<"grid" | "shelves">("grid");
+  const [statusFilter, setStatusFilter] = useState<"all" | "watching" | "completed">("all");
+  const [selectedTag, setSelectedTag] = useState<string>("all");
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string>("shared");
 
   const { toast } = useToast();
   const shelfFormMethods = useForm<ShelfFormData>({ resolver: zodResolver(shelfFormSchema) });
-  
+
   useEffect(() => {
     const unsubVideos = onVideosUpdate(setVideos);
     const unsubTags = onTagsUpdate("videoTags", setAllTags);
-    return () => { unsubVideos(); unsubTags(); };
+    return () => {
+      unsubVideos();
+      unsubTags();
+    };
   }, [user]);
-
-  useEffect(() => {
-      if (familyMembers.length > 0 && !selectedMemberId) {
-          setSelectedMemberId(familyMembers[0].id);
-      }
-  }, [familyMembers, selectedMemberId]);
 
   const handleOpenForm = useCallback((initialData: Video | null = null) => {
     setEditingVideo(initialData);
     setIsFormOpen(true);
   }, []);
 
-  // --- KAYBOLAN VİDEOLARI KURTARMA ---
-  useEffect(() => {
-    if (videos.length > 0 && familyMembers.length > 0) {
-      const lostVideos = videos.filter(v => !v.assigneeId || v.assigneeId === "");
-      if (lostVideos.length > 0) {
-        lostVideos.forEach(v => {
-          updateVideo(v.id, { assigneeId: familyMembers[0].id });
-        });
-      }
-    }
-  }, [videos, familyMembers]);
-
   const handleAddOrUpdateVideo = async (formData: VideoFormData) => {
-    setIsSubmitting(true);
-    const getYouTubeThumbnail = (url: string) => {
-      if (!url) return null;
-      let videoId;
-      try {
-          const urlObj = new URL(url);
-          if (urlObj.hostname === 'youtu.be') {
-              videoId = urlObj.pathname.slice(1);
-          } else if (urlObj.hostname.includes('youtube.com')) {
-              videoId = urlObj.searchParams.get('v') || urlObj.searchParams.get('list');
-          }
-      } catch(e) { return null; }
-      return videoId ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg` : null;
-    }
-    const thumbnail = getYouTubeThumbnail(formData.url || '');
-    const videoData: Omit<Video, 'id' | 'familyId' | 'createdAt' | 'completedVideos'> = {
-        ...formData,
-        platform: 'YouTube',
-        thumbnail: thumbnail,
+    const ytId = extractYouTubeId(formData.url || "");
+    const thumbnail = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : null;
+    const videoData: Omit<Video, "id" | "familyId" | "createdAt" | "completedVideos"> = {
+      ...formData,
+      platform: "YouTube",
+      thumbnail: thumbnail || undefined,
     };
     try {
-        const newTags = new Set([...allTags, ...(videoData.tags || [])]);
-        await updateTags("videoTags", Array.from(newTags));
-        if (editingVideo) {
-            await updateVideo(editingVideo.id, videoData);
-            toast({ title: "Video Güncellendi" });
-        } else {
-            await addVideo({ ...videoData, completedVideos: 0 });
-            toast({ title: "Video Eklendi" });
-        }
-        setIsFormOpen(false);
-    } catch(e: any) {
-        toast({ title: "❌ Hata", description: "İşlem sırasında bir sorun oluştu.", variant: 'destructive'});
-    } finally {
-        setIsSubmitting(false);
+      const newTags = new Set([...allTags, ...(videoData.tags || [])]);
+      await updateTags("videoTags", Array.from(newTags));
+      if (editingVideo) {
+        await updateVideo(editingVideo.id, videoData);
+        toast({ title: "Video Güncellendi" });
+      } else {
+        await addVideo({ ...videoData, completedVideos: 0 });
+        toast({ title: "Video Eklendi" });
+      }
+      setIsFormOpen(false);
+    } catch {
+      toast({ title: "Hata", description: "İşlem sırasında bir sorun oluştu.", variant: "destructive" });
     }
   };
 
   const handleDeleteVideo = async (videoId: string) => {
     try {
-        await deleteVideo(videoId);
-        toast({ title: "Video Silindi", variant: 'destructive' });
-    } catch(e) {
-        toast({ title: "❌ Hata", description: "Silme işlemi başarısız.", variant: 'destructive'});
+      await deleteVideo(videoId);
+      toast({ title: "Video Silindi", variant: "destructive" });
+    } catch {
+      toast({ title: "Hata", description: "Silme işlemi başarısız.", variant: "destructive" });
     }
   };
-  
-  const handleOpenShelfDialog = (shelfName: string | null) => {
-      const isNew = shelfName === null;
-      shelfFormMethods.reset({ name: isNew ? '' : shelfName });
-      setEditingShelf({ originalName: shelfName || '', isNew });
-  }
 
   const handleShelfFormSubmit = async (data: ShelfFormData) => {
-      if (!editingShelf) return;
-      const newShelfName = data.name.trim();
-      if (allTags.includes(newShelfName) && newShelfName !== editingShelf.originalName) {
-          toast({ title: "Hata", description: "Bu isimde bir kategori zaten var.", variant: "destructive" });
-          return;
+    if (!editingShelf) return;
+    const newShelfName = data.name.trim();
+    if (allTags.includes(newShelfName) && newShelfName !== editingShelf.originalName) {
+      toast({ title: "Hata", description: "Bu isimde bir kategori zaten var.", variant: "destructive" });
+      return;
+    }
+    try {
+      if (editingShelf.isNew) {
+        await updateTags("videoTags", [...allTags, newShelfName]);
+        toast({ title: "Kategori Oluşturuldu" });
+      } else {
+        await updateTags("videoTags", allTags.map((tag) => (tag === editingShelf.originalName ? newShelfName : tag)));
+        toast({ title: "Kategori Güncellendi" });
       }
-      try {
-        if (editingShelf.isNew) {
-            await updateTags("videoTags", [...allTags, newShelfName]);
-            toast({ title: "Kategori Oluşturuldu"});
-        } else {
-            const newAllTags = allTags.map(tag => tag === editingShelf.originalName ? newShelfName : tag);
-            await updateTags("videoTags", newAllTags);
-            toast({ title: "Kategori Güncellendi" });
-        }
-      } catch (e) {
-          toast({ title: "❌ Hata", variant: 'destructive'});
-      }
-      setEditingShelf(null);
+    } catch {
+      toast({ title: "Hata", variant: "destructive" });
+    }
+    setEditingShelf(null);
   };
 
-  const handleDeleteShelf = async (shelfName: string) => {
-    try {
-        await deleteTag("videoTags", shelfName, "video");
-        toast({ title: "Kategori Silindi", variant: 'destructive'});
-    } catch(e) {
-        toast({ title: "❌ Hata", variant: 'destructive'});
-    }
-  };
-  
   const filteredVideos = useMemo(() => {
-    if (!selectedMemberId) return [];
-    return videos.filter(video => {
-      if(video.assigneeId !== selectedMemberId) return false;
+    return videos.filter((video) => {
+      if (selectedMemberId !== "shared" && video.assigneeId !== selectedMemberId) return false;
+      const done = video.completedVideos || 0;
+      const isDone = video.totalVideos > 0 && done >= video.totalVideos;
+      if (statusFilter === "watching" && isDone) return false;
+      if (statusFilter === "completed" && !isDone) return false;
+      if (selectedTag !== "all" && !(video.tags || ["Genel"]).includes(selectedTag)) return false;
       if (!localSearchQuery) return true;
       const q = localSearchQuery.toLowerCase();
-      return (
-        video.title.toLowerCase().includes(q) ||
-        (video.tags && video.tags.some(tag => tag.toLowerCase().includes(q)))
-      );
+      return video.title.toLowerCase().includes(q) || (video.tags && video.tags.some((t) => t.toLowerCase().includes(q)));
     });
-  }, [videos, localSearchQuery, selectedMemberId]);
+  }, [videos, selectedMemberId, statusFilter, selectedTag, localSearchQuery]);
 
   const stats = useMemo(() => {
     let totalAssigned = 0;
     let totalCompleted = 0;
-    filteredVideos.forEach(v => {
-        totalAssigned += v.totalVideos;
-        totalCompleted += v.completedVideos || 0;
+    let completedPlaylists = 0;
+    filteredVideos.forEach((v) => {
+      totalAssigned += v.totalVideos;
+      const done = v.completedVideos || 0;
+      totalCompleted += done;
+      if (v.totalVideos > 0 && done >= v.totalVideos) completedPlaylists++;
     });
+    const remaining = Math.max(0, totalAssigned - totalCompleted);
     const percentage = totalAssigned > 0 ? Math.round((totalCompleted / totalAssigned) * 100) : 0;
-    return { totalAssigned, totalCompleted, percentage };
+    return {
+      playlistCount: filteredVideos.length,
+      totalAssigned,
+      totalCompleted,
+      remaining,
+      completedPlaylists,
+      percentage,
+    };
   }, [filteredVideos]);
 
-  const brightColors = [
-    { id: 'blue', gradient: 'from-blue-50 to-indigo-50 border-blue-200 text-blue-700' },
-    { id: 'teal', gradient: 'from-teal-50 to-green-50 border-teal-200 text-teal-700' },
-    { id: 'amber', gradient: 'from-amber-50 to-orange-50 border-amber-200 text-amber-700' },
-    { id: 'rose', gradient: 'from-rose-50 to-red-50 border-rose-200 text-rose-700' },
-  ];
-
   return (
-    <div className={cn("min-h-screen font-sans pb-24 relative overflow-hidden selection:bg-rose-100", themeColors.PAGE_BG, themeColors.TEXT_MAIN)}>
-      {/* Light Background Ambience */}
-      <div className="fixed inset-0 z-0 pointer-events-none opacity-40">
-          <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-rose-200/60 rounded-full blur-[120px]" />
-          <div className="absolute bottom-[-10%] right-[-10%] w-[400px] h-[400px] bg-indigo-200/60 rounded-full blur-[100px]" />
-      </div>
+    <div className="max-w-7xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-28 md:pb-12 space-y-6">
+      {/* ── CLEAN MODERN HERO ── */}
+      <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#090d16] via-[#2b102f] to-[#9f1239] p-6 sm:p-8 text-white shadow-xl border border-white/10">
+        <div className="pointer-events-none absolute -top-24 -right-16 h-72 w-72 rounded-full bg-rose-400/25 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-8 h-64 w-64 rounded-full bg-indigo-500/20 blur-3xl" />
 
-      <div className={cn("sticky top-0 z-40 py-4 sm:px-6 transition-all duration-300", themeColors.HEADER_BG)}>
-          <div className="max-w-6xl mx-auto px-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-              <div className="flex items-center gap-3">
-                  <Button variant="ghost" size="icon" onClick={() => router.back()} className={cn("rounded-full mr-1 hover:bg-slate-100 text-slate-500", themeColors.BUTTON_GLASS)}>
-                      <ArrowLeft className="w-5 h-5" />
-                  </Button>
-                  <div className={themeColors.ICON_BOX}>
-                      <Youtube className="w-6 h-6 text-white" />
-                  </div>
-                  <div>
-                      <p className={cn("text-[10px] font-bold uppercase tracking-widest", themeColors.TEXT_MUTED)}>Eğitim Modülü</p>
-                      <h1 className={cn("text-lg font-bold leading-none tracking-tight", themeColors.TEXT_MAIN)}>
-                        {view === 'planning' ? 'İzleme Planı' : 'Ders Arşivi'}
-                      </h1>
-                  </div>
-              </div>
-
-              <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto">
-                    {view === 'videos' && (
-                        <div className="relative flex-1 md:w-56">
-                            <Search className={cn("absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400")} />
-                            <Input 
-                                placeholder="Arşivde ara..." 
-                                value={localSearchQuery}
-                                onChange={(e) => setLocalSearchQuery(e.target.value)}
-                                className={cn("pl-9 rounded-xl border-slate-200 h-10 bg-white focus:ring-rose-500", themeColors.TEXT_MAIN)} 
-                            />
-                        </div>
-                    )}
-                    
-                    <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
-                        <Button 
-                            variant="ghost" 
-                            size="sm" 
-                            onClick={() => setView('videos')}
-                            className={cn("rounded-lg text-xs font-bold transition-all", view === 'videos' ? "bg-rose-600 text-white shadow-md" : "text-slate-500 hover:text-slate-800 hover:bg-slate-50")}
-                        >
-                            Arşiv
-                        </Button>
-                        <Button 
-                            variant="ghost" 
-                            size="sm" 
-                            onClick={() => setView('planning')}
-                            className={cn("rounded-lg text-xs font-bold transition-all", view === 'planning' ? "bg-rose-600 text-white shadow-md" : "text-slate-500 hover:text-slate-800 hover:bg-slate-50")}
-                        >
-                            Planlama
-                        </Button>
-                        <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            onClick={() => setView('management')}
-                            className={cn("rounded-lg w-8 h-8", view === 'management' ? "bg-slate-100 text-slate-800" : "text-slate-400 hover:bg-slate-50")}
-                        >
-                            <Settings className="w-4 h-4" />
-                        </Button>
-                    </div>
-              </div>
-          </div>
-      </div>
-      
-      <div className="max-w-6xl mx-auto md:p-6 p-4 relative z-10 space-y-8">
-        <div className="overflow-x-auto pb-2 scrollbar-hide">
-            <div className="flex gap-2 min-w-max mx-auto justify-start md:justify-center">
-                {familyMembers.map((member) => (
-                <button
-                    key={member.id}
-                    onClick={() => setSelectedMemberId(member.id)}
-                    className={cn(
-                    "flex items-center gap-2 pl-2 pr-4 py-2 rounded-full transition-all duration-300 border font-bold text-sm",
-                    selectedMemberId === member.id
-                        ? "bg-slate-900 text-white border-slate-900 shadow-lg scale-105"
-                        : "bg-white text-slate-500 border-slate-200 hover:border-slate-300 hover:text-slate-700 hover:bg-slate-50"
-                    )}
-                >
-                    <div 
-                        className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shadow-sm" 
-                        style={{ backgroundColor: member.color }}
-                    >
-                        {member.name.charAt(0)}
-                    </div>
-                    {member.name}
-                </button>
-                ))}
+        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <SidebarTrigger className="rounded-xl border border-white/15 bg-white/10 text-white hover:bg-white/20" />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => router.back()}
+                className="rounded-xl border border-white/15 bg-white/10 text-white hover:bg-white/20 h-8 px-3 text-xs font-bold"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 mr-1" /> Geri
+              </Button>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-300/30 bg-rose-500/15 px-3 py-1 text-[11px] font-bold text-rose-100">
+                <Youtube className="w-3.5 h-3.5" /> Video Ders Stüdyosu
+              </span>
             </div>
+            <h1 className="text-3xl sm:text-4xl font-black tracking-tight">Aile Video Dersleri</h1>
+            <p className="text-sm text-rose-100/80 font-medium max-w-xl">
+              Oynatma listeleri, ders rafları ve günlük izleme hedefleri tek merkezde.
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+            <div className="relative sm:w-64">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/60" />
+              <Input
+                placeholder="Ders veya raf ara..."
+                value={localSearchQuery}
+                onChange={(e) => setLocalSearchQuery(e.target.value)}
+                className="pl-10 rounded-xl h-10 bg-white/15 border-white/20 text-white placeholder:text-white/65 backdrop-blur-md"
+              />
+            </div>
+            <Button onClick={() => handleOpenForm(null)} className="rounded-xl bg-white text-rose-700 hover:bg-rose-50 font-black h-10 px-4 shadow-md">
+              <Plus className="w-4 h-4 mr-1" /> Yeni Liste
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      {/* ── KPI PULSE STRIP ── */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-rose-500/12 text-rose-500 flex items-center justify-center shrink-0">
+            <Youtube className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Liste</p>
+            <p className="text-2xl font-black text-foreground leading-tight mt-0.5">{stats.playlistCount}</p>
+          </div>
+        </div>
+        <div className="rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-indigo-500/12 text-primary flex items-center justify-center shrink-0">
+            <PlayCircle className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">İzlenen</p>
+            <p className="text-2xl font-black text-foreground leading-tight mt-0.5">
+              {stats.totalCompleted}<span className="text-xs font-bold text-muted-foreground">/{stats.totalAssigned}</span>
+            </p>
+          </div>
+        </div>
+        <div className="rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-amber-500/12 text-amber-500 flex items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Kalan</p>
+            <p className="text-2xl font-black text-foreground leading-tight mt-0.5">{stats.remaining}</p>
+          </div>
+        </div>
+        <div className="rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
+            <Trophy className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">İlerleme</p>
+            <p className="text-2xl font-black text-foreground leading-tight mt-0.5">%{stats.percentage}</p>
+          </div>
+        </div>
+      </section>
+
+      {/* ── VIEW TABS + MEMBER SCOPE CHIPS ── */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="inline-flex p-1.5 rounded-2xl bg-card border border-border shadow-sm self-start">
+          {([
+            { id: "videos", label: "Arşiv", icon: PlayCircle },
+            { id: "planning", label: "Planlama", icon: CalendarDays },
+            { id: "management", label: "Kategoriler", icon: Layers },
+          ] as const).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setView(tab.id)}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all",
+                view === tab.id
+                  ? "bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <tab.icon className="w-4 h-4" />
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-      {view === 'videos' && (
-        <div className="flex flex-col gap-8 animate-in fade-in duration-500">
-            {selectedMemberId && (
-                <div className="bg-white rounded-2xl p-6 border border-slate-200 flex items-center justify-between shadow-md">
-                    <div className="flex items-center gap-4">
-                        <div className="p-3 bg-emerald-50 rounded-full border border-emerald-100 text-emerald-600">
-                            <Trophy className="w-6 h-6" />
-                        </div>
-                        <div>
-                            <div className="text-xs font-bold text-slate-500 uppercase tracking-widest">Genel Başarı</div>
-                            <div className="text-3xl font-bold text-slate-800 mt-1 flex items-baseline gap-2">
-                                %{stats.percentage}
-                                <span className="text-sm font-medium text-slate-400">Tamamlandı</span>
-                            </div>
-                            <div className="text-sm font-medium text-slate-500 mt-1">
-                                <span className="text-emerald-600 font-bold">{stats.totalCompleted}</span>
-                                <span className="mx-1">/</span>
-                                <span className="text-slate-900 font-bold">{stats.totalAssigned}</span> Video
-                            </div>
-                        </div>
-                    </div>
-                    <div className="text-right hidden sm:block">
-                        <div className="text-sm text-slate-500">{stats.totalCompleted} / {stats.totalAssigned} Video</div>
-                        <Progress value={stats.percentage} className="w-32 h-2 mt-2 bg-slate-100" indicatorClassName="bg-emerald-500" />
-                    </div>
-                </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setSelectedMemberId("shared")}
+            className={cn(
+              "px-3.5 py-1.5 rounded-xl text-xs font-bold border shrink-0 transition-all",
+              selectedMemberId === "shared"
+                ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent"
+                : "bg-card text-muted-foreground border-border hover:text-foreground"
             )}
-            <VideoShelf videos={filteredVideos} onEdit={handleOpenForm} onDelete={handleDeleteVideo} />
-            <div className="fixed bottom-24 right-6 md:bottom-8 z-50">
-                <Button 
-                    className="rounded-full h-14 px-6 bg-rose-600 text-white shadow-2xl shadow-rose-900/30 hover:bg-rose-700 hover:scale-105 transition-all border-2 border-white font-bold"
-                    onClick={() => handleOpenForm(null)}
+          >
+            Tümü
+          </button>
+          {familyMembers.map((member) => (
+            <button
+              key={member.id}
+              type="button"
+              onClick={() => setSelectedMemberId(member.id)}
+              className={cn(
+                "flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border font-bold text-xs shrink-0 transition-all",
+                selectedMemberId === member.id
+                  ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent"
+                  : "bg-card text-foreground border-border hover:bg-secondary/70"
+              )}
+            >
+              <span className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black text-white" style={{ backgroundColor: member.color || "#e11d48" }}>
+                {member.name[0]}
+              </span>
+              {member.name.split(" ")[0]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ── ARCHIVE VIEW ── */}
+      {view === "videos" && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex p-1 rounded-xl bg-secondary border border-border">
+                {([
+                  { key: "all", label: "Tümü" },
+                  { key: "watching", label: "İzleniyor" },
+                  { key: "completed", label: "Bitti" },
+                ] as const).map((st) => (
+                  <button
+                    key={st.key}
+                    type="button"
+                    onClick={() => setStatusFilter(st.key)}
+                    className={cn("px-3 py-1 rounded-lg text-xs font-bold transition-all", statusFilter === st.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTag("all")}
+                  className={cn("px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 transition-all", selectedTag === "all" ? "bg-rose-600 text-white border-rose-600" : "bg-card text-muted-foreground border-border hover:text-foreground")}
                 >
-                    <Plus className="h-5 w-5 mr-2" /> Yeni Liste
-                </Button>
+                  Tüm Raflar
+                </button>
+                {allTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setSelectedTag(tag)}
+                    className={cn("px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 transition-all", selectedTag === tag ? "bg-rose-600 text-white border-rose-600" : "bg-card text-muted-foreground border-border hover:text-foreground")}
+                  >
+                    #{tag}
+                  </button>
+                ))}
+              </div>
             </div>
-        </div>
-      )}
 
-      {view === 'planning' && (
-          <div className="animate-in slide-in-from-right-10 duration-500">
-              <PlanningModule videos={filteredVideos} />
+            <div className="inline-flex p-1 rounded-xl bg-card border border-border shadow-sm">
+              <button
+                type="button"
+                onClick={() => setLayout("grid")}
+                className={cn("p-1.5 rounded-lg transition-all", layout === "grid" ? "bg-rose-600 text-white" : "text-muted-foreground")}
+                title="Kart Izgarası"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayout("shelves")}
+                className={cn("p-1.5 rounded-lg transition-all", layout === "shelves" ? "bg-rose-600 text-white" : "text-muted-foreground")}
+                title="Raf Görünümü"
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-      )}
 
-      {view === 'management' && (
-        <div className="space-y-6 animate-in fade-in duration-500">
-            <Card className={cn(themeColors.CARD_BG)}>
-                <CardHeader className="flex flex-row items-center justify-between border-b border-slate-100 pb-4">
-                    <div>
-                        <CardTitle className={cn("text-xl font-bold", themeColors.TEXT_MAIN)}>Kategori Yönetimi</CardTitle>
-                        <CardDescription className={themeColors.TEXT_MUTED}>Video dersler için kategori etiketlerini düzenleyin.</CardDescription>
-                    </div>
-                    <Button onClick={() => handleOpenShelfDialog(null)} className={cn("rounded-full", themeColors.BUTTON_GLASS)}>
-                        <PlusCircle className="mr-2 h-4 w-4"/> Yeni Ekle
-                    </Button>
-                </CardHeader>
-                <CardContent className="pt-6">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {allTags.map((tag, index) => {
-                             const color = brightColors[index % brightColors.length];
-                             return (
-                                <div key={tag} className={cn("flex items-center justify-between p-4 rounded-xl border bg-gradient-to-br transition-all hover:scale-[1.01] hover:shadow-sm", color.gradient)}>
-                                    <div className="flex items-center gap-3">
-                                        <FolderOpen className="h-5 w-5 opacity-70" />
-                                        <p className="font-bold text-sm">{tag}</p>
-                                    </div>
-                                    <div className="flex items-center gap-1">
-                                        <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-white/50 text-slate-600 hover:text-slate-900 rounded-full" onClick={() => handleOpenShelfDialog(tag)}>
-                                            <Edit className="w-4 h-4"/>
-                                        </Button>
-                                        <AlertDialog>
-                                            <AlertDialogTrigger asChild>
-                                                <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-rose-100 text-rose-500 hover:text-rose-700 rounded-full">
-                                                    <Trash2 className="w-4 h-4"/>
-                                                </Button>
-                                            </AlertDialogTrigger>
-                                            <AlertDialogContent className="bg-white border-slate-200 text-slate-900">
-                                                <AlertDialogHeader>
-                                                    <AlertDialogTitle>Kategoriyi Sil</AlertDialogTitle>
-                                                    <AlertDialogDescription className="text-slate-500">"{tag}" kategorisi silinecek. Emin misiniz?</AlertDialogDescription>
-                                                </AlertDialogHeader>
-                                                <AlertDialogFooter>
-                                                    <AlertDialogCancel className="bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-600">İptal</AlertDialogCancel>
-                                                    <AlertDialogAction onClick={() => handleDeleteShelf(tag)} className="bg-rose-600 hover:bg-rose-700 text-white">Sil</AlertDialogAction>
-                                                </AlertDialogFooter>
-                                            </AlertDialogContent>
-                                        </AlertDialog>
-                                    </div>
-                                </div>
-                            )
-                        })}
-                    </div>
-                </CardContent>
-            </Card>
+          <VideoShelf videos={filteredVideos} onEdit={handleOpenForm} onDelete={handleDeleteVideo} layout={layout} familyMembers={familyMembers} />
         </div>
       )}
 
-       <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-          <DialogContent className="sm:max-w-lg rounded-3xl bg-white border-slate-200 text-slate-900 max-h-[90vh] overflow-y-auto shadow-2xl">
-            <DialogHeader>
-                <DialogTitle className="text-xl font-bold flex items-center gap-2">
-                    {editingVideo ? <Edit className="w-5 h-5 text-blue-500" /> : <Youtube className="w-5 h-5 text-rose-500" />}
-                    {editingVideo ? 'Video Kaydını Düzenle' : 'Yeni Video Listesi'}
-                </DialogTitle>
-            </DialogHeader>
-             <div className="text-slate-900 [&_label]:text-slate-700 [&_input]:bg-slate-50 [&_input]:border-slate-200 [&_input]:text-slate-900 [&_select]:bg-slate-50 [&_select]:border-slate-200">
-                <NewVideoForm 
-                    onSubmit={handleAddOrUpdateVideo}
-                    initialData={editingVideo}
-                    existingTags={allTags}
-                    familyMembers={familyMembers}
-                />
+      {view === "planning" && <PlanningModule videos={filteredVideos} />}
+
+      {view === "management" && (
+        <div className="rounded-[2rem] border border-border bg-card shadow-sm overflow-hidden">
+          <div className="p-6 flex flex-wrap items-center justify-between gap-3 border-b border-border">
+            <div>
+              <h2 className="text-xl font-black text-foreground">Kategori Yönetimi</h2>
+              <p className="text-xs sm:text-sm text-muted-foreground">Video ders raflarını ekleyin, düzenleyin veya silin.</p>
             </div>
-          </DialogContent>
+            <Button
+              onClick={() => { shelfFormMethods.reset({ name: "" }); setEditingShelf({ originalName: "", isNew: true }); }}
+              className="rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white font-bold"
+            >
+              <PlusCircle className="mr-2 h-4 w-4" /> Yeni Raf
+            </Button>
+          </div>
+          <div className="p-6">
+            {allTags.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-8">Henüz kategori eklenmedi.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {allTags.map((tag, idx) => {
+                  const accent = SHELF_ACCENTS[idx % SHELF_ACCENTS.length];
+                  return (
+                    <div key={tag} className="flex items-center justify-between p-4 rounded-2xl border border-border bg-secondary/40">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center shrink-0", accent.soft, accent.text)}>
+                          <FolderOpen className="h-4 w-4" />
+                        </div>
+                        <p className="font-black text-sm text-foreground truncate">{tag}</p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 rounded-lg"
+                          onClick={() => { shelfFormMethods.reset({ name: tag }); setEditingShelf({ originalName: tag, isNew: false }); }}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 rounded-lg text-rose-500 hover:bg-rose-500/10"
+                          onClick={() => deleteTag("videoTags", tag, "video")}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+        <DialogContent className="sm:max-w-lg rounded-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-black flex items-center gap-2">
+              {editingVideo ? <Edit className="w-5 h-5 text-primary" /> : <Youtube className="w-5 h-5 text-rose-500" />}
+              {editingVideo ? "Video Kaydını Düzenle" : "Yeni Video Listesi"}
+            </DialogTitle>
+          </DialogHeader>
+          <NewVideoForm onSubmit={handleAddOrUpdateVideo} initialData={editingVideo} existingTags={allTags} familyMembers={familyMembers} />
+        </DialogContent>
       </Dialog>
-      
-        <Dialog open={!!editingShelf} onOpenChange={(open) => !open && setEditingShelf(null)}>
-            <DialogContent className="sm:max-w-md rounded-3xl bg-white border-slate-200 text-slate-900 shadow-xl">
-                <DialogHeader>
-                    <DialogTitle>{editingShelf?.isNew ? "Yeni Kategori" : "Kategoriyi Düzenle"}</DialogTitle>
-                </DialogHeader>
-                <Form {...shelfFormMethods}>
-                    <form onSubmit={shelfFormMethods.handleSubmit(handleShelfFormSubmit)} id="shelf-form" className="space-y-4 pt-2">
-                         <FormField
-                            control={shelfFormMethods.control}
-                            name="name"
-                            render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel className="text-slate-600 font-bold text-xs uppercase tracking-wider">Kategori Adı</FormLabel>
-                                    <FormControl>
-                                        <Input {...field} placeholder="örn: Matematik" className="bg-slate-50 border-slate-200 text-slate-900 rounded-xl h-12 focus:border-rose-500 transition-all"/>
-                                    </FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )}
-                        />
-                    </form>
-                </Form>
-                <DialogFooter className="gap-2">
-                    <Button variant="ghost" onClick={() => setEditingShelf(null)} className="text-slate-500 hover:text-slate-900 hover:bg-slate-100">İptal</Button>
-                    <Button type="submit" form="shelf-form" className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl">Kaydet</Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    </div>
+
+      <Dialog open={!!editingShelf} onOpenChange={(open) => !open && setEditingShelf(null)}>
+        <DialogContent className="sm:max-w-md rounded-3xl">
+          <DialogHeader>
+            <DialogTitle className="font-black">{editingShelf?.isNew ? "Yeni Kategori" : "Kategoriyi Düzenle"}</DialogTitle>
+          </DialogHeader>
+          <Form {...shelfFormMethods}>
+            <form onSubmit={shelfFormMethods.handleSubmit(handleShelfFormSubmit)} id="shelf-form" className="space-y-4 pt-2">
+              <FormField
+                control={shelfFormMethods.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-bold uppercase tracking-wider">Kategori Adı</FormLabel>
+                    <FormControl>
+                      <Input {...field} placeholder="örn: Matematik" className="rounded-xl h-11" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </form>
+          </Form>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setEditingShelf(null)}>İptal</Button>
+            <Button type="submit" form="shelf-form" className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl">Kaydet</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

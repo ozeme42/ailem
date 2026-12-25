@@ -5,10 +5,10 @@ import Link from "next/link";
 import {
   Plus, Search, X, Trophy, Target, Star,
   LayoutGrid, Check, Edit, Trash2, MoreHorizontal, ArrowLeft,
-  BookOpen, ChevronDown, Sparkles, AlertTriangle, RotateCcw, Award
+  BookOpen, ChevronDown, Sparkles, AlertTriangle, RotateCcw, Award, Printer, FileSpreadsheet, ChevronLeft, ChevronRight, CalendarDays
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { format, subDays, startOfDay } from "date-fns";
+import { format, subDays, startOfDay, addWeeks, addMonths } from "date-fns";
 import { tr } from "date-fns/locale";
 
 import { useAuth } from "@/components/auth-provider";
@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { ToastAction } from "@/components/ui/toast";
 import { NewTaskForm } from "@/components/new-task-form";
 import { HabitTrackerCard } from "@/components/habit-tracker-card";
-import { Task, MemorizationItem, MemorizationProgress, PrayerProgress } from "@/lib/data";
+import { Task, MemorizationItem, MemorizationProgress, PrayerProgress, getLevelInfo } from "@/lib/data";
 import {
   onTasksUpdate, addTask, updateTask, updateHabitCompletion, deleteTask,
   onMemorizationItemsUpdate, onMemorizationProgressUpdate, updateMemorizationProgress,
@@ -25,6 +25,16 @@ import {
   addBehaviorRecord, deleteBehaviorRecord
 } from "@/lib/dataService";
 import { useToast } from "@/hooks/use-toast";
+import { PageHeader } from "@/components/page-header";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import {
+  openTasksPrintWindow,
+  downloadTasksExcelCSV,
+  getPrintPeriodTitle,
+  getPrintPeriodDays,
+  type PrintPeriod,
+} from "@/lib/printTasksSheet";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -257,7 +267,7 @@ export default function TasksPage() {
   const [search, setSearch] = React.useState("");
   const [formOpen, setFormOpen] = React.useState(false);
   const [editTask, setEditTask] = React.useState<Task | null>(null);
-  const [tab, setTab] = React.useState<"tasks" | "habits">("tasks");
+  const [tab, setTab] = React.useState<"tasks" | "habits" | "leaderboard">("tasks");
   const [filter, setFilter] = React.useState<"pending" | "completed">("pending");
   const [mid, setMid] = React.useState<string | null>(null);
 
@@ -265,6 +275,30 @@ export default function TasksPage() {
   const [quickTitle, setQuickTitle] = React.useState("");
   const [quickStars, setQuickStars] = React.useState(2);
   const [savingQuick, setSavingQuick] = React.useState(false);
+
+  // Printable Excel-style matrix modal state
+  const [printOpen, setPrintOpen] = React.useState(false);
+  const [printPeriod, setPrintPeriod] = React.useState<PrintPeriod>("weekly");
+  const [printRefDate, setPrintRefDate] = React.useState<Date>(() => new Date());
+  const [printMemberIds, setPrintMemberIds] = React.useState<string[]>([]);
+  const [printAllMembers, setPrintAllMembers] = React.useState(true);
+  const [printIncludeHabits, setPrintIncludeHabits] = React.useState(true);
+  const [printIncludeTasks, setPrintIncludeTasks] = React.useState(true);
+  const [printIncludePrayers, setPrintIncludePrayers] = React.useState(false);
+  const [printPrefill, setPrintPrefill] = React.useState(false);
+  const [printBlankRows, setPrintBlankRows] = React.useState(3);
+
+  const openPrintDialog = (specificMemberId?: string | null) => {
+    const targetId = specificMemberId ?? mid;
+    if (targetId) {
+      setPrintAllMembers(false);
+      setPrintMemberIds([targetId]);
+    } else {
+      setPrintAllMembers(true);
+      setPrintMemberIds(familyMembers.map((m) => m.id));
+    }
+    setPrintOpen(true);
+  };
 
   // Store created behavior record IDs + metadata so Undo rolls back cleanly
   const sessionRecordsRef = React.useRef<Record<string, { id: string; memberId: string; stars: number; type: "positive" | "negative" }[]>>({});
@@ -636,46 +670,44 @@ export default function TasksPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans pb-32 md:pb-12">
-      <div className="sticky top-0 z-40 bg-white/90 dark:bg-slate-950/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/5">
-        <div className="max-w-5xl mx-auto px-4 md:px-6 pt-4 pb-3">
-          <div className="flex items-center gap-3 mb-3">
-            <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-full w-9 h-9 text-slate-500 hover:bg-slate-100">
-              <ArrowLeft className="w-5 h-5" />
+    <div className="space-y-6 pb-32 md:pb-12 font-sans">
+      <PageHeader title="Görevler & Yıldız Sistemi" className="bg-gradient-to-br from-[#090d16] via-[#1b1947] to-[#4f46e5] border border-white/10">
+        <div className="flex flex-col items-center gap-4">
+          <p className="text-xs font-bold uppercase tracking-widest text-indigo-100">{todayLabel}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <Button onClick={() => router.back()} className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md">
+              <ArrowLeft className="w-4 h-4 mr-1" /> Geri
             </Button>
-            <div className="flex-1">
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">{todayLabel}</p>
-              <h1 className="text-xl md:text-2xl font-black text-slate-900 dark:text-white leading-tight">Görevler & Yıldız Sistemi</h1>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-1.5 rounded-xl bg-orange-100 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300 text-xs font-bold">
-                🔥 {stats.habs} alışkanlık
+            <span className="px-3 py-1.5 rounded-xl bg-white/15 border border-white/20 text-white text-xs font-bold backdrop-blur">
+              🔥 {stats.habs} alışkanlık
+            </span>
+            <Link href="/rewards">
+              <span className="px-3 py-1.5 rounded-xl bg-amber-300/90 hover:bg-amber-300 text-amber-900 text-xs font-black flex items-center gap-1 cursor-pointer transition-colors shadow-sm">
+                ⭐ {stats.stars} Yıldız
               </span>
-              <Link href="/rewards">
-                <span className="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-xs font-black flex items-center gap-1 cursor-pointer transition-colors">
-                  ⭐ {stats.stars} Yıldız
-                </span>
-              </Link>
-              <Button onClick={() => { setEditTask(null); setFormOpen(true); }} className="hidden sm:flex rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-9 px-4 text-xs">
-                <Plus className="w-4 h-4 mr-1" /> Detaylı Görev
-              </Button>
-            </div>
+            </Link>
+            <Button onClick={() => openPrintDialog()} className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold backdrop-blur-md h-9 px-3.5 text-xs">
+              <Printer className="w-3.5 h-3.5 mr-1.5" /> Yazdır / Excel
+            </Button>
+            <Button onClick={() => { setEditTask(null); setFormOpen(true); }} className="rounded-xl bg-white text-indigo-700 hover:bg-white/90 font-black shadow-lg shadow-indigo-900/20 h-9 px-4 text-xs">
+              <Plus className="w-4 h-4 mr-1" /> Detaylı Görev
+            </Button>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <Input placeholder="Görev ara..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9 rounded-2xl h-10 bg-slate-100 dark:bg-slate-800 border-transparent focus-visible:ring-2 focus-visible:ring-indigo-400 text-sm" />
-              {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>}
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-center w-full">
+            <div className="relative flex-1 max-w-md mx-auto sm:mx-0 w-full">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/70" />
+              <Input placeholder="Görev ara..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9 rounded-xl h-10 bg-white/15 border-white/20 text-white placeholder:text-white/60 focus-visible:ring-2 focus-visible:ring-white/40 text-sm backdrop-blur-md" />
+              {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/70 hover:text-white"><X className="w-4 h-4" /></button>}
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              <button onClick={() => setMid(null)} className={cn("px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap", mid === null ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300")}>
+            <div className="flex items-center justify-center gap-1.5 overflow-x-auto pb-1 flex-wrap">
+              <button onClick={() => setMid(null)} className={cn("px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all", mid === null ? "bg-white text-indigo-700 shadow-md" : "bg-white/15 text-white border border-white/20 hover:bg-white/25")}>
                 Tümü
               </button>
               {familyMembers.map(m => (
-                <button key={m.id} onClick={() => setMid(m.id)} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap", mid === m.id ? "text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300")} style={mid === m.id ? { backgroundColor: m.color || "#6366f1" } : {}}>
-                  <span className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-black text-white" style={{ backgroundColor: m.color || "#6366f1" }}>{m.name[0]}</span>
+                <button key={m.id} onClick={() => setMid(m.id)} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border border-white/20", mid === m.id ? "text-white shadow-md" : "bg-white/15 text-white hover:bg-white/25")} style={mid === m.id ? { backgroundColor: m.color || "#6366f1" } : {}}>
+                  <span className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-black text-white bg-black/20">{m.name[0]}</span>
                   <span>{m.name}</span>
                   <span className="opacity-75 text-[10px]">({m.starBalance ?? 0}⭐)</span>
                 </button>
@@ -683,23 +715,24 @@ export default function TasksPage() {
             </div>
           </div>
         </div>
+      </PageHeader>
 
-        <div className="max-w-5xl mx-auto px-4 md:px-6">
-          <div className="flex gap-1 border-b border-slate-200 dark:border-white/10">
-            {[
-              { key: "tasks", lbl: "Görevler", cnt: pt.length + pMod.length, em: "✅" },
-              { key: "habits", lbl: "Alışkanlıklar & Seriler", cnt: habits.length, em: "🔥" }
-            ].map(t => (
-              <button key={t.key} onClick={() => setTab(t.key as "tasks" | "habits")} className={cn("flex items-center gap-2 px-4 py-3 text-sm font-bold transition-all border-b-2 -mb-[2px]", tab === t.key ? "border-indigo-500 text-indigo-600 dark:text-indigo-400" : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>
-                <span>{t.em}</span>{t.lbl}
-                {t.cnt > 0 && <span className={cn("px-1.5 py-0.5 rounded-lg text-[10px] font-black", tab === t.key ? "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300" : "bg-slate-100 dark:bg-slate-800 text-slate-500")}>{t.cnt}</span>}
-              </button>
-            ))}
-          </div>
+      <div className="max-w-5xl mx-auto w-full">
+        <div className="flex gap-1 border-b border-slate-200 dark:border-white/10 overflow-x-auto">
+          {[
+            { key: "tasks", lbl: "Görevler", cnt: pt.length + pMod.length, em: "✅" },
+            { key: "habits", lbl: "Alışkanlıklar & Seriler", cnt: habits.length, em: "🔥" },
+            { key: "leaderboard", lbl: "Yıldız Sıralaması", cnt: familyMembers.length, em: "🏆" }
+          ].map(t => (
+            <button key={t.key} onClick={() => setTab(t.key as "tasks" | "habits" | "leaderboard")} className={cn("flex items-center gap-2 px-4 py-3 text-sm font-bold transition-all border-b-2 -mb-[2px] shrink-0", tab === t.key ? "border-indigo-500 text-indigo-600 dark:text-indigo-400" : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>
+              <span>{t.em}</span>{t.lbl}
+              {t.cnt > 0 && <span className={cn("px-1.5 py-0.5 rounded-lg text-[10px] font-black", tab === t.key ? "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300" : "bg-slate-100 dark:bg-slate-800 text-slate-500")}>{t.cnt}</span>}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 md:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="max-w-5xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT MAIN COLUMN */}
         <div className="lg:col-span-8 space-y-5">
           {/* Quick Inline Add Bar (with Star Reward Selector) */}
@@ -858,6 +891,63 @@ export default function TasksPage() {
               )}
             </div>
           )}
+
+          {tab === "leaderboard" && (
+            <div className="space-y-3">
+              {[...familyMembers]
+                .sort((a, b) => (b.starBalance ?? 0) - (a.starBalance ?? 0))
+                .map((m, idx) => {
+                  const lvl = getLevelInfo(m.totalStarsEarned ?? m.starBalance ?? 0);
+                  const memberDone = tasks.filter((t) => !t.isRecurring && t.completed && t.assigneeId === m.id).length;
+                  const memberBestStreak = tasks
+                    .filter((t) => t.isRecurring && t.assigneeId === m.id)
+                    .reduce((mx, h) => Math.max(mx, h.bestStreak || h.streak || 0), 0);
+                  return (
+                    <div
+                      key={m.id}
+                      className={cn(
+                        "rounded-3xl border p-4 flex items-center justify-between gap-4 transition-all",
+                        idx === 0
+                          ? "bg-gradient-to-r from-amber-500/15 via-yellow-500/10 to-orange-500/15 border-amber-400/50 shadow-md"
+                          : "bg-white dark:bg-slate-900 border-slate-200 dark:border-white/10"
+                      )}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <span
+                          className={cn(
+                            "w-9 h-9 rounded-full flex items-center justify-center font-black text-sm shrink-0",
+                            idx === 0
+                              ? "bg-amber-400 text-white shadow"
+                              : idx === 1
+                              ? "bg-slate-300 text-slate-800"
+                              : idx === 2
+                              ? "bg-orange-400 text-white"
+                              : "bg-slate-100 dark:bg-slate-800 text-slate-500"
+                          )}
+                        >
+                          #{idx + 1}
+                        </span>
+                        <Avatar className="w-11 h-11 border-2 border-white dark:border-slate-700 shrink-0">
+                          <AvatarFallback style={{ backgroundColor: m.color || "#6366f1" }} className="text-white font-black">
+                            {m.name[0]}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <p className="font-black text-base text-slate-900 dark:text-white truncate">{m.name}</p>
+                          <p className="text-xs font-bold text-slate-500">
+                            {lvl.emoji} {lvl.label} · ✅ {memberDone} görev · 🔥 {memberBestStreak}g seri
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-col items-end shrink-0">
+                        <span className="text-lg font-black text-amber-500">⭐ {m.starBalance ?? 0}</span>
+                        <span className="text-[11px] font-bold text-purple-500">🏅 {m.stickerBalance ?? 0} etiket</span>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </div>
 
         {/* RIGHT SIDEBAR COLUMN (Templates + Star Leaderboard) */}
@@ -924,6 +1014,293 @@ export default function TasksPage() {
       <button onClick={() => { setEditTask(null); setFormOpen(true); }} className="sm:hidden fixed bottom-24 right-5 z-50 w-14 h-14 bg-indigo-600 text-white rounded-[1.5rem] shadow-xl shadow-indigo-500/30 flex items-center justify-center active:scale-95 transition-all hover:bg-indigo-700">
         <Plus className="w-7 h-7" />
       </button>
+
+      {/* ── PRINT / EXCEL MATRIX DIALOG ── */}
+      <Dialog open={printOpen} onOpenChange={setPrintOpen}>
+        <DialogContent className="max-w-3xl w-[95vw] max-h-[90vh] overflow-y-auto rounded-[2rem] bg-card border-border p-6">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-black flex items-center gap-2 text-foreground">
+              <FileSpreadsheet className="w-5 h-5 text-emerald-500" />
+              Yazdırılabilir Görev &amp; Alışkanlık Çizelgesi
+            </DialogTitle>
+            <DialogDescription>
+              Haftalık veya aylık Excel tarzı işaretlenebilir çizelgeyi kişiye özel ya da tüm aile için yazdırın veya CSV olarak indirin.
+            </DialogDescription>
+          </DialogHeader>
+
+          {(() => {
+            const targetMembers = printAllMembers
+              ? familyMembers
+              : familyMembers.filter((m) => printMemberIds.includes(m.id));
+            const previewDays = getPrintPeriodDays(printPeriod, printRefDate);
+            const periodLabel = getPrintPeriodTitle(printPeriod, printRefDate);
+            const printOpts = {
+              period: printPeriod,
+              referenceDate: printRefDate,
+              members: targetMembers,
+              tasks,
+              prayerProgress: pp,
+              includeHabits: printIncludeHabits,
+              includeOneOffTasks: printIncludeTasks,
+              includePrayers: printIncludePrayers,
+              prefillCompleted: printPrefill,
+              extraBlankRows: printBlankRows,
+              familyTitle: "AİLEM YAŞAM ASİSTANI",
+            };
+            const previewMember = targetMembers[0];
+            const previewRows = previewMember
+              ? [
+                  ...(printIncludeHabits ? tasks.filter((t) => t.assigneeId === previewMember.id && t.isRecurring) : []),
+                  ...(printIncludeTasks ? tasks.filter((t) => t.assigneeId === previewMember.id && !t.isRecurring) : []),
+                ].slice(0, 5)
+              : [];
+
+            return (
+              <div className="space-y-5 pt-2">
+                {/* 1. Dönem & Tarih Seçimi */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Çizelge Dönemi</span>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-secondary border border-border">
+                      <button
+                        type="button"
+                        onClick={() => setPrintPeriod("weekly")}
+                        className={cn(
+                          "py-2 rounded-xl text-xs font-bold transition-all",
+                          printPeriod === "weekly" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+                        )}
+                      >
+                        Haftalık (7 gün)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrintPeriod("monthly")}
+                        className={cn(
+                          "py-2 rounded-xl text-xs font-bold transition-all",
+                          printPeriod === "monthly" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+                        )}
+                      >
+                        Aylık (Yatay A4)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Tarih Aralığı</span>
+                    <div className="flex items-center justify-between gap-2 p-1.5 rounded-2xl bg-secondary border border-border">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 rounded-xl"
+                        onClick={() => setPrintRefDate((d) => (printPeriod === "weekly" ? addWeeks(d, -1) : addMonths(d, -1)))}
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </Button>
+                      <span className="text-xs font-black text-foreground capitalize flex items-center gap-1.5">
+                        <CalendarDays className="w-3.5 h-3.5 text-primary" />
+                        {periodLabel}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 rounded-xl"
+                        onClick={() => setPrintRefDate((d) => (printPeriod === "weekly" ? addWeeks(d, 1) : addMonths(d, 1)))}
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Kişi Seçimi */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Kişi Seçimi</span>
+                    <span className="text-[11px] font-bold text-primary">
+                      {targetMembers.length} kişi • her kişi ayrı sayfa
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrintAllMembers(true);
+                        setPrintMemberIds(familyMembers.map((m) => m.id));
+                      }}
+                      className={cn(
+                        "px-3.5 py-2 rounded-xl text-xs font-bold border transition-all",
+                        printAllMembers
+                          ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow-sm"
+                          : "bg-background text-foreground border-border hover:bg-secondary"
+                      )}
+                    >
+                      Tüm Aile ({familyMembers.length})
+                    </button>
+                    {familyMembers.map((m) => {
+                      const checked = !printAllMembers && printMemberIds.includes(m.id);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            if (printAllMembers) {
+                              setPrintAllMembers(false);
+                              setPrintMemberIds([m.id]);
+                            } else {
+                              setPrintMemberIds((prev) =>
+                                prev.includes(m.id) ? prev.filter((id) => id !== m.id) : [...prev, m.id]
+                              );
+                            }
+                          }}
+                          className={cn(
+                            "flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl text-xs font-bold border transition-all",
+                            checked
+                              ? "border-primary bg-indigo-50/80 dark:bg-indigo-500/15 text-primary ring-2 ring-primary/20"
+                              : "bg-background text-foreground border-border hover:bg-secondary"
+                          )}
+                        >
+                          <span
+                            className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black text-white"
+                            style={{ backgroundColor: m.color || "#4f46e5" }}
+                          >
+                            {m.name[0]}
+                          </span>
+                          {m.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 3. İçerik Seçenekleri */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-secondary/50 border border-border">
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                    <span>🔥 Alışkanlıklar</span>
+                    <Switch checked={printIncludeHabits} onCheckedChange={setPrintIncludeHabits} />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                    <span>📌 Tek Seferlik Görevler</span>
+                    <Switch checked={printIncludeTasks} onCheckedChange={setPrintIncludeTasks} />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                    <span>🕌 5 Vakit Namaz Satırları</span>
+                    <Switch checked={printIncludePrayers} onCheckedChange={setPrintIncludePrayers} />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                    <span>✓ Mevcut İşaretleri Doldur</span>
+                    <Switch checked={printPrefill} onCheckedChange={setPrintPrefill} />
+                  </label>
+                  <div className="sm:col-span-2 flex items-center justify-between gap-2 pt-2 border-t border-border">
+                    <span className="text-xs font-bold">Elle yazmak için boş ek satır:</span>
+                    <div className="flex gap-1.5">
+                      {[0, 3, 5, 8].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setPrintBlankRows(n)}
+                          className={cn(
+                            "px-2.5 py-1 rounded-lg text-xs font-black border",
+                            printBlankRows === n
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-card text-foreground border-border"
+                          )}
+                        >
+                          +{n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Mini Excel Tablo Önizleme */}
+                {previewMember && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">
+                      Önizleme — {previewMember.name} ({previewDays.length} gün)
+                    </span>
+                    <div className="rounded-xl border border-border overflow-x-auto bg-white text-slate-900">
+                      <table className="w-full border-collapse text-[10px]">
+                        <thead>
+                          <tr className="bg-slate-800 text-white">
+                            <th className="border border-slate-600 px-2 py-1.5 text-left min-w-[130px]">Görev / Alışkanlık</th>
+                            <th className="border border-slate-600 px-1.5 py-1.5 text-center w-8">⭐</th>
+                            {previewDays.slice(0, printPeriod === "weekly" ? 7 : 14).map((d) => (
+                              <th key={d.toISOString()} className="border border-slate-600 px-1 py-1 text-center min-w-[24px]">
+                                {format(d, "d")}
+                              </th>
+                            ))}
+                            {printPeriod === "monthly" && (
+                              <th className="border border-slate-600 px-1.5 py-1 text-center">…</th>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {previewRows.length === 0 ? (
+                            <tr>
+                              <td colSpan={18} className="px-3 py-3 text-center text-slate-500 italic">
+                                Boş şablon / elle yazılabilir satırlarla yazdırılacak.
+                              </td>
+                            </tr>
+                          ) : (
+                            previewRows.map((row, idx) => (
+                              <tr key={row.id} className={idx % 2 === 1 ? "bg-slate-50" : ""}>
+                                <td className="border border-slate-300 px-2 py-1 font-bold truncate max-w-[150px]">{row.title}</td>
+                                <td className="border border-slate-300 px-1 py-1 text-center text-amber-700 font-bold">+{getTaskStars(row)}</td>
+                                {previewDays.slice(0, printPeriod === "weekly" ? 7 : 14).map((d) => (
+                                  <td key={d.toISOString()} className="border border-slate-300 px-1 py-1 text-center">
+                                    <span className="inline-block w-3 h-3 border border-slate-500 rounded-[2px]" />
+                                  </td>
+                                ))}
+                                {printPeriod === "monthly" && (
+                                  <td className="border border-slate-300 px-1 py-1 text-center text-slate-400">…</td>
+                                )}
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                <DialogFooter className="flex-col sm:flex-row gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={targetMembers.length === 0}
+                    onClick={() => {
+                      downloadTasksExcelCSV(printOpts);
+                      toast({ title: "Excel (.csv) indirildi", description: "Microsoft Excel veya Google E-Tablolar ile açabilirsiniz." });
+                    }}
+                    className="rounded-xl font-bold border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 mr-1.5" /> Excel (.csv) İndir
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={targetMembers.length === 0}
+                    onClick={() => {
+                      const ok = openTasksPrintWindow(printOpts);
+                      if (!ok) {
+                        toast({
+                          title: "Açılır pencere engellendi",
+                          description: "Yazdırma penceresi için tarayıcı iznini açın.",
+                          variant: "destructive",
+                        });
+                      }
+                    }}
+                    className="rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] hover:from-[#4338ca] hover:to-[#6d28d9] text-white font-black shadow-md shadow-indigo-500/20"
+                  >
+                    <Printer className="w-4 h-4 mr-1.5" /> Yazdır / PDF Kaydet
+                  </Button>
+                </DialogFooter>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
 
       {formOpen && (
         <div className="fixed inset-x-0 top-0 bottom-16 sm:inset-0 z-[60] flex items-end sm:items-center justify-center">

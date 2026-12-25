@@ -13,6 +13,7 @@ import { Play, Pause, RefreshCw, Settings, Plus, Trash2, Check, Expand, Shrink, 
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { PageHeader } from "@/components/page-header";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { onAmbientSoundsUpdate } from "@/lib/dataService";
 import { AmbientSound } from "@/lib/data";
@@ -53,6 +54,7 @@ export function PomodoroClient() {
     const router = useRouter();
     
     const [mode, setMode] = React.useState<TimerMode>('pomodoro');
+    const [focusMinutes, setFocusMinutes] = React.useState<number>(25);
     const [timeLeft, setTimeLeft] = React.useState(defaultDurations.pomodoro);
     const [isActive, setIsActive] = React.useState(false);
     const [projects, setProjects] = React.useState<PomodoroProject[]>([]);
@@ -63,6 +65,7 @@ export function PomodoroClient() {
     const [isFullScreen, setIsFullScreen] = React.useState(false);
     const [ambientSounds, setAmbientSounds] = React.useState<AmbientSound[]>([]);
     const [selectedSoundId, setSelectedSoundId] = React.useState<string | null>(null);
+    const [audioVolume, setAudioVolume] = React.useState<number>(0.7);
     const [timerStyle, setTimerStyle] = React.useState<TimerStyle>('circle');
     const audioRef = React.useRef<HTMLAudioElement | null>(null);
 
@@ -87,9 +90,16 @@ export function PomodoroClient() {
 
     const switchMode = React.useCallback((newMode: TimerMode) => {
         setMode(newMode);
-        setTimeLeft(defaultDurations[newMode]);
+        setTimeLeft(newMode === 'pomodoro' ? focusMinutes * 60 : defaultDurations[newMode]);
         setIsActive(false);
-    }, []);
+    }, [focusMinutes]);
+
+    const selectFocusPreset = (mins: number) => {
+        setFocusMinutes(mins);
+        setMode('pomodoro');
+        setTimeLeft(mins * 60);
+        setIsActive(false);
+    };
 
     const handleTimerEnd = React.useCallback(() => {
         setIsActive(false);
@@ -108,13 +118,14 @@ export function PomodoroClient() {
 
         if (mode === 'pomodoro' && user) {
             const newSessionCount = completedSessionsToday + 1;
+            const sessionSeconds = focusMinutes * 60;
             if (selectedProjectId) {
                  addPomodoroSession({
                     projectId: selectedProjectId,
                     memberId: user.uid,
-                    startTime: new Date(Date.now() - defaultDurations.pomodoro * 1000).toISOString(),
+                    startTime: new Date(Date.now() - sessionSeconds * 1000).toISOString(),
                     endTime: new Date().toISOString(),
-                    durationSeconds: defaultDurations.pomodoro
+                    durationSeconds: sessionSeconds
                 });
             }
             if (newSessionCount % 4 === 0) {
@@ -125,7 +136,7 @@ export function PomodoroClient() {
         } else {
             switchMode('pomodoro');
         }
-    }, [mode, selectedProjectId, allSessions, toast, user, switchMode]);
+    }, [mode, focusMinutes, selectedProjectId, allSessions, toast, user, switchMode]);
 
     React.useEffect(() => {
         let interval: NodeJS.Timeout | null = null;
@@ -149,10 +160,17 @@ export function PomodoroClient() {
             if (sound && isActive) {
                 audioRef.current.src = sound.url;
                 audioRef.current.loop = sound.loop;
+                audioRef.current.volume = audioVolume;
                 audioRef.current.play().catch(e => console.error("Error playing audio:", e));
             }
         }
-    }, [selectedSoundId, ambientSounds, isActive]);
+    }, [selectedSoundId, ambientSounds, isActive, audioVolume]);
+
+    React.useEffect(() => {
+        if (audioRef.current) {
+            audioRef.current.volume = audioVolume;
+        }
+    }, [audioVolume]);
 
      React.useEffect(() => {
         audioRef.current = new Audio();
@@ -167,7 +185,7 @@ export function PomodoroClient() {
     
     const resetTimer = () => {
         setIsActive(false);
-        setTimeLeft(defaultDurations[mode]);
+        setTimeLeft(mode === 'pomodoro' ? focusMinutes * 60 : defaultDurations[mode]);
     }
     
     const handleAddProject = async () => {
@@ -211,7 +229,17 @@ export function PomodoroClient() {
         return stats;
     }, [allSessions]);
     
-    const totalDuration = defaultDurations[mode];
+    const todayStats = React.useMemo(() => {
+        const now = new Date();
+        const todaySessions = allSessions.filter((s) => {
+            const d = new Date(s.startTime);
+            return d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+        });
+        const mins = Math.round(todaySessions.reduce((sum, s) => sum + (s.durationSeconds || 0), 0) / 60);
+        return { count: todaySessions.length, mins };
+    }, [allSessions]);
+
+    const totalDuration = mode === 'pomodoro' ? focusMinutes * 60 : defaultDurations[mode];
     const progress = (1 - timeLeft / totalDuration) * 100;
     
     const activeProject = projects.find(p => p.id === selectedProjectId);
@@ -378,63 +406,91 @@ export function PomodoroClient() {
             </div>
 
             {/* HEADER */}
-            <div className={cn("sticky top-0 z-40 w-full transition-all duration-300", appColors.headerBg)}>
-                <div className="max-w-6xl mx-auto px-4 md:px-6 h-16 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <Button 
-                            onClick={() => router.push('/')} 
-                            variant="ghost" 
-                            size="icon"
-                            className="rounded-full bg-slate-100/50 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition-colors shrink-0 mr-1"
-                        >
-                            <ArrowLeft className="h-5 w-5" />
-                        </Button>
-                        <div className="bg-gradient-to-br from-indigo-500 to-purple-600 p-2 rounded-xl shadow-lg shadow-indigo-500/20">
-                            <TimerIcon className="w-5 h-5 text-white" />
-                        </div>
-                        <h1 className="text-lg font-black tracking-tight text-slate-900 dark:text-slate-100 hidden md:block">Pomodoro</h1>
-                    </div>
-
-                    {/* Mode Switcher - Header Center */}
-                    <div className="flex bg-slate-100/80 dark:bg-slate-900/50 p-1 rounded-full border border-slate-200 dark:border-white/5 backdrop-blur-md">
-                        <button onClick={() => switchMode('pomodoro')} className={cn("px-4 py-1.5 rounded-full text-xs font-bold transition-all", mode === 'pomodoro' ? appColors.activeModeFocus : appColors.inactiveMode)}>Odaklan</button>
-                        <button onClick={() => switchMode('shortBreak')} className={cn("px-4 py-1.5 rounded-full text-xs font-bold transition-all", mode === 'shortBreak' ? appColors.activeModeShortBreak : appColors.inactiveMode)}>Kısa Mola</button>
-                        <button onClick={() => switchMode('longBreak')} className={cn("px-4 py-1.5 rounded-full text-xs font-bold transition-all", mode === 'longBreak' ? appColors.activeModeLongBreak : appColors.inactiveMode)}>Uzun Mola</button>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        <Button variant="ghost" size="icon" className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white" onClick={() => setIsFullScreen(true)}>
-                            <Expand className="w-5 h-5" />
-                        </Button>
-                        <Button variant="ghost" size="icon" className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white" onClick={() => setIsProjectModalOpen(true)}>
-                            <LayoutGrid className="w-5 h-5" />
-                        </Button>
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
-                                    <Settings className="w-5 h-5" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="bg-white dark:bg-slate-900 border-slate-200 dark:border-white/10 text-slate-900 dark:text-slate-100 w-56 rounded-2xl shadow-xl">
-                                <DropdownMenuLabel className="font-bold">Görünüm</DropdownMenuLabel>
-                                <DropdownMenuSeparator className="bg-slate-100 dark:bg-white/10" />
-                                <DropdownMenuRadioGroup value={timerStyle} onValueChange={(v) => setTimerStyle(v as TimerStyle)}>
-                                    <DropdownMenuRadioItem value="circle" className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10">Dairesel</DropdownMenuRadioItem>
-                                    <DropdownMenuRadioItem value="bar" className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10">Çubuk</DropdownMenuRadioItem>
-                                    <DropdownMenuRadioItem value="hourglass" className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10">Kum Saati</DropdownMenuRadioItem>
-                                </DropdownMenuRadioGroup>
-                                <DropdownMenuSeparator className="bg-slate-100 dark:bg-white/10" />
-                                <DropdownMenuLabel className="font-bold">Sesler</DropdownMenuLabel>
-                                <DropdownMenuRadioGroup value={selectedSoundId || ''} onValueChange={setSelectedSoundId}>
-                                    {ambientSounds.map(sound => (
-                                        <DropdownMenuRadioItem key={sound.id} value={sound.id} className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10">{sound.name}</DropdownMenuRadioItem>
+            <div className="relative z-40 w-full px-4 sm:px-6 pt-4">
+                <div className="max-w-6xl mx-auto">
+                    <PageHeader title="Pomodoro" className="bg-gradient-to-br from-[#070b1a] via-[#1b1246] to-[#3b0a45] border border-white/10">
+                        <div className="flex flex-col items-center gap-4">
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                                <span className="px-3 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-black text-indigo-100">
+                                    🔥 Bugün: {todayStats.count} Seans · {todayStats.mins} dk
+                                </span>
+                            </div>
+                            <div className="flex items-center justify-center p-1 rounded-full border border-white/20 bg-white/15 backdrop-blur-md">
+                                <button onClick={() => switchMode('pomodoro')} className={cn("px-4 py-1.5 rounded-full text-xs font-bold transition-all", mode === 'pomodoro' ? "bg-white text-rose-600 shadow-md" : "text-white/80 hover:text-white hover:bg-white/10")}>Odaklan</button>
+                                <button onClick={() => switchMode('shortBreak')} className={cn("px-4 py-1.5 rounded-full text-xs font-bold transition-all", mode === 'shortBreak' ? "bg-white text-emerald-600 shadow-md" : "text-white/80 hover:text-white hover:bg-white/10")}>Kısa Mola</button>
+                                <button onClick={() => switchMode('longBreak')} className={cn("px-4 py-1.5 rounded-full text-xs font-bold transition-all", mode === 'longBreak' ? "bg-white text-sky-600 shadow-md" : "text-white/80 hover:text-white hover:bg-white/10")}>Uzun Mola</button>
+                            </div>
+                            {mode === 'pomodoro' && (
+                                <div className="flex items-center justify-center gap-1.5">
+                                    {[15, 25, 45, 60].map((m) => (
+                                        <button
+                                            key={m}
+                                            onClick={() => selectFocusPreset(m)}
+                                            className={cn(
+                                                "px-3 py-1 rounded-xl text-xs font-black border transition-all",
+                                                focusMinutes === m
+                                                    ? "bg-amber-400 text-slate-950 border-amber-300 shadow"
+                                                    : "bg-white/10 text-white border-white/20 hover:bg-white/20"
+                                            )}
+                                        >
+                                            {m} dk
+                                        </button>
                                     ))}
-                                </DropdownMenuRadioGroup>
-                                <DropdownMenuSeparator className="bg-slate-100 dark:bg-white/10" />
-                                <DropdownMenuItem onClick={() => setSelectedSoundId(null)} className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10 text-rose-600 dark:text-rose-400">Sesi Kapat</DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </div>
+                                </div>
+                            )}
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                                <Button onClick={() => router.push('/')} className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md">
+                                    <ArrowLeft className="w-4 h-4 mr-1" /> Ana Sayfa
+                                </Button>
+                                <Button variant="ghost" size="icon" className="rounded-xl bg-white/15 border border-white/20 text-white hover:bg-white/25 hover:text-white backdrop-blur-md" onClick={() => setIsFullScreen(true)}>
+                                    <Expand className="w-5 h-5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="rounded-xl bg-white/15 border border-white/20 text-white hover:bg-white/25 hover:text-white backdrop-blur-md" onClick={() => setIsProjectModalOpen(true)}>
+                                    <LayoutGrid className="w-5 h-5" />
+                                </Button>
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button variant="ghost" size="icon" className="rounded-xl bg-white/15 border border-white/20 text-white hover:bg-white/25 hover:text-white backdrop-blur-md">
+                                            <Settings className="w-5 h-5" />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end" className="bg-white dark:bg-slate-900 border-slate-200 dark:border-white/10 text-slate-900 dark:text-slate-100 w-56 rounded-2xl shadow-xl">
+                                        <DropdownMenuLabel className="font-bold">Görünüm</DropdownMenuLabel>
+                                        <DropdownMenuSeparator className="bg-slate-100 dark:bg-white/10" />
+                                        <DropdownMenuRadioGroup value={timerStyle} onValueChange={(v) => setTimerStyle(v as TimerStyle)}>
+                                            <DropdownMenuRadioItem value="circle" className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10">Dairesel</DropdownMenuRadioItem>
+                                            <DropdownMenuRadioItem value="bar" className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10">Çubuk</DropdownMenuRadioItem>
+                                            <DropdownMenuRadioItem value="hourglass" className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10">Kum Saati</DropdownMenuRadioItem>
+                                        </DropdownMenuRadioGroup>
+                                        <DropdownMenuSeparator className="bg-slate-100 dark:bg-white/10" />
+                                        <DropdownMenuLabel className="font-bold">Sesler</DropdownMenuLabel>
+                                        <DropdownMenuRadioGroup value={selectedSoundId || ''} onValueChange={setSelectedSoundId}>
+                                            {ambientSounds.map(sound => (
+                                                <DropdownMenuRadioItem key={sound.id} value={sound.id} className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10">{sound.name}</DropdownMenuRadioItem>
+                                            ))}
+                                        </DropdownMenuRadioGroup>
+                                        <DropdownMenuSeparator className="bg-slate-100 dark:bg-white/10" />
+                                        <div className="px-2 py-2 space-y-1">
+                                            <div className="flex justify-between text-[11px] font-bold text-slate-500">
+                                                <span>Ses Düzeyi</span>
+                                                <span>{Math.round(audioVolume * 100)}%</span>
+                                            </div>
+                                            <input
+                                                type="range"
+                                                min={0}
+                                                max={1}
+                                                step={0.05}
+                                                value={audioVolume}
+                                                onChange={(e) => setAudioVolume(Number(e.target.value))}
+                                                className="w-full accent-indigo-600 cursor-pointer"
+                                            />
+                                        </div>
+                                        <DropdownMenuItem onClick={() => setSelectedSoundId(null)} className="font-medium cursor-pointer rounded-lg m-1 hover:bg-slate-100 dark:hover:bg-white/10 text-rose-600 dark:text-rose-400">Sesi Kapat</DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
+                        </div>
+                    </PageHeader>
                 </div>
             </div>
 

@@ -18,6 +18,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
+  BarChart3,
   BookOpen,
   BookPlus,
   BookUp,
@@ -59,7 +60,6 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -68,6 +68,8 @@ import BookCoverImage, { normalizeBookCoverUri } from '../../components/BookCove
 import CoverSearchModal from '../../components/CoverSearchModal';
 import EditBookModal from '../../components/EditBookModal';
 import NewBookForm, { NewBookData } from '../../components/NewBookForm';
+import { AppButton, Chip, HeaderAction, ScreenHeader } from '../../components/ui';
+import { useAppTheme } from '../../constants/theme';
 import { useAuth } from '../../context/auth-context';
 import { Book, FamilyMember, ReadingGoals, ReadingSession, UserLibrary } from '../../lib/data';
 import {
@@ -114,39 +116,45 @@ export default function LibraryScreen() {
   const isTabletLandscape = isTablet && isLandscape;
 
   const router = useRouter();
-  const isDark = useColorScheme() === 'dark';
+  const { theme, isDark, colors } = useAppTheme();
   const { familyId, familyMembers } = useAuth();
 
-  const palette = useMemo(
-    () => ({
-      bg: isDark ? '#090B12' : '#F4F5F9',
-      surface: isDark ? '#131624' : '#FFFFFF',
-      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
-      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
-      text: isDark ? '#F8FAFC' : '#0F172A',
-      muted: isDark ? '#94A3B8' : '#64748B',
-      subtle: isDark ? '#64748B' : '#94A3B8',
-      emerald: '#059669',
-      emeraldLight: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-      emeraldText: isDark ? '#6EE7B7' : '#047857',
-      violet: '#6D28D9',
-      violetLight: isDark ? 'rgba(109, 40, 217, 0.24)' : '#EDE9FE',
-      violetText: isDark ? '#C4B5FD' : '#6D28D9',
-      amber: '#F59E0B',
-      amberLight: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
-      danger: '#E11D48',
-      dangerBg: isDark ? 'rgba(225, 29, 72, 0.18)' : '#FFE4E6',
-    }),
-    [isDark]
-  );
+  const palette = {
+    bg: theme.bg,
+    surface: theme.card,
+    surfaceSubtle: theme.cardSubtle,
+    border: theme.cardBorder,
+    text: theme.textPrimary,
+    muted: theme.textSecondary,
+    subtle: theme.textMuted,
+    emerald: theme.semantic.success,
+    emeraldLight: isDark ? 'rgba(16,185,129,0.16)' : 'rgba(16,185,129,0.1)',
+    emeraldText: isDark ? '#6EE7B7' : '#047857',
+    violet: colors.primary,
+    violetLight: isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)',
+    violetText: isDark ? '#a5b4fc' : colors.primaryDark,
+    amber: theme.semantic.warning,
+    amberLight: isDark ? 'rgba(245,158,11,0.14)' : 'rgba(245,158,11,0.1)',
+    danger: theme.semantic.danger,
+    dangerBg: isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.08)',
+  };
 
   // Data state
   const [allBooks, setAllBooks] = useState<Book[]>([]);
+
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
   const [userLibraries, setUserLibraries] = useState<UserLibrary[]>([]);
   const [readingSessions, setReadingSessions] = useState<ReadingSession[]>([]);
   const [selectedMember, setSelectedMember] = useState<FamilyMember | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   // Modals & sheets
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
@@ -210,8 +218,10 @@ export default function LibraryScreen() {
         unsubLibraries = onUserLibrariesUpdate(familyId, setUserLibraries);
       }
       setLoading(false);
+      setRefreshing(false);
     } catch {
       setLoading(false);
+      setRefreshing(false);
     }
 
     return () => {
@@ -220,7 +230,7 @@ export default function LibraryScreen() {
       unsubSessions();
       unsubLibraries();
     };
-  }, [familyId]);
+  }, [familyId, refreshNonce]);
 
   const openEditBookModal = (rawBook: any) => {
     if (!rawBook?.id) return;
@@ -254,14 +264,14 @@ export default function LibraryScreen() {
         await addBookToMemberLibrary(familyId, selectedMember.id, createdRef.id).catch(() => {});
       }
       setIsAddBookModalOpen(false);
-      Alert.alert(
+      notify(
         'Başarılı',
         assignToMember && selectedMember
           ? `"${bookFields.title}" eklendi ve ${selectedMember.name} listesine alındı.`
           : `"${bookFields.title}" kütüphaneye eklendi.`
       );
     } catch {
-      Alert.alert('Hata', 'Kitap eklenirken bir sorun oluştu.');
+      notify('Hata', 'Kitap eklenirken bir sorun oluştu.');
     }
   };
 
@@ -524,26 +534,28 @@ export default function LibraryScreen() {
     try {
       await updateUserBookStatus(familyId, selectedMember.id, bookId, newStatus, progress ?? 100);
     } catch {
-      Alert.alert('Hata', 'Kitap durumu güncellenemedi.');
+      notify('Hata', 'Kitap durumu güncellenemedi.');
     }
   };
 
   const handleRemoveFromLibrary = (bookId: string) => {
     if (!familyId || !selectedMember) return;
-    Alert.alert('Kitabı Kaldır', 'Bu kitap kütüphanenizden kaldırılsın mı?', [
+    const runRemove = async () => {
+      try {
+        await removeBookFromMemberLibrary(familyId, selectedMember.id, bookId);
+        setIsBookDetailModalOpen(false);
+      } catch {
+        notify('Hata', 'Kitap kaldırılamadı.');
+      }
+    };
+    const message = 'Bu kitap kütüphanenizden kaldırılsın mı?';
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runRemove();
+      return;
+    }
+    Alert.alert('Kitabı Kaldır', message, [
       { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Kaldır',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await removeBookFromMemberLibrary(familyId, selectedMember.id, bookId);
-            setIsBookDetailModalOpen(false);
-          } catch {
-            Alert.alert('Hata', 'Kitap kaldırılamadı.');
-          }
-        },
-      },
+      { text: 'Kaldır', style: 'destructive', onPress: () => { void runRemove(); } },
     ]);
   };
 
@@ -558,7 +570,7 @@ export default function LibraryScreen() {
       await updateFamilyMemberInFamily(familyId, selectedMember.id, { readingGoals: newGoals });
       setIsGoalModalOpen(false);
     } catch {
-      Alert.alert('Hata', 'Hedefler kaydedilemedi.');
+      notify('Hata', 'Hedefler kaydedilemedi.');
     }
   };
 
@@ -567,7 +579,7 @@ export default function LibraryScreen() {
     const targetPage = Number(progressInput);
     const total = editingProgressForBook.pageCount || 0;
     if (Number.isNaN(targetPage) || targetPage < 0 || !total) {
-      Alert.alert('Geçersiz Sayfa', 'Lütfen geçerli bir sayfa numarası girin.');
+      notify('Geçersiz Sayfa', 'Lütfen geçerli bir sayfa numarası girin.');
       return;
     }
 
@@ -596,44 +608,46 @@ export default function LibraryScreen() {
       setProgressInput('');
       setEditingProgressForBook(null);
     } catch {
-      Alert.alert('Hata', 'İlerleme kaydedilemedi.');
+      notify('Hata', 'İlerleme kaydedilemedi.');
     }
   };
 
   const handleDeleteSession = (session: any) => {
-    Alert.alert('Kaydı Sil', 'Bu okuma kaydı silinsin mi?', [
-      { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteReadingSession(session.id);
-            if (familyId && selectedMember && session.bookId && session.pagesRead) {
-              const detail = allBooks.find((b) => b.id === session.bookId);
-              const libBooks =
-                userLibraries.find((l) => l.memberId === selectedMember.id)?.books || [];
-              const libBook = libBooks.find((b) => b.bookId === session.bookId);
-              if (detail && libBook && detail.pageCount) {
-                const curPages = Math.round(((libBook.progress || 0) / 100) * detail.pageCount);
-                const nextPages = Math.max(0, curPages - session.pagesRead);
-                const nextPct = Math.round((nextPages / detail.pageCount) * 100);
-                const nextStatus =
-                  nextPct >= 100 && !detail.isForChildren ? 'finished' : 'reading';
-                await updateUserBookStatus(
-                  familyId,
-                  selectedMember.id,
-                  session.bookId,
-                  nextStatus,
-                  nextPct
-                );
-              }
-            }
-          } catch {
-            Alert.alert('Hata', 'Kayıt silinemedi.');
+    const runDelete = async () => {
+      try {
+        await deleteReadingSession(session.id);
+        if (familyId && selectedMember && session.bookId && session.pagesRead) {
+          const detail = allBooks.find((b) => b.id === session.bookId);
+          const libBooks =
+            userLibraries.find((l) => l.memberId === selectedMember.id)?.books || [];
+          const libBook = libBooks.find((b) => b.bookId === session.bookId);
+          if (detail && libBook && detail.pageCount) {
+            const curPages = Math.round(((libBook.progress || 0) / 100) * detail.pageCount);
+            const nextPages = Math.max(0, curPages - session.pagesRead);
+            const nextPct = Math.round((nextPages / detail.pageCount) * 100);
+            const nextStatus =
+              nextPct >= 100 && !detail.isForChildren ? 'finished' : 'reading';
+            await updateUserBookStatus(
+              familyId,
+              selectedMember.id,
+              session.bookId,
+              nextStatus,
+              nextPct
+            );
           }
-        },
-      },
+        }
+      } catch {
+        notify('Hata', 'Kayıt silinemedi.');
+      }
+    };
+    const message = 'Bu okuma kaydı silinsin mi?';
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert('Kaydı Sil', message, [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Sil', style: 'destructive', onPress: () => { void runDelete(); } },
     ]);
   };
 
@@ -642,7 +656,7 @@ export default function LibraryScreen() {
       if (fromCamera) {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
         if (!perm.granted) {
-          Alert.alert('Kamera İzni', 'Özet fotoğrafı çekmek için kamera izni gerekiyor.');
+          notify('Kamera İzni', 'Özet fotoğrafı çekmek için kamera izni gerekiyor.');
           return;
         }
         const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
@@ -652,7 +666,7 @@ export default function LibraryScreen() {
       } else {
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!perm.granted) {
-          Alert.alert('Galeri İzni', 'Fotoğraf seçmek için galeri izni gerekiyor.');
+          notify('Galeri İzni', 'Fotoğraf seçmek için galeri izni gerekiyor.');
           return;
         }
         const res = await ImagePicker.launchImageLibraryAsync({
@@ -710,7 +724,7 @@ export default function LibraryScreen() {
       setChildBookToFinish(null);
       setPendingSummaryImages([]);
     } catch {
-      Alert.alert('Hata', 'Özet yüklenirken bir hata oluştu.');
+      notify('Hata', 'Özet yüklenirken bir hata oluştu.');
     } finally {
       setIsUploadingSummary(false);
     }
@@ -738,7 +752,7 @@ export default function LibraryScreen() {
       }));
       setFullScreenImage(null);
     } catch {
-      Alert.alert('Hata', 'Özet fotoğrafı silinemedi.');
+      notify('Hata', 'Özet fotoğrafı silinemedi.');
     }
   };
 
@@ -751,7 +765,7 @@ export default function LibraryScreen() {
         prev && prev.id === viewingBook.id ? { ...prev, image: newUri } : prev
       );
     } catch {
-      Alert.alert('Hata', 'Kapak görseli güncellenemedi.');
+      notify('Hata', 'Kapak görseli güncellenemedi.');
     } finally {
       setIsUpdatingCover(false);
     }
@@ -762,7 +776,7 @@ export default function LibraryScreen() {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Galeri İzni', 'Kapak seçmek için galeri izni gerekiyor.');
+        notify('Galeri İzni', 'Kapak seçmek için galeri izni gerekiyor.');
         return;
       }
       const res = await ImagePicker.launchImageLibraryAsync({
@@ -779,7 +793,7 @@ export default function LibraryScreen() {
       await updateBook(book.id, { image: finalUri });
       setViewingBook((prev: any) => (prev && prev.id === book.id ? { ...prev, image: finalUri } : prev));
     } catch {
-      Alert.alert('Hata', 'Kapak fotoğrafı güncellenemedi.');
+      notify('Hata', 'Kapak fotoğrafı güncellenemedi.');
     } finally {
       setIsUpdatingCover(false);
     }
@@ -833,113 +847,191 @@ export default function LibraryScreen() {
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.memberStrip}
+      contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
     >
       {familyMembers.map((member) => {
         const selected = selectedMember?.id === member.id;
-        const accent = member.color || palette.emerald;
+        const accent = member.color || colors.primary;
         const count = memberBookCounts[member.id] || 0;
         return (
-          <TouchableOpacity
+          <Chip
             key={member.id}
-            activeOpacity={0.85}
+            label={`${member.avatar && member.avatar.length <= 4 ? `${member.avatar} ` : ''}${member.name} (${count})`}
+            active={selected}
+            color={accent}
             onPress={() => {
               setSelectedMember(member);
               setChartReferenceDate(new Date());
             }}
-            style={[
-              styles.memberPill,
-              {
-                backgroundColor: selected ? accent : palette.surface,
-                borderColor: selected ? accent : palette.border,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.memberAvatar,
-                { backgroundColor: selected ? 'rgba(255,255,255,0.22)' : `${accent}22` },
-              ]}
-            >
-              <Text
-                style={{
-                  fontSize: 13,
-                  fontWeight: '800',
-                  color: selected ? '#FFFFFF' : accent,
-                }}
-              >
-                {member.avatar && member.avatar.length <= 4
-                  ? member.avatar
-                  : member.name.charAt(0).toUpperCase()}
-              </Text>
-            </View>
-            <Text
-              style={[styles.memberPillText, { color: selected ? '#FFFFFF' : palette.text }]}
-              numberOfLines={1}
-            >
-              {member.name} ({count})
-            </Text>
-          </TouchableOpacity>
+          />
         );
       })}
     </ScrollView>
   );
 
-  const renderHeroSummary = () => (
-    <LinearGradient
-      colors={['#047857', '#059669', '#0D9488']}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.heroCard}
-    >
-      <View style={styles.heroTopRow}>
-        <View style={styles.heroBadge}>
-          <Sparkles size={13} color="#FDE68A" />
-          <Text style={styles.heroBadgeText}>
-            {(selectedMember?.name || 'KİTAPLIK').toUpperCase()} • KÜTÜPHANE
-          </Text>
+  const renderHeroSummary = () => {
+    const completion = stats.total > 0 ? Math.round((stats.finished / stats.total) * 100) : 0;
+    const statTiles = [
+      { label: 'Okunuyor', value: stats.reading, colors: ['#34d399', '#059669'] as [string, string], icon: BookOpen },
+      { label: 'Bitti', value: stats.finished, colors: ['#a78bfa', '#7c3aed'] as [string, string], icon: CheckCircle2 },
+      { label: 'Sırada', value: stats.toRead, colors: ['#fbbf24', '#f59e0b'] as [string, string], icon: Clock },
+      { label: 'Toplam', value: stats.total, colors: ['#38bdf8', '#0284c7'] as [string, string], icon: Library },
+    ];
+
+    return (
+      <View
+        style={{
+          backgroundColor: palette.surface,
+          borderRadius: 26,
+          padding: 16,
+          borderWidth: 1,
+          borderColor: palette.border,
+          gap: 14,
+          shadowColor: '#0f172a',
+          shadowOffset: { width: 0, height: 6 },
+          shadowOpacity: isDark ? 0.28 : 0.06,
+          shadowRadius: 14,
+          elevation: 4,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+            <LinearGradient
+              colors={['#fbbf24', '#f97316']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+                shadowColor: '#f97316',
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: 0.3,
+                shadowRadius: 6,
+                elevation: 3,
+              }}
+            >
+              <Sparkles size={16} color="#FFFFFF" />
+            </LinearGradient>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: palette.text, fontSize: 14.5, fontWeight: '900', letterSpacing: -0.2 }} numberOfLines={1}>
+                {selectedMember ? `${selectedMember.name.split(' ')[0]}'ın Kütüphanesi` : 'Kütüphane Özeti'}
+              </Text>
+              <Text style={{ color: palette.muted, fontSize: 10.5, fontWeight: '700', marginTop: 1 }} numberOfLines={1}>
+                {stats.total > 0 ? `%${completion} tamamlandı` : 'İlk kitabını eklemeye hazır'}
+              </Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            onPress={() =>
+              router.push({ pathname: '/library-all', params: { memberId: selectedMember?.id } })
+            }
+            activeOpacity={0.82}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              paddingHorizontal: 10,
+              height: 34,
+              borderRadius: 12,
+              backgroundColor: isDark ? 'rgba(245,158,11,0.16)' : '#fff7ed',
+              borderWidth: 1,
+              borderColor: isDark ? 'rgba(245,158,11,0.3)' : '#fed7aa',
+            }}
+          >
+            <Plus size={13} color={isDark ? '#fbbf24' : '#ea580c'} />
+            <Text style={{ fontSize: 11, fontWeight: '800', color: isDark ? '#fbbf24' : '#c2410c' }}>
+              Kitap Ekle
+            </Text>
+          </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          onPress={() =>
-            router.push({ pathname: '/library-all', params: { memberId: selectedMember?.id } })
-          }
-          style={styles.heroAddBtn}
-        >
-          <Plus size={14} color="#047857" />
-          <Text style={styles.heroAddText}>Kitap Ekle</Text>
-        </TouchableOpacity>
-      </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {statTiles.map((s) => {
+            const TileIcon = s.icon;
+            return (
+              <View
+                key={s.label}
+                style={{
+                  flex: 1,
+                  alignItems: 'center',
+                  gap: 4,
+                  paddingVertical: 10,
+                  paddingHorizontal: 4,
+                  borderRadius: 16,
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.035)' : '#f8fafc',
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                }}
+              >
+                <LinearGradient
+                  colors={s.colors}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{ width: 26, height: 26, borderRadius: 9, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <TileIcon size={13} color="#FFFFFF" />
+                </LinearGradient>
+                <Text style={{ color: palette.text, fontSize: 18, fontWeight: '900', lineHeight: 21 }} numberOfLines={1}>
+                  {s.value}
+                </Text>
+                <Text style={{ color: palette.muted, fontSize: 9.5, fontWeight: '800' }} numberOfLines={1}>
+                  {s.label}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
 
-      <View style={styles.heroStatsRow}>
-        <View style={styles.heroStatPill}>
-          <Text style={styles.heroStatValue}>{stats.reading}</Text>
-          <Text style={styles.heroStatLabel}>Okunuyor</Text>
-        </View>
-        <View style={styles.heroStatPill}>
-          <Text style={styles.heroStatValue}>{stats.finished}</Text>
-          <Text style={styles.heroStatLabel}>Bitti</Text>
-        </View>
-        <View style={styles.heroStatPill}>
-          <Text style={styles.heroStatValue}>{stats.toRead}</Text>
-          <Text style={styles.heroStatLabel}>Sırada</Text>
-        </View>
-        <View style={styles.heroStatPill}>
-          <Text style={styles.heroStatValue}>{stats.total}</Text>
-          <Text style={styles.heroStatLabel}>Toplam</Text>
+        <View style={{ height: 7, borderRadius: 4, backgroundColor: palette.surfaceSubtle, overflow: 'hidden' }}>
+          <LinearGradient
+            colors={['#fbbf24', '#f97316', '#ea580c']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={{
+              height: '100%',
+              borderRadius: 4,
+              width: `${stats.total > 0 ? Math.max(completion, 4) : 0}%` as any,
+            }}
+          />
         </View>
       </View>
-    </LinearGradient>
-  );
+    );
+  };
 
   const renderReadingBooks = () => (
     <View style={styles.sectionBlock}>
       <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>Şu An Okunanlar</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+          <View
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 12,
+              backgroundColor: palette.emeraldLight,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <BookOpen size={17} color={palette.emeraldText} />
+          </View>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>Şu An Okunanlar</Text>
+        </View>
         {readingBooks.length > 0 ? (
-          <Text style={[styles.sectionCount, { color: palette.emeraldText }]}>
-            {readingBooks.length} kitap
-          </Text>
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 99,
+              backgroundColor: palette.emeraldLight,
+            }}
+          >
+            <Text style={[styles.sectionCount, { color: palette.emeraldText }]}>
+              {readingBooks.length} kitap
+            </Text>
+          </View>
         ) : null}
       </View>
 
@@ -951,10 +1043,25 @@ export default function LibraryScreen() {
           }
           style={[
             styles.emptyCard,
-            { backgroundColor: palette.surface, borderColor: palette.border },
+            {
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+              shadowColor: '#059669',
+              shadowOffset: { width: 0, height: 5 },
+              shadowOpacity: isDark ? 0.25 : 0.07,
+              shadowRadius: 12,
+              elevation: 3,
+            },
           ]}
         >
-          <BookOpen size={26} color={palette.emerald} />
+          <LinearGradient
+            colors={['#34d399', '#059669']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.libEmptyIcon}
+          >
+            <BookOpen size={26} color="#FFFFFF" />
+          </LinearGradient>
           <Text style={[styles.emptyTitle, { color: palette.text }]}>
             Okunan kitap yok
           </Text>
@@ -973,7 +1080,15 @@ export default function LibraryScreen() {
                 key={book.id}
                 style={[
                   styles.readingCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                    shadowColor: '#059669',
+                    shadowOffset: { width: 0, height: 5 },
+                    shadowOpacity: isDark ? 0.22 : 0.07,
+                    shadowRadius: 12,
+                    elevation: 3,
+                  },
                 ]}
               >
                 <TouchableOpacity
@@ -981,6 +1096,7 @@ export default function LibraryScreen() {
                     setViewingBook(book);
                     setIsBookDetailModalOpen(true);
                   }}
+                  style={{ borderRadius: 14, overflow: 'hidden' }}
                 >
                   <BookCoverImage
                     uri={book.image}
@@ -1008,21 +1124,32 @@ export default function LibraryScreen() {
 
                   <View style={styles.progressWrap}>
                     <View style={styles.progressMetaRow}>
-                      <Text style={[styles.progressPct, { color: palette.emeraldText }]}>
-                        %{book.progress || 0}
-                      </Text>
+                      <View
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                          borderRadius: 99,
+                          backgroundColor: palette.emeraldLight,
+                        }}
+                      >
+                        <Text style={[styles.progressPct, { color: palette.emeraldText }]}>
+                          %{book.progress || 0}
+                        </Text>
+                      </View>
                       <Text style={[styles.progressPages, { color: palette.muted }]}>
                         {pagesRead} / {book.pageCount || '?'} sf
                       </Text>
                     </View>
-                    <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
-                      <View
+                    <View
+                      style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}
+                    >
+                      <LinearGradient
+                        colors={['#34d399', '#10b981', '#0d9488']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
                         style={[
                           styles.progressFill,
-                          {
-                            width: `${Math.min(100, book.progress || 0)}%`,
-                            backgroundColor: palette.emerald,
-                          },
+                          { width: `${Math.min(100, book.progress || 0)}%` },
                         ]}
                       />
                     </View>
@@ -1036,10 +1163,25 @@ export default function LibraryScreen() {
                           params: { bookId: book.id, memberId: selectedMember?.id },
                         })
                       }
-                      style={[styles.playBtn, { backgroundColor: palette.emerald }]}
+                      activeOpacity={0.85}
+                      style={{ flex: 1, borderRadius: 12, overflow: 'hidden' }}
                     >
-                      <Play size={13} color="#FFFFFF" fill="#FFFFFF" />
-                      <Text style={styles.playBtnText}>Oku</Text>
+                      <LinearGradient
+                        colors={['#10b981', '#059669', '#0d9488']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={{
+                          height: 38,
+                          borderRadius: 12,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 5,
+                        }}
+                      >
+                        <Play size={13} color="#FFFFFF" fill="#FFFFFF" />
+                        <Text style={styles.playBtnText}>Oku</Text>
+                      </LinearGradient>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -1077,7 +1219,21 @@ export default function LibraryScreen() {
   const renderToReadShelf = () => (
     <View style={styles.sectionBlock}>
       <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>Sıradakiler</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+          <View
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 12,
+              backgroundColor: palette.violetLight,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <BookUp size={17} color={palette.violetText} />
+          </View>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>Sıradakiler</Text>
+        </View>
         <TouchableOpacity
           onPress={() =>
             router.push({ pathname: '/library-all', params: { memberId: selectedMember?.id } })
@@ -1097,10 +1253,25 @@ export default function LibraryScreen() {
           }
           style={[
             styles.emptyCard,
-            { backgroundColor: palette.surface, borderColor: palette.border },
+            {
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+              shadowColor: '#6d28d9',
+              shadowOffset: { width: 0, height: 5 },
+              shadowOpacity: isDark ? 0.25 : 0.07,
+              shadowRadius: 12,
+              elevation: 3,
+            },
           ]}
         >
-          <BookUp size={24} color={palette.subtle} />
+          <LinearGradient
+            colors={['#a78bfa', '#7c3aed']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.libEmptyIcon}
+          >
+            <BookUp size={25} color="#FFFFFF" />
+          </LinearGradient>
           <Text style={[styles.emptyTitle, { color: palette.text }]}>Sırada kitap yok</Text>
           <Text style={[styles.emptySub, { color: palette.muted }]}>
             Aile kataloğundan sıraya kitap ekleyin
@@ -1116,7 +1287,17 @@ export default function LibraryScreen() {
                   setViewingBook(book);
                   setIsBookDetailModalOpen(true);
                 }}
-                style={[styles.toReadCoverWrap, { borderColor: palette.border }]}
+                style={[
+                  styles.toReadCoverWrap,
+                  {
+                    borderColor: palette.border,
+                    shadowColor: '#6d28d9',
+                    shadowOffset: { width: 0, height: 5 },
+                    shadowOpacity: isDark ? 0.3 : 0.12,
+                    shadowRadius: 10,
+                    elevation: 4,
+                  },
+                ]}
               >
                 <BookCoverImage
                   uri={book.image}
@@ -1127,10 +1308,17 @@ export default function LibraryScreen() {
                 />
                 <TouchableOpacity
                   onPress={() => handleUpdateStatus(book.id, 'reading', 0)}
-                  style={[styles.startBadge, { backgroundColor: palette.emerald }]}
+                  style={styles.startBadgeWrap}
                 >
-                  <BookOpen size={10} color="#FFFFFF" />
-                  <Text style={styles.startBadgeText}>Başla</Text>
+                  <LinearGradient
+                    colors={['#10b981', '#059669']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.startBadge}
+                  >
+                    <BookOpen size={10} color="#FFFFFF" />
+                    <Text style={styles.startBadgeText}>Başla</Text>
+                  </LinearGradient>
                 </TouchableOpacity>
               </TouchableOpacity>
               <Text style={[styles.toReadTitle, { color: palette.text }]} numberOfLines={1}>
@@ -1151,16 +1339,39 @@ export default function LibraryScreen() {
     return (
       <View style={styles.sectionBlock}>
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>Bitirdiklerim</Text>
-          <Text style={[styles.sectionCount, { color: palette.muted }]}>
-            {finishedBooks.length} kitap
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+            <View
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 12,
+                backgroundColor: palette.emeraldLight,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <CheckCircle2 size={17} color={palette.emeraldText} />
+            </View>
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>Bitirdiklerim</Text>
+          </View>
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 99,
+              backgroundColor: palette.surfaceSubtle,
+            }}
+          >
+            <Text style={[styles.sectionCount, { color: palette.muted }]}>
+              {finishedBooks.length} kitap
+            </Text>
+          </View>
         </View>
 
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 12 }}
+          contentContainerStyle={{ gap: 12, paddingVertical: 2 }}
         >
           {finishedBooks.map((book: any) => {
             const fd = safeParseSessionDate(book.finishedAt);
@@ -1174,7 +1385,19 @@ export default function LibraryScreen() {
                 }}
                 style={styles.finishedItem}
               >
-                <View style={[styles.finishedCoverWrap, { borderColor: palette.border }]}>
+                <View
+                  style={[
+                    styles.finishedCoverWrap,
+                    {
+                      borderColor: palette.border,
+                      shadowColor: '#059669',
+                      shadowOffset: { width: 0, height: 5 },
+                      shadowOpacity: isDark ? 0.3 : 0.12,
+                      shadowRadius: 10,
+                      elevation: 4,
+                    },
+                  ]}
+                >
                   <BookCoverImage
                     uri={book.image}
                     title={book.title}
@@ -1182,9 +1405,14 @@ export default function LibraryScreen() {
                     style={styles.toReadCover}
                     compact
                   />
-                  <View style={[styles.doneCheckCircle, { backgroundColor: palette.emerald }]}>
+                  <LinearGradient
+                    colors={['#34d399', '#059669']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.doneCheckCircle}
+                  >
                     <CheckCircle2 size={12} color="#FFFFFF" />
-                  </View>
+                  </LinearGradient>
                 </View>
                 <Text style={[styles.toReadTitle, { color: palette.text }]} numberOfLines={1}>
                   {book.title}
@@ -1206,11 +1434,33 @@ export default function LibraryScreen() {
     <View
       style={[
         styles.perfCard,
-        { backgroundColor: palette.surface, borderColor: palette.border },
+        {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          shadowColor: '#059669',
+          shadowOffset: { width: 0, height: 6 },
+          shadowOpacity: isDark ? 0.25 : 0.08,
+          shadowRadius: 14,
+          elevation: 4,
+        },
       ]}
     >
       <View style={styles.perfHeader}>
-        <Text style={[styles.perfTitle, { color: palette.text }]}>Okuma Performansı</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+          <View
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 12,
+              backgroundColor: palette.emeraldLight,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <BarChart3 size={17} color={palette.emeraldText} />
+          </View>
+          <Text style={[styles.perfTitle, { color: palette.text }]}>Okuma Performansı</Text>
+        </View>
         <View style={[styles.periodSwitch, { backgroundColor: palette.surfaceSubtle }]}>
           {(['weekly', 'monthly'] as const).map((period) => {
             const active = readingStatsPeriod === period;
@@ -1218,19 +1468,26 @@ export default function LibraryScreen() {
               <TouchableOpacity
                 key={period}
                 onPress={() => setReadingStatsPeriod(period)}
-                style={[
-                  styles.periodBtn,
-                  active && { backgroundColor: palette.surface },
-                ]}
+                style={{ borderRadius: 9, overflow: 'hidden' }}
               >
-                <Text
-                  style={[
-                    styles.periodBtnText,
-                    { color: active ? palette.text : palette.muted },
-                  ]}
-                >
-                  {period === 'weekly' ? 'Haftalık' : 'Aylık'}
-                </Text>
+                {active ? (
+                  <LinearGradient
+                    colors={['#10b981', '#059669']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.periodBtn}
+                  >
+                    <Text style={[styles.periodBtnText, { color: '#FFFFFF' }]}>
+                      {period === 'weekly' ? 'Haftalık' : 'Aylık'}
+                    </Text>
+                  </LinearGradient>
+                ) : (
+                  <View style={styles.periodBtn}>
+                    <Text style={[styles.periodBtnText, { color: palette.muted }]}>
+                      {period === 'weekly' ? 'Haftalık' : 'Aylık'}
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
             );
           })}
@@ -1252,11 +1509,11 @@ export default function LibraryScreen() {
                 </Text>
               </View>
               <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${weeklyGoalProgress.pages}%`, backgroundColor: palette.emerald },
-                  ]}
+                <LinearGradient
+                  colors={['#34d399', '#059669']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.progressFill, { width: `${weeklyGoalProgress.pages}%` }]}
                 />
               </View>
             </View>
@@ -1273,11 +1530,11 @@ export default function LibraryScreen() {
                 </Text>
               </View>
               <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${weeklyGoalProgress.books}%`, backgroundColor: palette.violet },
-                  ]}
+                <LinearGradient
+                  colors={['#a78bfa', '#7c3aed']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.progressFill, { width: `${weeklyGoalProgress.books}%` }]}
                 />
               </View>
             </View>
@@ -1299,11 +1556,11 @@ export default function LibraryScreen() {
                 </Text>
               </View>
               <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${monthlyGoalProgress.pages}%`, backgroundColor: palette.emerald },
-                  ]}
+                <LinearGradient
+                  colors={['#34d399', '#059669']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.progressFill, { width: `${monthlyGoalProgress.pages}%` }]}
                 />
               </View>
             </View>
@@ -1319,11 +1576,11 @@ export default function LibraryScreen() {
                 </Text>
               </View>
               <View style={[styles.progressTrack, { backgroundColor: palette.surfaceSubtle }]}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${monthlyGoalProgress.books}%`, backgroundColor: palette.violet },
-                  ]}
+                <LinearGradient
+                  colors={['#a78bfa', '#7c3aed']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.progressFill, { width: `${monthlyGoalProgress.books}%` }]}
                 />
               </View>
             </View>
@@ -1336,7 +1593,17 @@ export default function LibraryScreen() {
         <View style={[styles.weekNav, { backgroundColor: palette.surfaceSubtle }]}>
           <TouchableOpacity
             onPress={() => setChartReferenceDate((d) => subDays(d, 7))}
-            style={[styles.weekNavBtn, { backgroundColor: palette.surface }]}
+            style={[
+              styles.weekNavBtn,
+              {
+                backgroundColor: palette.surface,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: 0.08,
+                shadowRadius: 3,
+                elevation: 1,
+              },
+            ]}
           >
             <ChevronLeft size={15} color={palette.text} />
           </TouchableOpacity>
@@ -1359,7 +1626,17 @@ export default function LibraryScreen() {
 
           <TouchableOpacity
             onPress={() => setChartReferenceDate((d) => addDays(d, 7))}
-            style={[styles.weekNavBtn, { backgroundColor: palette.surface }]}
+            style={[
+              styles.weekNavBtn,
+              {
+                backgroundColor: palette.surface,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: 0.08,
+                shadowRadius: 3,
+                elevation: 1,
+              },
+            ]}
           >
             <ChevronRight size={15} color={palette.text} />
           </TouchableOpacity>
@@ -1402,106 +1679,126 @@ export default function LibraryScreen() {
                       {d.pagesRead}
                     </Text>
                   ) : null}
-                  <View
-                    style={[
-                      styles.barWeekly,
-                      {
-                        height: `${pct}%`,
-                        backgroundColor: met
-                          ? '#10B981'
-                          : d.pagesRead > 0
-                          ? palette.emerald
-                          : palette.surfaceSubtle,
-                      },
-                    ]}
-                  />
+                  {d.pagesRead > 0 ? (
+                    <LinearGradient
+                      colors={
+                        met ? ['#34d399', '#059669'] : ['#6ee7b7', '#10b981', '#0d9488']
+                      }
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 0, y: 1 }}
+                      style={[styles.barWeekly, { height: `${pct}%` }]}
+                    />
+                  ) : (
+                    <View
+                      style={[
+                        styles.barWeekly,
+                        { height: `${pct}%`, backgroundColor: palette.surfaceSubtle },
+                      ]}
+                    />
+                  )}
                   <Text style={[styles.barDayText, { color: palette.muted }]}>{d.day}</Text>
                 </View>
               );
             })
-          : readingStatsByPeriod.monthlyPageData.map((d, idx) => {
+          : (() => {
               const maxM = Math.max(
                 ...readingStatsByPeriod.monthlyPageData.map((x) => x.pagesRead),
                 1
               );
-              const pct = Math.max(5, Math.round((d.pagesRead / maxM) * 100));
-              return (
-                <View key={idx} style={styles.chartCol}>
-                  {d.pagesRead > 0 ? (
-                    <Text style={[styles.barValText, { color: palette.muted }]}>
-                      {d.pagesRead}
+              return readingStatsByPeriod.monthlyPageData.map((d, idx) => {
+                const pct = Math.max(5, Math.round((d.pagesRead / maxM) * 100));
+                return (
+                  <View key={idx} style={styles.chartCol}>
+                    {d.pagesRead > 0 ? (
+                      <Text style={[styles.barValText, { color: palette.muted }]}>
+                        {d.pagesRead}
+                      </Text>
+                    ) : null}
+                    {d.pagesRead > 0 ? (
+                      <LinearGradient
+                        colors={['#6ee7b7', '#10b981', '#0d9488']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 0, y: 1 }}
+                        style={[styles.barMonthly, { height: `${pct}%` }]}
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.barMonthly,
+                          { height: `${pct}%`, backgroundColor: palette.surfaceSubtle },
+                        ]}
+                      />
+                    )}
+                    <Text
+                      style={[styles.barMonthText, { color: palette.muted }]}
+                      numberOfLines={1}
+                    >
+                      {d.month}
                     </Text>
-                  ) : null}
-                  <View
-                    style={[
-                      styles.barMonthly,
-                      {
-                        height: `${pct}%`,
-                        backgroundColor:
-                          d.pagesRead > 0 ? palette.emerald : palette.surfaceSubtle,
-                      },
-                    ]}
-                  />
-                  <Text style={[styles.barMonthText, { color: palette.muted }]} numberOfLines={1}>
-                    {d.month}
-                  </Text>
-                </View>
-              );
-            })}
+                  </View>
+                );
+              });
+            })()}
       </View>
     </View>
   );
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
+    <View style={[styles.safe, { backgroundColor: palette.bg }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.push('/')}
-          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
-        >
-          <ChevronLeft size={20} color={palette.text} />
-        </TouchableOpacity>
+      <ScreenHeader
+        title="Kitaplık"
+        subtitle={selectedMember ? `${selectedMember.name} • Kişisel kütüphane` : 'Aile kütüphanesi'}
+        showBack={false}
+        icon={<BookOpen size={19} color="#FFFFFF" />}
+        iconColors={['#6366f1', '#7c3aed']}
+        right={
+          <>
+            <HeaderAction
+              onPress={() => setIsHistoryModalOpen(true)}
+              label="Okuma geçmişi"
+              tint={colors.primary}
+              variant="soft"
+            >
+              <History size={18} color={colors.primary} />
+            </HeaderAction>
+            <HeaderAction
+              onPress={() => setIsAddBookModalOpen(true)}
+              label="Yeni kitap ekle"
+              tint={colors.primary}
+              variant="solid"
+            >
+              <BookPlus size={19} color="#FFFFFF" />
+            </HeaderAction>
+          </>
+        }
+      />
 
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.headerTitle, { color: palette.text }]}>Kitaplık</Text>
-          <Text style={[styles.headerSub, { color: palette.muted }]} numberOfLines={1}>
-            {selectedMember ? `${selectedMember.name} • Kişisel kütüphane` : 'Aile kitaplığı'}
-          </Text>
-        </View>
-
-        <TouchableOpacity
-          onPress={() => setIsAddBookModalOpen(true)}
-          style={[styles.iconBtn, { backgroundColor: palette.emerald, borderColor: palette.emerald }]}
-        >
-          <BookPlus size={18} color="#FFFFFF" />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => setIsHistoryModalOpen(true)}
-          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
-        >
-          <History size={18} color={palette.text} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={openGoalModal}
-          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
-        >
-          <Target size={18} color={palette.emerald} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => router.push('/library-archive')}
-          style={[styles.iconBtn, { backgroundColor: palette.surface, borderColor: palette.border }]}
-        >
-          <Library size={18} color={palette.text} />
-        </TouchableOpacity>
+      {/* Hızlı İşlemler */}
+      <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 18, paddingTop: 4 }}>
+        {[
+          { label: 'Hedefler', icon: Target, onPress: openGoalModal },
+          { label: 'Arşiv', icon: Library, onPress: () => router.push('/library-archive') },
+          { label: 'İstatistik', icon: BarChart3, onPress: () => router.push('/library-stats') },
+        ].map((a) => {
+          const ActionIcon = a.icon;
+          return (
+            <AppButton
+              key={a.label}
+              title={a.label}
+              icon={<ActionIcon size={14} color={colors.primary} />}
+              variant="secondary"
+              size="sm"
+              onPress={a.onPress}
+              style={{ flex: 1 }}
+            />
+          );
+        })}
       </View>
 
-      <View style={{ marginBottom: 10 }}>{renderMemberStrip()}</View>
+      {/* Üye Seçici */}
+      <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 6 }}>{renderMemberStrip()}</View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -1511,7 +1808,7 @@ export default function LibraryScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              setTimeout(() => setRefreshing(false), 900);
+              setRefreshNonce((n) => n + 1);
             }}
             tintColor={palette.emerald}
           />
@@ -2210,6 +2507,7 @@ export default function LibraryScreen() {
                   <X size={18} color={palette.muted} />
                 </TouchableOpacity>
               </View>
+              {isAddBookModalOpen && (
               <NewBookForm
                 onSubmit={handleAddBookFromTab}
                 onCancel={() => setIsAddBookModalOpen(false)}
@@ -2218,6 +2516,7 @@ export default function LibraryScreen() {
                 memberName={selectedMember?.name}
                 defaultAddToMember={!!selectedMember}
               />
+              )}
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -2256,7 +2555,7 @@ export default function LibraryScreen() {
           ) : null}
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -2280,6 +2579,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  headerPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 39,
+    paddingHorizontal: 12,
+    borderRadius: 13,
+    shadowOpacity: 0.24,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  quickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
+  },
+  quickChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 35,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  quickChipText: { fontSize: 11.5, fontWeight: '800' },
   headerTitle: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
   headerSub: { fontSize: 12, fontWeight: '500', marginTop: 1 },
   memberStrip: { paddingHorizontal: 18, gap: 8, alignItems: 'center' },
@@ -2301,7 +2630,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   memberPillText: { fontSize: 12.5, fontWeight: '700', maxWidth: 165 },
-  scrollContent: { paddingHorizontal: 18, paddingBottom: 105, gap: 18 },
+  scrollContent: { paddingHorizontal: 18, paddingBottom: 140, gap: 18 },
   heroCard: { borderRadius: 24, padding: 18, gap: 14 },
   heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heroBadge: {
@@ -2395,17 +2724,34 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   toReadCover: { width: '100%', height: '100%', resizeMode: 'cover' },
-  startBadge: {
+  startBadgeWrap: {
     position: 'absolute',
     bottom: 6,
     left: 6,
     right: 6,
+    borderRadius: 9,
+    overflow: 'hidden',
+  },
+  startBadge: {
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
+  },
+  libEmptyIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.26,
+    shadowRadius: 10,
+    elevation: 5,
   },
   startBadgeText: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' },
   toReadTitle: { fontSize: 12, fontWeight: '700', textAlign: 'center' },
@@ -2476,16 +2822,16 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 0,
     top: -12,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     paddingHorizontal: 4,
   },
   chartCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', height: '100%' },
-  barValText: { fontSize: 9.5, fontWeight: '700', marginBottom: 3 },
+  barValText: { fontSize: 10, fontWeight: '700', marginBottom: 3 },
   barWeekly: { width: 22, borderTopLeftRadius: 7, borderTopRightRadius: 7 },
   barMonthly: { width: 13, borderTopLeftRadius: 5, borderTopRightRadius: 5 },
   barDayText: { fontSize: 10, fontWeight: '700', marginTop: 6 },
-  barMonthText: { fontSize: 9, fontWeight: '700', marginTop: 6 },
+  barMonthText: { fontSize: 10, fontWeight: '700', marginTop: 6 },
   emptyCard: {
     borderRadius: 20,
     borderWidth: 1,

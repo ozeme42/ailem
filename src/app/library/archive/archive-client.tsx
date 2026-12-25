@@ -26,6 +26,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
+import { PageHeader } from '@/components/page-header';
 
 import { migrateImage } from '@/ai/flows/migrate-image-flow';
 import {
@@ -309,68 +310,57 @@ export function ArchiveClient() {
   }, [books, localSearchQuery, onlyMissingCovers]);
 
   return (
-    <div className="min-h-[100dvh] font-sans pb-28 bg-[#e8f8f5] dark:bg-[#0b1b18] relative flex flex-col">
-      {/* Header */}
-      <header className="bg-white/85 dark:bg-slate-950/85 backdrop-blur-xl border-b border-black/[0.06] dark:border-white/[0.06] sticky top-0 z-40 py-3 px-4 md:px-6">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-full text-slate-600 dark:text-slate-300">
-              <ArrowLeft className="w-5 h-5" />
+    <div className="space-y-5 font-sans">
+      <PageHeader title="Kitaplık Arşivi">
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-xl bg-white/15 border border-white/20 text-white hover:bg-white/25 hover:text-white backdrop-blur">
+            <ArrowLeft className="w-5 h-5" />
+          </Button>
+          <span className="rounded-full bg-white/15 border border-white/20 px-3 py-1.5 text-xs font-bold text-white/90 backdrop-blur">
+            {books.length} Kitap · {allTags.length} Raf
+          </span>
+          <Link href="/library/all">
+            <Button size="sm" className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold text-xs backdrop-blur">
+              Tüm Tablo
             </Button>
-            <div>
-              <h1 className="text-xl md:text-2xl font-black text-slate-900 dark:text-white leading-tight flex items-center gap-2">
-                📚 Kitaplık Arşivi
-                <Badge variant="secondary" className="text-xs font-bold">{books.length} Kitap</Badge>
-              </h1>
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Ortak aile kitaplığı, raflar ve kapak yönetimi</p>
-            </div>
-          </div>
+          </Link>
+          <Button
+            size="sm"
+            onClick={() => setView(view === 'books' ? 'management' : 'books')}
+            className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold text-xs backdrop-blur"
+          >
+            <Settings className="w-3.5 h-3.5 mr-1.5" />
+            {view === 'books' ? 'Raf Yönetimi' : 'Kitaplara Dön'}
+          </Button>
+          <Button
+            onClick={() => handleOpenAddDialog()}
+            className="rounded-xl bg-white text-emerald-700 hover:bg-white/90 font-black text-xs shadow-lg shadow-emerald-900/20 h-9 px-4"
+          >
+            <Plus className="w-4 h-4 mr-1" /> Yeni Kitap Ekle
+          </Button>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <Link href="/library/all">
-              <Button variant="outline" size="sm" className="hidden sm:flex rounded-xl font-bold text-xs">
-                Tüm Tablo
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="rounded-xl bg-white/15 border border-white/20 text-white hover:bg-white/25 hover:text-white backdrop-blur">
+                <MoreVertical className="w-5 h-5" />
               </Button>
-            </Link>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setView(view === 'books' ? 'management' : 'books')}
-              className="rounded-xl font-bold text-xs"
-            >
-              <Settings className="w-3.5 h-3.5 mr-1.5" />
-              {view === 'books' ? 'Raf Yönetimi' : 'Kitaplara Dön'}
-            </Button>
-            <Button
-              onClick={() => handleOpenAddDialog()}
-              className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md h-9 px-4"
-            >
-              <Plus className="w-4 h-4 mr-1" /> Yeni Kitap Ekle
-            </Button>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="rounded-xl">
-                  <MoreVertical className="w-5 h-5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="rounded-2xl shadow-xl w-52 p-1.5">
-                <DropdownMenuItem onClick={handleBatchCoverRepair} disabled={batchRunning} className="rounded-xl cursor-pointer py-2.5 font-semibold">
-                  <RefreshCw className={cn("mr-2 h-4 w-4 text-emerald-600", batchRunning && "animate-spin")} /> Toplu Kapak Onar ({missingCoverBooks.length})
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setIsBulkJsonDialogOpen(true)} className="rounded-xl cursor-pointer py-2.5 font-semibold">
-                  <FilePlus className="mr-2 h-4 w-4 text-indigo-600" /> Toplu Ekle (JSON)
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={handleDownloadList} className="rounded-xl cursor-pointer py-2.5 font-semibold">
-                  <Download className="mr-2 h-4 w-4 text-indigo-600" /> Listeyi İndir (CSV)
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="rounded-2xl shadow-xl w-56 p-1.5">
+              <DropdownMenuItem onClick={handleBatchCoverRepair} disabled={batchRunning} className="rounded-xl cursor-pointer py-2.5 font-semibold">
+                <RefreshCw className={cn("mr-2 h-4 w-4 text-emerald-600", batchRunning && "animate-spin")} /> Toplu Kapak Onar ({missingCoverBooks.length})
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setIsBulkJsonDialogOpen(true)} className="rounded-xl cursor-pointer py-2.5 font-semibold">
+                <FilePlus className="mr-2 h-4 w-4 text-indigo-600" /> Toplu Ekle (JSON)
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={handleDownloadList} className="rounded-xl cursor-pointer py-2.5 font-semibold">
+                <Download className="mr-2 h-4 w-4 text-indigo-600" /> Listeyi İndir (CSV)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      </header>
+      </PageHeader>
 
-      <main className="flex-1 max-w-7xl mx-auto w-full p-4 md:p-6 relative z-10 flex flex-col gap-5">
+      <main className="max-w-7xl mx-auto w-full relative z-10 flex flex-col gap-5">
         {batchRunning && (
           <div className="bg-emerald-600 text-white rounded-2xl p-4 flex items-center justify-between shadow-lg">
             <div className="flex items-center gap-3">

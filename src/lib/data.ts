@@ -330,12 +330,24 @@ export interface Task {
   completedDates?: string[];
 }
 
+export function getTaskStars(task: Task): number {
+  return typeof task.rewardStars === 'number' ? task.rewardStars : 1;
+}
+
+export function getTaskPenaltyStars(task: Task): number {
+  if (typeof task.penaltyStars === 'number') return task.penaltyStars;
+  const r = getTaskStars(task);
+  return r > 0 ? r : 1;
+}
+
 export interface CalendarEvent {
     id: string;
     familyId: string;
     title: string;
     startDate: string;
+    startTime?: string; // HH:mm (mobil ile ortak)
     endDate?: string;
+    endTime?: string; // HH:mm (mobil ile ortak)
     recurrence: 'one-time' | 'monthly' | 'yearly';
     location?: string;
     category?: string;
@@ -372,6 +384,7 @@ export interface UserLibraryBook {
     startedAt?: string;
     finishedAt?: string;
     summaryImageUrl?: string;
+    summaryImageUrls?: string[];
 }
 
 export interface UserLibrary {
@@ -402,6 +415,7 @@ export interface Recipe {
     rating: number;
     instructions?: string;
     sourceUrl?: string;
+    imageUrls?: string[];
 }
 
 export type MealPlan = {
@@ -419,11 +433,16 @@ export interface CalorieEntry {
     carbs?: number;
     fat?: number;
     memberId?: string;
+    memberName?: string;
+    memberAvatar?: string;
 }
 
 export interface CalorieLog {
     id: string;
     familyId: string;
+    memberId?: string;
+    memberName?: string;
+    memberAvatar?: string;
     caloriesTaken: number;
     caloriesBurned: number;
     protein: number;
@@ -488,6 +507,9 @@ export interface MemorizationItem {
     title: string;
     tags: string[];
     imageUrl?: string;
+    arabicText?: string;
+    pronunciation?: string;
+    translation?: string;
 }
 
 export interface MemorizationProgress {
@@ -754,6 +776,16 @@ export interface Test {
   startingQuestionNumber?: number;
 }
 
+export interface Need {
+  id: string;
+  familyId?: string;
+  name: string;
+  isUrgent: boolean;
+  isPurchased: boolean;
+  addedBy?: string;
+  createdAt?: string;
+}
+
 export interface ShoppingItem {
   id: string;
   name: string;
@@ -870,6 +902,8 @@ export interface Transaction {
         originalTransactionId: string;
     };
     skippedMonths?: string[];
+    /** Son tekrarlanacak ay (YYYY-MM, dahil). Boşsa seri süresiz devam eder. */
+    recurringUntil?: string;
 }
 
 export interface TransactionTemplate {

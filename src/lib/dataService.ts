@@ -2,8 +2,8 @@
 import { db, storage } from './firebase';
 import { collection, getDocs, doc, getDoc, addDoc, updateDoc, deleteDoc, setDoc, writeBatch, query, where, onSnapshot, arrayUnion, arrayRemove, orderBy, limit, Unsubscribe, serverTimestamp } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
-import type { Book, Task, CalendarEvent, ShoppingList, ShoppingItem, Test, PracticeExam, MealPlan, Recipe, User, FamilyMember, UserLibrary, UserLibraryBook, BookReadingStatus, Mistake, StudyPlan, StudyAssignment, Goal, GoalSection, ReadingSession, AmbientSound, MemorizationItem, MemorizationProgress, Notebook, Note, PrayerProgress, Video, CalorieLog, DailyTracking, BankQuestion, TrackedBook, TrackedBookTest, BudgetCategory, PomodoroProject, PomodoroSession, Summary, PerformanceGoal, Bill, TransactionTemplate, BehaviorRecord, FamilyRewardSettings, StickerRecord, BehaviorOption, RewardItem, RewardClaim, EarnedSticker, ShopSticker } from './data';
-import { DEFAULT_REWARD_SETTINGS } from './data';
+import type { Book, Task, CalendarEvent, ShoppingList, ShoppingItem, Need, Test, QuickTestQuestion, Transaction, Account, PracticeExam, MealPlan, Recipe, User, FamilyMember, UserLibrary, UserLibraryBook, BookReadingStatus, Mistake, StudyPlan, StudyAssignment, Goal, GoalSection, ReadingSession, AmbientSound, MemorizationItem, MemorizationProgress, Notebook, Note, PrayerProgress, Video, CalorieLog, DailyTracking, BankQuestion, TrackedBook, TrackedBookTest, BudgetCategory, PomodoroProject, PomodoroSession, Summary, PerformanceGoal, Bill, TransactionTemplate, BehaviorRecord, FamilyRewardSettings, StickerRecord, BehaviorOption, RewardItem, RewardClaim, EarnedSticker, ShopSticker } from './data';
+import { DEFAULT_REWARD_SETTINGS, DEFAULT_POSITIVE_BEHAVIORS, DEFAULT_NEGATIVE_BEHAVIORS } from './data';
 import { isPast, parseISO, isSameDay, subDays, format, startOfWeek, endOfWeek, subWeeks, isWithinInterval, differenceInDays, startOfMonth, endOfMonth, isFuture, subMonths, addMonths } from 'date-fns';
 import { tr } from 'date-fns/locale';
 
@@ -207,8 +207,14 @@ export const updateUserBookStatus = async (fid: string, mid: string, bid: string
         if (idx !== -1) {
             books[idx] = { ...books[idx], status, progress: progress ?? books[idx].progress };
             
-            if (summaryImageUrl) {
-                books[idx].summaryImageUrl = summaryImageUrl;
+            if (summaryImageUrl !== undefined) {
+                if (summaryImageUrl) {
+                    books[idx].summaryImageUrl = summaryImageUrl;
+                    books[idx].summaryImageUrls = [summaryImageUrl];
+                } else {
+                    delete books[idx].summaryImageUrl;
+                    delete books[idx].summaryImageUrls;
+                }
             }
             
             // Okunuyor durumuna geçtiyse ve başlama tarihi yoksa ekle
@@ -638,6 +644,23 @@ export const upsertCalorieLog = async (data: any) => {
     await setDoc(doc(db, 'calorieLogs', data.id), { ...data, familyId }, { merge: true });
 };
 
+// --- NEEDS ---
+export const onNeedsUpdate = (cb: (needs: Need[]) => void, runOnce = false) => onFamilyDataUpdate<Need>('needs', cb, runOnce);
+export const addNeed = async (data: { name: string; isUrgent?: boolean; addedBy?: string }) => {
+    const familyId = await getCurrentFamilyId();
+    return addDoc(collection(db, 'needs'), {
+        name: data.name,
+        isUrgent: !!data.isUrgent,
+        isPurchased: false,
+        addedBy: data.addedBy || '',
+        familyId,
+        createdAt: new Date().toISOString(),
+    });
+};
+export const updateNeed = (id: string, data: Partial<Pick<Need, 'name' | 'isUrgent' | 'isPurchased'>>) =>
+    updateDoc(doc(db, 'needs', id), removeUndefined(data));
+export const deleteNeed = (id: string) => deleteDoc(doc(db, 'needs', id));
+
 // --- SHOPPING LISTS ---
 export const onShoppingListsUpdate = (cb: (l: ShoppingList[]) => void) => onFamilyDataUpdate<ShoppingList>('shoppingLists', cb);
 export const addShoppingList = async (name: string, icon: string, colorId?: string) => {
@@ -681,6 +704,10 @@ export const updateShoppingListItemInList = async (listId: string, itemId: strin
 export const clearBoughtItemsInList = async (listId: string) => {
     await updateDoc(doc(db, 'shoppingLists', listId), { boughtItems: [] });
 };
+// Mobil ile ortak isim alias'ı
+export const clearBoughtItemsFromList = clearBoughtItemsInList;
+// Mobil ile ortak toplu ekleme alias'ı
+export const addShoppingListItemsToList = addShoppingListItemsBatchToList;
 export const toggleShoppingListItemStatusInList = async (listId: string, itemId: string, isBought: boolean) => {
     const listRef = doc(db, 'shoppingLists', listId);
     const snap = await getDoc(listRef);
@@ -856,6 +883,12 @@ export const deleteReadingSession = async (sessionId: string) => {
 };
 
 export const onAmbientSoundsUpdate = (cb: (s: AmbientSound[]) => void) => onFamilyDataUpdate<AmbientSound>('ambientSounds', cb);
+export const addAmbientSound = async (data: Omit<AmbientSound, 'id' | 'familyId'>) => {
+    const familyId = await getCurrentFamilyId();
+    if (!familyId) throw new Error("User not in a family");
+    return addDoc(collection(db, 'ambientSounds'), { ...removeUndefined(data), familyId });
+};
+export const deleteAmbientSound = (id: string) => deleteDoc(doc(db, 'ambientSounds', id));
 
 // ==================== REWARDS & BEHAVIORS SERVICE ====================
 
@@ -1015,7 +1048,7 @@ export const awardSticker = async (
   pickedSticker?: { emoji: string; name: string }
 ): Promise<void> => {
   const safeCount = Number(count) || 1;
-  const safeStarsPerSticker = Number(starsPerSticker) || 10;
+  const safeStarsPerSticker = Number(starsPerSticker) || 20;
   const starsNeeded = deductStars ? safeStarsPerSticker * safeCount : 0;
 
   const familyRef = doc(db, 'families', familyId);
@@ -1223,16 +1256,17 @@ export const addOrUpdateBehaviorOption = async (
   option: BehaviorOption
 ): Promise<void> => {
   const currentSettings = await getFamilyRewardSettings(familyId);
-  const currentBehaviors = currentSettings.customBehaviors || [];
-  const index = currentBehaviors.findIndex((b) => b.id === option.id);
-
-  let updated: BehaviorOption[];
-  if (index !== -1) {
-    updated = [...currentBehaviors];
-    updated[index] = option;
-  } else {
-    updated = [...currentBehaviors, option];
+  let currentBehaviors = currentSettings.customBehaviors;
+  if (!currentBehaviors || currentBehaviors.length === 0) {
+    currentBehaviors = [
+      ...DEFAULT_POSITIVE_BEHAVIORS.map((b, i) => ({ id: `pos_${i}`, ...b, type: 'positive' as const })),
+      ...DEFAULT_NEGATIVE_BEHAVIORS.map((b, i) => ({ id: `neg_${i}`, ...b, type: 'negative' as const })),
+    ];
   }
+  const index = currentBehaviors.findIndex((b) => b.id === option.id);
+  const updated = index !== -1
+    ? currentBehaviors.map((b, i) => (i === index ? option : b))
+    : [...currentBehaviors, option];
 
   await saveFamilyRewardSettings(familyId, { customBehaviors: updated });
 };
@@ -1242,7 +1276,13 @@ export const deleteBehaviorOption = async (
   optionId: string
 ): Promise<void> => {
   const currentSettings = await getFamilyRewardSettings(familyId);
-  const currentBehaviors = currentSettings.customBehaviors || [];
+  let currentBehaviors = currentSettings.customBehaviors;
+  if (!currentBehaviors || currentBehaviors.length === 0) {
+    currentBehaviors = [
+      ...DEFAULT_POSITIVE_BEHAVIORS.map((b, i) => ({ id: `pos_${i}`, ...b, type: 'positive' as const })),
+      ...DEFAULT_NEGATIVE_BEHAVIORS.map((b, i) => ({ id: `neg_${i}`, ...b, type: 'negative' as const })),
+    ];
+  }
   const updated = currentBehaviors.filter((b) => b.id !== optionId);
   await saveFamilyRewardSettings(familyId, { customBehaviors: updated });
 };

@@ -1,48 +1,132 @@
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Modal, TextInput, Alert, KeyboardAvoidingView, Platform } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useEffect, useState } from 'react';
-import { onTransactionTemplatesUpdate, addTransactionTemplate, updateTransactionTemplate, deleteTransactionTemplate, onBudgetCategoriesUpdate, onAccountsUpdate } from '../lib/dataService';
-import { TransactionTemplate, BudgetCategory, Account } from '../lib/data';
-import { Wallet, ChevronLeft, Plus, Zap, ArrowDownCircle, ArrowUpCircle, X, Trash2 } from 'lucide-react-native';
-import { useRouter, Stack } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Check,
+  Pencil,
+  Plus,
+  Trash2,
+  Wallet,
+  X,
+  Zap,
+} from 'lucide-react-native';
+
+import {
+  addTransactionTemplate,
+  deleteTransactionTemplate,
+  onAccountsUpdate,
+  onBudgetCategoriesUpdate,
+  onTransactionTemplatesUpdate,
+  updateTransactionTemplate,
+} from '../lib/dataService';
+import type { Account, BudgetCategory, TransactionTemplate } from '../lib/data';
+import { useAppTheme } from '../constants/theme';
+import {
+  AppButton,
+  Badge,
+  Card,
+  Chip,
+  EmptyState,
+  HeaderAction,
+  IconTile,
+  ScreenHeader,
+  SectionHeader,
+  SegmentedControl,
+  TextField,
+} from '../components/ui';
+
+type TemplateType = 'income' | 'expense';
+
+function formatAmount(value: number): string {
+  return Number(value || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+}
 
 export default function TransactionTemplatesScreen() {
+  const insets = useSafeAreaInsets();
+  const { theme, isDark, colors } = useAppTheme();
+
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
   const [templates, setTemplates] = useState<TransactionTemplate[]>([]);
   const [categories, setCategories] = useState<BudgetCategory[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
-  const router = useRouter();
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   useEffect(() => {
-    let unsubscribe: any;
-    let catUnsub: any;
-    let accUnsub: any;
+    let unsubscribe: (() => void) | undefined;
+    let catUnsub: (() => void) | undefined;
+    let accUnsub: (() => void) | undefined;
+    setLoading(true);
     try {
       unsubscribe = onTransactionTemplatesUpdate((data: TransactionTemplate[]) => {
         setTemplates(data);
         setLoading(false);
+        setRefreshing(false);
       });
       catUnsub = onBudgetCategoriesUpdate((data) => setCategories(data));
       accUnsub = onAccountsUpdate((data) => setAccounts(data));
     } catch (e) {
       console.log('Error fetching templates:', e);
       setLoading(false);
+      setRefreshing(false);
     }
-
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
       if (typeof catUnsub === 'function') catUnsub();
       if (typeof accUnsub === 'function') accUnsub();
     };
+  }, [refreshNonce]);
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    setRefreshNonce((n) => n + 1);
   }, []);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [tempName, setTempName] = useState('');
-  const [tempType, setTempType] = useState<'income' | 'expense'>('expense');
+  const [tempType, setTempType] = useState<TemplateType>('expense');
   const [tempAmount, setTempAmount] = useState('');
   const [tempCategory, setTempCategory] = useState('');
   const [tempAccountId, setTempAccountId] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const incomeTemplates = useMemo(() => templates.filter((t) => t.type === 'income').length, [templates]);
+  const expenseTemplates = useMemo(() => templates.filter((t) => t.type === 'expense').length, [templates]);
+
+  const eligibleAccounts = useMemo(() => {
+    if (tempType === 'income') {
+      return accounts.filter((a) => a.type !== 'credit-card' && a.type !== 'debt');
+    }
+    return accounts;
+  }, [accounts, tempType]);
+
+  const typeCategories = useMemo(
+    () => categories.filter((c) => c.type === tempType),
+    [categories, tempType]
+  );
+
+  const accountName = (id: string) => accounts.find((a) => a.id === id)?.name || 'Hesap Seçilmemiş';
 
   const openAddModal = () => {
     setEditingId(null);
@@ -66,13 +150,21 @@ export default function TransactionTemplatesScreen() {
 
   const handleSave = async () => {
     if (!tempName.trim()) {
-      Alert.alert('Hata', 'Şablon adı boş olamaz.');
+      notify('Eksik Bilgi', 'Şablon adı boş olamaz.');
       return;
     }
-    const amt = parseFloat(tempAmount.replace(',', '.')) || 0;
-    
+    const parsed = tempAmount.trim() ? parseFloat(tempAmount.replace(',', '.')) : 0;
+    const amt = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+
+    setSaving(true);
     try {
-      const dataToSave = { name: tempName.trim(), type: tempType, amount: amt, category: tempCategory, accountId: tempAccountId };
+      const dataToSave = {
+        name: tempName.trim(),
+        type: tempType,
+        amount: amt,
+        category: tempCategory,
+        accountId: tempAccountId,
+      };
       if (editingId) {
         await updateTransactionTemplate(editingId, dataToSave);
       } else {
@@ -81,236 +173,360 @@ export default function TransactionTemplatesScreen() {
       setIsModalOpen(false);
     } catch (e) {
       console.log('Error saving template:', e);
-      Alert.alert('Hata', 'Şablon kaydedilirken bir sorun oluştu.');
+      notify('Hata', 'Şablon kaydedilirken bir sorun oluştu.');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDelete = () => {
     if (!editingId) return;
-    Alert.alert(
-      'Şablonu Sil',
-      'Bu şablonu silmek istediğinize emin misiniz?',
-      [
-        { text: 'Vazgeç', style: 'cancel' },
-        { 
-          text: 'Sil', 
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteTransactionTemplate(editingId);
-              setIsModalOpen(false);
-            } catch (e) {
-              console.log('Error deleting template:', e);
-              Alert.alert('Hata', 'Şablon silinirken bir sorun oluştu.');
-            }
-          }
-        }
-      ]
-    );
+    const idToDelete = editingId;
+    const runDelete = async () => {
+      try {
+        await deleteTransactionTemplate(idToDelete);
+        setIsModalOpen(false);
+        setEditingId(null);
+      } catch (e) {
+        console.log('Error deleting template:', e);
+        notify('Hata', 'Şablon silinirken bir sorun oluştu.');
+      }
+    };
+    const message = 'Bu şablonu silmek istediğinize emin misiniz?';
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert('Şablonu Sil', message, [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Sil', style: 'destructive', onPress: () => { void runDelete(); } },
+    ]);
   };
+
+  const headerRight = (
+    <HeaderAction onPress={openAddModal} label="Yeni şablon ekle" tint={colors.primary} variant="solid">
+      <Plus size={20} color="#ffffff" />
+    </HeaderAction>
+  );
 
   if (loading) {
     return (
-      <SafeAreaView className="flex-1 justify-center items-center bg-slate-50 dark:bg-slate-950">
-        <ActivityIndicator size="large" color="#10b981" />
-      </SafeAreaView>
+      <View style={{ flex: 1, backgroundColor: theme.bg }}>
+        <ScreenHeader
+          title="Hızlı İşlemler"
+          subtitle="Kaydedilmiş şablonlarla tek dokunuşta işlem"
+          icon={<Zap size={19} color="#ffffff" />}
+          iconColors={['#10b981', '#059669']}
+          right={headerRight}
+        />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontSize: 13, fontWeight: '600', color: theme.textMuted }}>Yükleniyor...</Text>
+        </View>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50 dark:bg-slate-950">
-      <Stack.Screen options={{ headerShown: false }} />
-      <View className="p-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex-row justify-between items-center">
-        <TouchableOpacity onPress={() => router.back()} className="w-10 h-10 items-center justify-center bg-slate-100 dark:bg-slate-800 rounded-full">
-           <ChevronLeft size={24} color="#64748b" />
-        </TouchableOpacity>
-        <Text className="text-2xl font-bold text-slate-900 dark:text-white">Hızlı İşlemler</Text>
-        <TouchableOpacity onPress={openAddModal} className="bg-emerald-500 w-10 h-10 rounded-full items-center justify-center shadow-sm">
-          <Plus size={24} color="white" />
-        </TouchableOpacity>
-      </View>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
+      <ScreenHeader
+        title="Hızlı İşlemler"
+        subtitle={`${templates.length} şablon • ${expenseTemplates} gider, ${incomeTemplates} gelir`}
+        icon={<Zap size={19} color="#ffffff" />}
+        iconColors={['#10b981', '#059669']}
+        right={headerRight}
+      />
 
-      <ScrollView contentContainerClassName="p-4" showsVerticalScrollIndicator={false}>
-         
-         <View className="bg-emerald-500 rounded-3xl p-6 mb-6 shadow-sm flex-row items-center justify-between">
-            <View>
-              <Text className="text-emerald-100 font-medium mb-1">Şablonlar</Text>
-              <Text className="text-white text-3xl font-bold">{templates.length} Adet</Text>
-            </View>
-            <View className="w-16 h-16 bg-white/20 rounded-full items-center justify-center border-4 border-white/30">
-               <Zap size={28} color="white" />
-            </View>
-         </View>
-
-         {templates.length === 0 ? (
-           <View className="items-center justify-center mt-10">
-             <View className="w-20 h-20 bg-emerald-50 dark:bg-emerald-900/30 rounded-full items-center justify-center mb-4">
-                <Wallet size={40} color="#10b981" />
-             </View>
-             <Text className="text-slate-500 text-lg font-medium text-center">Hızlı bütçe işlemi bulunmuyor.</Text>
-           </View>
-         ) : (
-           templates.map(t => (
-             <TouchableOpacity 
-                key={t.id} 
-                onPress={() => openEditModal(t)}
-                className="bg-white dark:bg-slate-900 rounded-3xl p-5 mb-4 shadow-sm border border-slate-100 dark:border-slate-800 flex-row justify-between items-center"
-             >
-                <View className="flex-row items-center">
-                   <View className={`w-12 h-12 rounded-xl items-center justify-center mr-4 ${t.type === 'income' ? 'bg-emerald-50 dark:bg-emerald-900/30' : 'bg-rose-50 dark:bg-rose-900/30'}`}>
-                      {t.type === 'income' ? <ArrowUpCircle size={24} color="#10b981" /> : <ArrowDownCircle size={24} color="#f43f5e" />}
-                   </View>
-                   <View>
-                      <Text className="font-bold text-slate-800 dark:text-slate-100 text-lg">{t.name}</Text>
-                      <Text className="text-slate-500 text-sm">
-                        {t.category || 'Kategorisiz'} • {accounts.find(a => a.id === t.accountId)?.name || 'Hesap Seçilmemiş'}
-                      </Text>
-                   </View>
-                </View>
-                <Text className={`font-bold text-lg ${t.type === 'income' ? 'text-emerald-500' : 'text-rose-500'}`}>
-                  {t.type === 'income' ? '+' : '-'}₺{t.amount || 0}
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: 18,
+          paddingBottom: Math.max(insets.bottom, 16) + 28,
+          gap: 14,
+        }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
+      >
+        {/* Özet kartları */}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Card style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <IconTile colors={['#10b981', '#059669']} size={38}>
+                <ArrowUpCircle size={18} color="#ffffff" />
+              </IconTile>
+              <View>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted }}>GELİR ŞABLONU</Text>
+                <Text style={{ fontSize: 22, fontWeight: '900', color: theme.textPrimary, letterSpacing: -0.5 }}>
+                  {incomeTemplates}
                 </Text>
-             </TouchableOpacity>
-           ))
-         )}
-         <View className="h-10"></View>
+              </View>
+            </View>
+          </Card>
+          <Card style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <IconTile colors={['#f43f5e', '#e11d48']} size={38}>
+                <ArrowDownCircle size={18} color="#ffffff" />
+              </IconTile>
+              <View>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textMuted }}>GİDER ŞABLONU</Text>
+                <Text style={{ fontSize: 22, fontWeight: '900', color: theme.textPrimary, letterSpacing: -0.5 }}>
+                  {expenseTemplates}
+                </Text>
+              </View>
+            </View>
+          </Card>
+        </View>
+
+        <SectionHeader
+          title="Şablonlarım"
+          subtitle="Düzenlemek için bir şablona dokunun"
+          icon={<Zap size={17} color={colors.primary} />}
+          iconColors={colors.primaryGradient}
+        />
+
+        {templates.length === 0 ? (
+          <EmptyState
+            icon={<Wallet size={28} color="#10b981" />}
+            title="Henüz hızlı işlem şablonu yok"
+            description="Sık kullandığınız gelir ve giderleri şablon olarak kaydedin, bütçe ekranında tek dokunuşla uygulayın."
+            accent="#10b981"
+            action={
+              <AppButton
+                title="İlk Şablonu Ekle"
+                icon={<Plus size={18} color="#ffffff" />}
+                onPress={openAddModal}
+              />
+            }
+          />
+        ) : (
+          <View style={{ gap: 10 }}>
+            {templates.map((t) => {
+              const isIncome = t.type === 'income';
+              const tint = isIncome ? '#10b981' : '#f43f5e';
+              return (
+                <Card key={t.id} onPress={() => openEditModal(t)} padded={false}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
+                    <IconTile colors={isIncome ? ['#10b981', '#059669'] : ['#f43f5e', '#e11d48']} size={44}>
+                      {isIncome ? (
+                        <ArrowUpCircle size={21} color="#ffffff" />
+                      ) : (
+                        <ArrowDownCircle size={21} color="#ffffff" />
+                      )}
+                    </IconTile>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '800', color: theme.textPrimary }}>
+                        {t.name}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                        <Badge label={t.category || 'Kategorisiz'} color={isIncome ? '#10b981' : '#f43f5e'} />
+                        <Badge label={accountName(t.accountId)} color={colors.primary} />
+                      </View>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={{ fontSize: 15, fontWeight: '900', color: tint }}>
+                        {isIncome ? '+' : '-'}₺{formatAmount(t.amount || 0)}
+                      </Text>
+                      <View style={{ marginTop: 4 }}>
+                        <Pencil size={13} color={theme.textMuted} />
+                      </View>
+                    </View>
+                  </View>
+                </Card>
+              );
+            })}
+          </View>
+        )}
       </ScrollView>
 
-      {/* Modal for Add / Edit */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={isModalOpen}
-        onRequestClose={() => setIsModalOpen(false)}
-      >
-        <KeyboardAvoidingView 
+      {/* Ekle / Düzenle modalı */}
+      <Modal visible={isModalOpen} animationType="slide" transparent onRequestClose={() => setIsModalOpen(false)}>
+        <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          className="flex-1 justify-end bg-black/50"
+          style={{ flex: 1, backgroundColor: 'rgba(2,6,23,0.55)' }}
         >
-          <View className="bg-white dark:bg-slate-900 rounded-t-[2.5rem] p-6 shadow-2xl max-h-[90%]">
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <View className="flex-row justify-between items-center mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">
-                <Text className="text-xl font-black text-slate-800 dark:text-white">
-                  {editingId ? 'Şablonu Düzenle' : 'Yeni Şablon'}
-                </Text>
-                <TouchableOpacity onPress={() => setIsModalOpen(false)} className="p-2 bg-slate-100 dark:bg-slate-800 rounded-full">
-                  <X size={20} color="#64748b" />
+          <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+            <TouchableOpacity activeOpacity={1} onPress={() => setIsModalOpen(false)} style={{ flex: 1 }} />
+            <View
+              style={{
+                backgroundColor: theme.card,
+                borderTopLeftRadius: 30,
+                borderTopRightRadius: 30,
+                borderWidth: 1,
+                borderColor: theme.cardBorder,
+                paddingHorizontal: 18,
+                paddingTop: 12,
+                paddingBottom: Math.max(insets.bottom, 16) + 16,
+                maxHeight: '92%',
+              }}
+            >
+              <View style={styles.sheetHandle} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                  <IconTile colors={['#10b981', '#059669']} size={42}>
+                    <Zap size={20} color="#ffffff" />
+                  </IconTile>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 19, fontWeight: '900', color: theme.textPrimary, letterSpacing: -0.3 }}>
+                      {editingId ? 'Şablonu Düzenle' : 'Yeni Şablon'}
+                    </Text>
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textMuted }}>
+                      Tek dokunuşla uygulanacak işlem bilgileri
+                    </Text>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setIsModalOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Kapat"
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: theme.cardSubtle,
+                  }}
+                >
+                  <X size={19} color={theme.textSecondary} />
                 </TouchableOpacity>
               </View>
 
-              <View className="mb-4">
-                <Text className="text-slate-500 font-bold text-xs uppercase tracking-wider mb-2 ml-1">İşlem Tipi</Text>
-                <View className="flex-row gap-3">
-                  <TouchableOpacity 
-                    onPress={() => setTempType('expense')}
-                    className={`flex-1 py-3.5 rounded-2xl border-2 items-center ${tempType === 'expense' ? 'border-rose-500 bg-rose-50' : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850'}`}
-                  >
-                    <Text className={`font-bold text-sm ${tempType === 'expense' ? 'text-rose-600' : 'text-slate-500'}`}>Gider (-)</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                    onPress={() => {
-                      setTempType('income');
-                      const validAccounts = accounts.filter(a => a.type !== 'credit-card' && a.type !== 'debt');
-                      if (validAccounts.length > 0 && !validAccounts.find(a => a.id === tempAccountId)) {
-                        setTempAccountId(validAccounts[0].id);
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <View style={{ gap: 14 }}>
+                  <SegmentedControl<TemplateType>
+                    value={tempType}
+                    onChange={(next) => {
+                      setTempType(next);
+                      setTempCategory('');
+                      if (next === 'income') {
+                        const validAccounts = accounts.filter(
+                          (a) => a.type !== 'credit-card' && a.type !== 'debt'
+                        );
+                        if (validAccounts.length > 0 && !validAccounts.find((a) => a.id === tempAccountId)) {
+                          setTempAccountId(validAccounts[0].id);
+                        }
                       }
                     }}
-                    className={`flex-1 py-3.5 rounded-2xl border-2 items-center ${tempType === 'income' ? 'border-emerald-500 bg-emerald-50' : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850'}`}
-                  >
-                    <Text className={`font-bold text-sm ${tempType === 'income' ? 'text-emerald-600' : 'text-slate-500'}`}>Gelir (+)</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+                    options={[
+                      { key: 'expense', label: 'Gider (-)' },
+                      { key: 'income', label: 'Gelir (+)' },
+                    ]}
+                  />
 
-              <View className="mb-4">
-                <Text className="text-slate-500 font-bold text-xs uppercase tracking-wider mb-2 ml-1">Şablon Adı</Text>
-                <TextInput
-                  value={tempName}
-                  onChangeText={setTempName}
-                  placeholder="Örn: Market Alışverişi..."
-                  placeholderTextColor="#94a3b8"
-                  className="bg-slate-50 dark:bg-slate-800 px-5 py-4 rounded-2xl text-slate-800 dark:text-white font-bold text-base border border-slate-200 dark:border-slate-700"
-                />
-              </View>
+                  <TextField
+                    label="Şablon Adı"
+                    placeholder="Örn: Market Alışverişi..."
+                    value={tempName}
+                    onChangeText={setTempName}
+                    icon={<Pencil size={16} color={colors.primary} />}
+                  />
 
-              <View className="mb-4">
-                <Text className="text-slate-500 font-bold text-xs uppercase tracking-wider mb-2 ml-1">Hesap</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row gap-2">
-                  {accounts.filter(acc => tempType === 'income' ? (acc.type !== 'credit-card' && acc.type !== 'debt') : true).map(acc => {
-                    const isSelected = tempAccountId === acc.id;
-                    return (
-                      <TouchableOpacity
-                        key={acc.id}
-                        onPress={() => setTempAccountId(acc.id)}
-                        className="px-4 py-3 rounded-xl border-2 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
-                        style={isSelected ? { backgroundColor: '#10b981', borderColor: '#10b981' } : undefined}
-                      >
-                        <Text 
-                          className="font-bold text-xs text-slate-600 dark:text-slate-400"
-                          style={isSelected ? { color: '#ffffff' } : undefined}
-                        >
-                          {acc.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-
-              <View className="mb-4">
-                <Text className="text-slate-500 font-bold text-xs uppercase tracking-wider mb-2 ml-1">Varsayılan Tutar (₺)</Text>
-                <TextInput
-                  value={tempAmount}
-                  onChangeText={setTempAmount}
-                  placeholder="0.00 (Opsiyonel)"
-                  placeholderTextColor="#94a3b8"
-                  keyboardType="numeric"
-                  className="bg-slate-50 dark:bg-slate-800 px-5 py-4 rounded-2xl text-slate-800 dark:text-white font-bold text-base border border-slate-200 dark:border-slate-700"
-                />
-              </View>
-
-              <View className="mb-6">
-                <Text className="text-slate-500 font-bold text-xs uppercase tracking-wider mb-2 ml-1">Kategori</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row">
-                  {categories.filter(c => c.type === tempType).map(cat => (
-                    <TouchableOpacity
-                      key={cat.id}
-                      onPress={() => setTempCategory(cat.name)}
-                      className={`px-4 py-3 rounded-xl mr-2 border-2 ${tempCategory === cat.name ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30' : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850'}`}
-                    >
-                      <Text className={`font-bold text-sm ${tempCategory === cat.name ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-500 dark:text-slate-400'}`}>
-                        {cat.name}
+                  <View>
+                    <Text style={styles.fieldLabel}>Hesap</Text>
+                    {eligibleAccounts.length === 0 ? (
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textMuted, paddingVertical: 6 }}>
+                        Bu işlem tipi için uygun hesap bulunamadı.
                       </Text>
-                    </TouchableOpacity>
-                  ))}
-                  {categories.filter(c => c.type === tempType).length === 0 && (
-                    <Text className="text-slate-400 italic text-xs py-3">Bu tipte kategori bulunmuyor.</Text>
-                  )}
-                </ScrollView>
-              </View>
+                    ) : (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                        <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 2 }}>
+                          {eligibleAccounts.map((acc) => (
+                            <Chip
+                              key={acc.id}
+                              label={acc.name}
+                              active={tempAccountId === acc.id}
+                              color="#10b981"
+                              onPress={() => setTempAccountId(acc.id)}
+                            />
+                          ))}
+                        </View>
+                      </ScrollView>
+                    )}
+                  </View>
 
-              <View className="flex-row gap-3">
-                {editingId && (
-                  <TouchableOpacity 
-                    onPress={handleDelete}
-                    className="bg-rose-100 dark:bg-rose-900/30 p-4 rounded-2xl items-center justify-center flex-row"
-                  >
-                    <Trash2 size={24} color="#f43f5e" />
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity 
-                  onPress={handleSave}
-                  className="flex-1 bg-emerald-500 py-4 rounded-2xl items-center shadow-sm"
-                >
-                  <Text className="text-white font-bold text-base">Kaydet</Text>
-                </TouchableOpacity>
-              </View>
-              <View className="h-10"></View>
-            </ScrollView>
+                  <TextField
+                    label="Varsayılan Tutar (₺)"
+                    placeholder="0,00 (Opsiyonel)"
+                    value={tempAmount}
+                    onChangeText={setTempAmount}
+                    keyboardType="numeric"
+                    icon={<Wallet size={16} color={colors.primary} />}
+                  />
+
+                  <View>
+                    <Text style={styles.fieldLabel}>Kategori</Text>
+                    {typeCategories.length === 0 ? (
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textMuted, paddingVertical: 6 }}>
+                        Bu tipte kategori bulunmuyor. Kategoriler ekranından ekleyebilirsiniz.
+                      </Text>
+                    ) : (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                        <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 2 }}>
+                          {typeCategories.map((cat) => (
+                            <Chip
+                              key={cat.id}
+                              label={cat.name}
+                              active={tempCategory === cat.name}
+                              color={cat.color || colors.primary}
+                              onPress={() => setTempCategory(tempCategory === cat.name ? '' : cat.name)}
+                            />
+                          ))}
+                        </View>
+                      </ScrollView>
+                    )}
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+                    {editingId ? (
+                      <AppButton
+                        title="Sil"
+                        variant="danger"
+                        icon={<Trash2 size={17} color="#ffffff" />}
+                        onPress={handleDelete}
+                        fullWidth={false}
+                        style={{ paddingHorizontal: 18 }}
+                      />
+                    ) : null}
+                    <AppButton
+                      title={editingId ? 'Güncelle' : 'Kaydet'}
+                      loading={saving}
+                      loadingTitle="Kaydediliyor..."
+                      icon={<Check size={18} color="#ffffff" />}
+                      onPress={handleSave}
+                      style={{ flex: 1 }}
+                      fullWidth={false}
+                    />
+                  </View>
+                </View>
+              </ScrollView>
+            </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
-
-    </SafeAreaView>
+    </View>
   );
 }
+
+const styles = {
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700' as const,
+    color: '#64748b',
+    marginBottom: 7,
+    marginLeft: 2,
+  },
+  sheetHandle: {
+    alignSelf: 'center' as const,
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(148,163,184,0.4)',
+    marginBottom: 14,
+  },
+};

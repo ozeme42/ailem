@@ -1,15 +1,11 @@
 import { Check, Film, Link as LinkIcon, Minus, Play, Plus, Tag, Users } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  useColorScheme,
-  View,
-} from 'react-native';
+import React, { useState } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useAppTheme } from '../constants/theme';
 import { FamilyMember } from '../lib/data';
+import AppButton from './ui/AppButton';
+import { Badge, Chip } from './ui/Misc';
+import TextField from './ui/TextField';
 
 export interface NewVideoData {
   title: string;
@@ -24,6 +20,8 @@ interface NewVideoFormProps {
   initialData?: Partial<NewVideoData>;
   defaultAssigneeId?: string;
   familyMembers: FamilyMember[];
+  /** Ailede kayıtlı mevcut raf/etiketler (video formunda seçilebilir) */
+  existingTags?: string[];
   onSubmit: (data: NewVideoData) => void;
   onCancel: () => void;
   submitLabel?: string;
@@ -36,26 +34,12 @@ export default function NewVideoForm({
   initialData,
   defaultAssigneeId,
   familyMembers,
+  existingTags = [],
   onSubmit,
   onCancel,
   submitLabel = 'Kaydet',
 }: NewVideoFormProps) {
-  const isDark = useColorScheme() === 'dark';
-
-  const palette = useMemo(
-    () => ({
-      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
-      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
-      text: isDark ? '#F8FAFC' : '#0F172A',
-      muted: isDark ? '#94A3B8' : '#64748B',
-      subtle: isDark ? '#64748B' : '#94A3B8',
-      accent: '#E11D48',
-      accentSoft: isDark ? 'rgba(225, 29, 72, 0.22)' : '#FFE4E6',
-      violet: '#6D28D9',
-      violetSoft: isDark ? 'rgba(109, 40, 217, 0.24)' : '#EDE9FE',
-    }),
-    [isDark]
-  );
+  const { theme, isDark, colors } = useAppTheme();
 
   const [title, setTitle] = useState(initialData?.title || '');
   const [totalVideos, setTotalVideos] = useState(
@@ -68,6 +52,7 @@ export default function NewVideoForm({
     initialData?.assigneeId || defaultAssigneeId || familyMembers[0]?.id || 'shared'
   );
 
+  const accent = '#e11d48';
   const isYouTubeUrl =
     url.toLowerCase().includes('youtube.com') || url.toLowerCase().includes('youtu.be');
 
@@ -101,282 +86,365 @@ export default function NewVideoForm({
     });
   };
 
+  const customTags = Array.from(new Set([...existingTags, ...tags])).filter(
+    (t) => t && !PRESET_TAGS.includes(t)
+  );
+
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.body}
     >
-      {/* Title */}
-      <View style={styles.block}>
-        <Text style={[styles.label, { color: palette.muted }]}>VİDEO / SERİ BAŞLIĞI</Text>
-        <View
-          style={[
-            styles.inputWrap,
-            { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-          ]}
-        >
-          <Film size={17} color={palette.accent} />
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="Örn: Doğa Belgeselleri, Yemek Tarifleri..."
-            placeholderTextColor={palette.subtle}
-            style={[styles.inputInner, { color: palette.text }]}
-          />
-        </View>
-      </View>
+      {/* Başlık */}
+      <TextField
+        label="VİDEO / SERİ BAŞLIĞI"
+        value={title}
+        onChangeText={setTitle}
+        placeholder="Örn: Doğa Belgeselleri, Yemek Tarifleri..."
+        icon={<Film size={17} color={accent} />}
+      />
 
-      {/* URL */}
+      {/* Link */}
       <View style={styles.block}>
         <View style={styles.labelRow}>
-          <Text style={[styles.label, { color: palette.muted }]}>VİDEO LİNKİ (İSTEĞE BAĞLI)</Text>
+          <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+            VİDEO LİNKİ (İSTEĞE BAĞLI)
+          </Text>
           {isYouTubeUrl ? (
-            <View style={[styles.ytPill, { backgroundColor: palette.accentSoft }]}>
-              <Play size={11} color={palette.accent} fill={palette.accent} />
-              <Text style={[styles.ytPillText, { color: palette.accent }]}>YouTube</Text>
-            </View>
+            <Badge
+              label="YouTube"
+              color={accent}
+              bg={isDark ? 'rgba(225,29,72,0.18)' : 'rgba(225,29,72,0.09)'}
+              icon={<Play size={10} color={accent} fill={accent} />}
+            />
           ) : null}
         </View>
-        <View
-          style={[
-            styles.inputWrap,
-            { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-          ]}
-        >
-          <LinkIcon size={16} color={palette.muted} />
-          <TextInput
-            value={url}
-            onChangeText={setUrl}
-            placeholder="https://youtube.com/..."
-            placeholderTextColor={palette.subtle}
-            keyboardType="url"
-            autoCapitalize="none"
-            style={[styles.inputInner, { color: palette.text }]}
-          />
-        </View>
+        <TextField
+          value={url}
+          onChangeText={setUrl}
+          placeholder="https://youtube.com/..."
+          keyboardType="url"
+          autoCapitalize="none"
+          icon={<LinkIcon size={16} color={theme.textMuted} />}
+        />
       </View>
 
-      {/* Total Episodes */}
+      {/* Bölüm sayısı */}
       <View style={styles.block}>
-        <Text style={[styles.label, { color: palette.muted }]}>TOPLAM BÖLÜM SAYISI</Text>
-        <View style={styles.stepperRow}>
-          <TouchableOpacity
-            onPress={() => adjustCount(-1)}
-            style={[
-              styles.stepBtn,
-              { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-            ]}
-          >
-            <Minus size={16} color={palette.text} />
-          </TouchableOpacity>
-          <TextInput
-            value={totalVideos}
-            onChangeText={(t) => setTotalVideos(t.replace(/[^0-9]/g, ''))}
-            keyboardType="numeric"
-            style={[
-              styles.stepInput,
-              {
-                backgroundColor: palette.surfaceSubtle,
-                borderColor: palette.border,
-                color: palette.text,
-              },
-            ]}
-          />
-          <TouchableOpacity
-            onPress={() => adjustCount(1)}
-            style={[
-              styles.stepBtn,
-              { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-            ]}
-          >
-            <Plus size={16} color={palette.text} />
-          </TouchableOpacity>
+        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+          TOPLAM BÖLÜM SAYISI
+        </Text>
+        <View
+          style={[
+            styles.stepperCard,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
+            },
+          ]}
+        >
+          <View style={styles.stepperRow}>
+            <TouchableOpacity
+              onPress={() => adjustCount(-1)}
+              activeOpacity={0.8}
+              style={[
+                styles.stepBtn,
+                {
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : theme.cardSubtle,
+                  borderColor: theme.cardBorder,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Bölüm sayısını azalt"
+            >
+              <Minus size={16} color={theme.textPrimary} />
+            </TouchableOpacity>
+            <View
+              style={[
+                styles.stepValueWrap,
+                {
+                  backgroundColor: isDark ? 'rgba(225,29,72,0.12)' : 'rgba(225,29,72,0.07)',
+                  borderColor: isDark ? 'rgba(225,29,72,0.28)' : 'rgba(225,29,72,0.18)',
+                },
+              ]}
+            >
+              <Text style={[styles.stepPrefix, { color: accent }]}>BÖLÜM</Text>
+              <TextInput
+                value={totalVideos}
+                onChangeText={(t) => setTotalVideos(t.replace(/[^0-9]/g, ''))}
+                keyboardType="numeric"
+                placeholder="1"
+                placeholderTextColor="#e11d48"
+                style={styles.stepValueInput}
+              />
+            </View>
+            <TouchableOpacity
+              onPress={() => adjustCount(1)}
+              activeOpacity={0.8}
+              style={[
+                styles.stepBtn,
+                {
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : theme.cardSubtle,
+                  borderColor: theme.cardBorder,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Bölüm sayısını artır"
+            >
+              <Plus size={16} color={theme.textPrimary} />
+            </TouchableOpacity>
+          </View>
 
+          <View style={styles.divider} />
+          <Text style={[styles.presetLabel, { color: theme.textMuted }]}>HIZLI SEÇİM</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 6, paddingLeft: 4 }}
+            contentContainerStyle={styles.presetRow}
           >
             {EPISODE_PRESETS.map((n) => {
               const active = totalVideos === String(n);
               return (
-                <TouchableOpacity
+                <Chip
                   key={n}
+                  label={`${n}`}
+                  active={active}
+                  color={accent}
                   onPress={() => setTotalVideos(String(n))}
-                  style={[
-                    styles.presetChip,
-                    {
-                      backgroundColor: active ? palette.accent : palette.surfaceSubtle,
-                      borderColor: active ? palette.accent : palette.border,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.presetChipText, { color: active ? '#FFFFFF' : palette.muted }]}>
-                    {n}
-                  </Text>
-                </TouchableOpacity>
+                  style={styles.presetChip}
+                />
               );
             })}
           </ScrollView>
         </View>
       </View>
 
-      {/* Tags / Categories */}
+      {/* Etiketler */}
       <View style={styles.block}>
-        <Text style={[styles.label, { color: palette.muted }]}>KATEGORİ / RAF</Text>
+        <View style={styles.labelRow}>
+          <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+            KATEGORİ / RAF
+          </Text>
+          <Text style={[styles.countText, { color: theme.textMuted }]}>
+            {tags.length > 0 ? `${tags.length} seçili` : 'İsteğe bağlı'}
+          </Text>
+        </View>
         <View style={styles.chipWrap}>
-          {PRESET_TAGS.map((tag) => {
+          {PRESET_TAGS.map((tag) => (
+            <Chip
+              key={tag}
+              label={tag}
+              active={tags.includes(tag)}
+              onPress={() => toggleTag(tag)}
+              color={colors.primary}
+            />
+          ))}
+          {customTags.map((tag) => {
             const active = tags.includes(tag);
             return (
               <TouchableOpacity
                 key={tag}
                 onPress={() => toggleTag(tag)}
+                activeOpacity={0.8}
                 style={[
-                  styles.tagChip,
+                  styles.customChip,
                   {
-                    backgroundColor: active ? palette.violet : palette.surfaceSubtle,
-                    borderColor: active ? palette.violet : palette.border,
+                    backgroundColor: active
+                      ? colors.primary
+                      : isDark
+                      ? 'rgba(255,255,255,0.04)'
+                      : theme.card,
+                    borderColor: active ? colors.primary : theme.cardBorder,
                   },
                 ]}
               >
-                <Text style={[styles.tagChipText, { color: active ? '#FFFFFF' : palette.text }]}>
+                <Text
+                  style={[
+                    styles.customChipText,
+                    { color: active ? '#ffffff' : theme.textPrimary },
+                  ]}
+                >
                   {tag}
                 </Text>
+                {active ? <Text style={styles.customChipX}>✕</Text> : null}
               </TouchableOpacity>
             );
           })}
-          {tags
-            .filter((t) => !PRESET_TAGS.includes(t))
-            .map((tag) => (
-              <TouchableOpacity
-                key={tag}
-                onPress={() => toggleTag(tag)}
-                style={[
-                  styles.tagChip,
-                  { backgroundColor: palette.violet, borderColor: palette.violet },
-                ]}
-              >
-                <Text style={[styles.tagChipText, { color: '#FFFFFF' }]}>{tag} ✕</Text>
-              </TouchableOpacity>
-            ))}
         </View>
 
         <View style={styles.customTagRow}>
-          <View
-            style={[
-              styles.inputWrap,
-              { flex: 1, backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-            ]}
-          >
-            <Tag size={15} color={palette.muted} />
-            <TextInput
-              value={tagInput}
-              onChangeText={setTagInput}
-              onSubmitEditing={addCustomTag}
-              placeholder="Özel etiket ekle..."
-              placeholderTextColor={palette.subtle}
-              style={[styles.inputInner, { color: palette.text }]}
-            />
-          </View>
+          <TextField
+            containerStyle={{ flex: 1 }}
+            value={tagInput}
+            onChangeText={setTagInput}
+            onSubmitEditing={addCustomTag}
+            placeholder="Özel etiket ekle..."
+            returnKeyType="done"
+            icon={<Tag size={15} color={theme.textMuted} />}
+          />
           <TouchableOpacity
             onPress={addCustomTag}
-            style={[styles.addTagBtn, { backgroundColor: palette.violetSoft }]}
+            activeOpacity={0.82}
+            style={[
+              styles.addTagBtn,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(99,102,241,0.18)'
+                  : 'rgba(99,102,241,0.1)',
+                borderColor: isDark
+                  ? 'rgba(99,102,241,0.3)'
+                  : 'rgba(99,102,241,0.18)',
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Özel etiketi ekle"
           >
-            <Plus size={18} color={palette.violet} />
+            <Plus size={18} color={colors.primary} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Member Assignment */}
+      {/* Kim izleyecek */}
       <View style={styles.block}>
-        <Text style={[styles.label, { color: palette.muted }]}>KİM İZLEYECEK?</Text>
-        <View style={styles.chipWrap}>
+        <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+          KİM İZLEYECEK?
+        </Text>
+        <View style={styles.memberGrid}>
           {familyMembers.map((member) => {
             const selected = assigneeId === member.id;
-            const accent = member.color || palette.accent;
+            const accentColor = member.color || accent;
             return (
               <TouchableOpacity
                 key={member.id}
                 onPress={() => setAssigneeId(member.id)}
+                activeOpacity={0.84}
                 style={[
-                  styles.memberChip,
+                  styles.memberCard,
                   {
-                    backgroundColor: selected ? accent : palette.surfaceSubtle,
-                    borderColor: selected ? accent : palette.border,
+                    backgroundColor: selected
+                      ? isDark
+                        ? `${accentColor}30`
+                        : `${accentColor}16`
+                      : isDark
+                      ? 'rgba(255,255,255,0.035)'
+                      : theme.card,
+                    borderColor: selected ? accentColor : theme.cardBorder,
                   },
                 ]}
               >
                 <View
                   style={[
-                    styles.memberDot,
-                    { backgroundColor: selected ? 'rgba(255,255,255,0.24)' : `${accent}22` },
+                    styles.memberAvatar,
+                    {
+                      backgroundColor: selected ? accentColor : `${accentColor}20`,
+                    },
                   ]}
                 >
                   <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: '800',
-                      color: selected ? '#FFFFFF' : accent,
-                    }}
+                    style={[
+                      styles.memberAvatarText,
+                      { color: selected ? '#ffffff' : accentColor },
+                    ]}
                   >
                     {member.avatar && member.avatar.length <= 4
                       ? member.avatar
                       : member.name.charAt(0).toUpperCase()}
                   </Text>
                 </View>
-                <Text
-                  style={[styles.tagChipText, { color: selected ? '#FFFFFF' : palette.text }]}
-                >
-                  {member.name}
-                </Text>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.memberName,
+                      { color: selected ? theme.textPrimary : theme.textSecondary },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {member.name}
+                  </Text>
+                  <Text style={[styles.memberRole, { color: theme.textMuted }]} numberOfLines={1}>
+                    {member.role || 'Üye'}
+                  </Text>
+                </View>
+                {selected ? <Check size={15} color={accentColor} /> : null}
               </TouchableOpacity>
             );
           })}
 
           <TouchableOpacity
             onPress={() => setAssigneeId('shared')}
+            activeOpacity={0.84}
             style={[
-              styles.memberChip,
+              styles.memberCard,
               {
-                backgroundColor: assigneeId === 'shared' ? palette.violet : palette.surfaceSubtle,
-                borderColor: assigneeId === 'shared' ? palette.violet : palette.border,
+                backgroundColor:
+                  assigneeId === 'shared'
+                    ? isDark
+                      ? 'rgba(99,102,241,0.24)'
+                      : 'rgba(99,102,241,0.1)'
+                    : isDark
+                    ? 'rgba(255,255,255,0.035)'
+                    : theme.card,
+                borderColor:
+                  assigneeId === 'shared' ? colors.primary : theme.cardBorder,
               },
             ]}
           >
-            <Users size={14} color={assigneeId === 'shared' ? '#FFFFFF' : palette.muted} />
-            <Text
+            <View
               style={[
-                styles.tagChipText,
-                { color: assigneeId === 'shared' ? '#FFFFFF' : palette.text },
+                styles.memberAvatar,
+                {
+                  backgroundColor:
+                    assigneeId === 'shared'
+                      ? colors.primary
+                      : isDark
+                      ? 'rgba(99,102,241,0.16)'
+                      : 'rgba(99,102,241,0.1)',
+                },
               ]}
             >
-              Ortak
-            </Text>
+              <Users
+                size={15}
+                color={assigneeId === 'shared' ? '#ffffff' : colors.primary}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[
+                  styles.memberName,
+                  {
+                    color:
+                      assigneeId === 'shared' ? theme.textPrimary : theme.textSecondary,
+                  },
+                ]}
+              >
+                Ortak
+              </Text>
+              <Text style={[styles.memberRole, { color: theme.textMuted }]}>
+                Tüm aile
+              </Text>
+            </View>
+            {assigneeId === 'shared' ? <Check size={15} color={colors.primary} /> : null}
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Footer Actions */}
+      {/* Eylemler */}
       <View style={styles.footerRow}>
-        <TouchableOpacity
+        <AppButton
+          title="Vazgeç"
+          variant="secondary"
+          size="md"
           onPress={onCancel}
-          style={[styles.cancelBtn, { backgroundColor: palette.surfaceSubtle }]}
-        >
-          <Text style={[styles.cancelBtnText, { color: palette.text }]}>Vazgeç</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
+          style={{ flex: 1 }}
+        />
+        <AppButton
+          title={submitLabel}
+          icon={<Check size={18} color="#ffffff" />}
           onPress={handleSubmit}
           disabled={!canSubmit}
-          style={[
-            styles.saveBtn,
-            { backgroundColor: palette.accent, opacity: canSubmit ? 1 : 0.45 },
-          ]}
-        >
-          <Check size={18} color="#FFFFFF" />
-          <Text style={styles.saveBtnText}>{submitLabel}</Text>
-        </TouchableOpacity>
+          style={{ flex: 1.6 }}
+        />
       </View>
     </ScrollView>
   );
@@ -385,103 +453,106 @@ export default function NewVideoForm({
 const styles = StyleSheet.create({
   body: { padding: 20, paddingBottom: 34, gap: 16 },
   block: { gap: 8 },
-  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  label: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
-  ytPill: {
+  labelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 99,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  ytPillText: { fontSize: 10, fontWeight: '800' },
-  inputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+  sectionLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    marginLeft: 2,
+  },
+  countText: { fontSize: 10.5, fontWeight: '700' },
+  stepperCard: {
+    borderRadius: 20,
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    height: 46,
+    padding: 12,
+    gap: 10,
   },
-  inputInner: { flex: 1, fontSize: 14, fontWeight: '600' },
   stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stepBtn: {
     width: 42,
-    height: 44,
-    borderRadius: 13,
+    height: 48,
+    borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepInput: {
-    width: 58,
-    height: 44,
-    borderRadius: 13,
+  stepValueWrap: {
+    flex: 1,
+    height: 48,
+    borderRadius: 14,
     borderWidth: 1,
-    textAlign: 'center',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  presetChip: {
-    paddingHorizontal: 11,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  presetChipText: { fontSize: 12, fontWeight: '800' },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tagChip: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 99,
+    gap: 10,
+  },
+  stepPrefix: { fontSize: 8.5, fontWeight: '900', letterSpacing: 0.8 },
+  stepValueInput: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#e11d48',
+    paddingVertical: 0,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: 'rgba(148,163,184,0.16)',
+  },
+  presetLabel: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    marginLeft: 2,
+  },
+  presetRow: { gap: 7, paddingRight: 4 },
+  presetChip: { paddingHorizontal: 14, paddingVertical: 7 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  customChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
     borderWidth: 1,
   },
-  tagChipText: { fontSize: 12, fontWeight: '700' },
+  customChipText: { fontSize: 12, fontWeight: '800' },
+  customChipX: { color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '900' },
   customTagRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   addTagBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  memberChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 99,
+    width: 48,
+    height: 48,
+    borderRadius: 15,
     borderWidth: 1,
-  },
-  memberDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  footerRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
-  cancelBtn: {
-    flex: 1,
-    height: 50,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelBtnText: { fontSize: 15, fontWeight: '700' },
-  saveBtn: {
-    flex: 1.6,
-    height: 50,
-    borderRadius: 15,
+  memberGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  memberCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
+    gap: 8,
+    padding: 9,
+    borderRadius: 16,
+    borderWidth: 1,
+    width: '48%',
+    flexGrow: 1,
   },
-  saveBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  memberAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberAvatarText: { fontSize: 12, fontWeight: '900' },
+  memberName: { fontSize: 12, fontWeight: '900' },
+  memberRole: { fontSize: 9.5, fontWeight: '700', marginTop: 1 },
+  footerRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
 });

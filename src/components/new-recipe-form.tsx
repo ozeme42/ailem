@@ -19,6 +19,7 @@ const formSchema = z.object({
   rating: z.coerce.number().min(1).max(5).default(4),
   instructions: z.string().optional(),
   sourceUrl: z.string().url("Geçerli bir URL giriniz.").optional().or(z.literal('')),
+  imageUrlsText: z.string().optional(),
 });
 
 type NewRecipeFormProps = {
@@ -27,22 +28,37 @@ type NewRecipeFormProps = {
 };
 
 export function NewRecipeForm({ onSubmit, initialData }: NewRecipeFormProps) {
-  const form = useForm<z.infer<typeof formSchema>>({
+  type FormValues = z.infer<typeof formSchema>;
+  const initialValues = React.useMemo<FormValues>(() => ({
+    title: initialData?.title || "",
+    category: initialData?.category || "Genel",
+    rating: initialData?.rating ?? 4,
+    instructions: initialData?.instructions || "",
+    sourceUrl: initialData?.sourceUrl || "",
+    imageUrlsText: (initialData?.imageUrls || []).join("\n"),
+  }), [initialData]);
+
+  const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: initialData 
-        ? { ...initialData, sourceUrl: initialData.sourceUrl || '' }
-        : {
-            title: "",
-            category: "Genel",
-            rating: 4,
-            instructions: "",
-            sourceUrl: "",
-          },
+    defaultValues: initialValues,
   });
 
+  React.useEffect(() => {
+    form.reset(initialValues);
+  }, [initialValues, form]);
 
-  function handleFormSubmit(values: z.infer<typeof formSchema>) {
-    onSubmit(values);
+  const imageUrlsPreview = (form.watch("imageUrlsText") || "")
+    .split(/[\n,]+/)
+    .map((u) => u.trim())
+    .filter(Boolean);
+
+  function handleFormSubmit(values: FormValues) {
+    const imageUrls = (values.imageUrlsText || "")
+      .split(/[\n,]+/)
+      .map((u) => u.trim())
+      .filter(Boolean);
+    const { imageUrlsText: _ignored, ...rest } = values;
+    onSubmit({ ...rest, imageUrls });
     form.reset();
   }
 
@@ -75,6 +91,37 @@ export function NewRecipeForm({ onSubmit, initialData }: NewRecipeFormProps) {
             </FormItem>
           )}
         />
+
+        <FormField
+          control={form.control}
+          name="imageUrlsText"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Görsel URL'leri (Opsiyonel)</FormLabel>
+              <FormControl>
+                <Textarea
+                  placeholder={"https://...\nhttps://..."}
+                  className="resize-y"
+                  {...field}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        {imageUrlsPreview.length > 0 && (
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {imageUrlsPreview.map((url, idx) => (
+              <img
+                key={`${url}-${idx}`}
+                src={url}
+                alt={`Tarif görseli ${idx + 1}`}
+                className="h-20 w-28 rounded-xl object-cover border border-slate-200 dark:border-white/10 shrink-0"
+              />
+            ))}
+          </div>
+        )}
 
         <FormField
           control={form.control}

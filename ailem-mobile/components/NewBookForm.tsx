@@ -1,7 +1,9 @@
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   BookOpen,
   BookPlus,
+  Check,
   FileText,
   Globe,
   ImagePlus,
@@ -11,25 +13,28 @@ import {
   Search,
   Sparkles,
   User,
+  Users,
   X,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from 'react-native';
+import { cardShadow, useAppTheme } from '../constants/theme';
 import { Book } from '../lib/data';
 import BookCoverImage, { normalizeBookCoverUri } from './BookCoverImage';
 import CategoryPickerSection from './CategoryPickerSection';
 import CoverSearchModal from './CoverSearchModal';
+import TextField from './ui/TextField';
 
 export interface NewBookData {
   title: string;
@@ -59,6 +64,7 @@ interface NewBookFormProps {
   books?: Book[];
   memberName?: string;
   defaultAddToMember?: boolean;
+  defaultIsForChildren?: boolean;
 }
 
 const mapRawCategoriesToShelves = (rawCats: string[], available: string[]) => {
@@ -88,34 +94,32 @@ export default function NewBookForm({
   books = [],
   memberName,
   defaultAddToMember = true,
+  defaultIsForChildren = false,
 }: NewBookFormProps) {
-  const isDark = useColorScheme() === 'dark';
+  const { theme, isDark, colors } = useAppTheme();
 
-  const palette = useMemo(
-    () => ({
-      bg: isDark ? '#090B12' : '#F4F5F9',
-      surface: isDark ? '#131624' : '#FFFFFF',
-      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
-      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
-      text: isDark ? '#F8FAFC' : '#0F172A',
-      muted: isDark ? '#94A3B8' : '#64748B',
-      subtle: isDark ? '#64748B' : '#94A3B8',
-      emerald: '#059669',
-      emeraldLight: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-      emeraldText: isDark ? '#6EE7B7' : '#047857',
-      violet: '#6D28D9',
-      violetLight: isDark ? 'rgba(109, 40, 217, 0.22)' : '#EDE9FE',
-      violetText: isDark ? '#C4B5FD' : '#6D28D9',
-    }),
-    [isDark]
-  );
+  const emerald = '#10b981';
+  const emeraldDark = '#059669';
+  const emeraldText = isDark ? '#6ee7b7' : '#047857';
+  const emeraldSoft = isDark ? 'rgba(16,185,129,0.16)' : 'rgba(16,185,129,0.1)';
+  const violet = '#6366f1';
+  const violetSoft = isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)';
+
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
 
   const [quickQuery, setQuickQuery] = useState('');
+  const [queryFocused, setQueryFocused] = useState(false);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [pageCount, setPageCount] = useState('');
   const [description, setDescription] = useState('');
-  const [isForChildren, setIsForChildren] = useState(false);
+  const [isForChildren, setIsForChildren] = useState(defaultIsForChildren);
   const [image, setImage] = useState('');
   const [showUrlField, setShowUrlField] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
@@ -135,7 +139,7 @@ export default function NewBookForm({
   const searchBooks = async (overrideQuery?: string) => {
     const term = (overrideQuery ?? (quickQuery.trim() || title.trim())).trim();
     if (!term) {
-      Alert.alert('Bilgi', 'Aramak için kitap adı, yazar veya ISBN yazın.');
+      notify('Bilgi', 'Aramak için kitap adı, yazar veya ISBN yazın.');
       return;
     }
     setIsSearching(true);
@@ -197,14 +201,14 @@ export default function NewBookForm({
       if (combinedResults.length > 0) {
         setSearchResults(combinedResults.slice(0, 6));
       } else {
-        Alert.alert(
+        notify(
           'Bulunamadı',
           'Otomatik eşleşme bulunamadı. Bilgileri elle girebilir veya kapak için Google Görselleri kullanabilirsiniz.'
         );
         setSearchResults([]);
       }
     } catch {
-      Alert.alert('Hata', 'Kitap araması yapılamadı.');
+      notify('Hata', 'Kitap araması yapılamadı.');
     } finally {
       setIsSearching(false);
     }
@@ -234,7 +238,7 @@ export default function NewBookForm({
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Galeri İzni', 'Kapak seçmek için galeri izni gerekiyor.');
+        notify('Galeri İzni', 'Kapak seçmek için galeri izni gerekiyor.');
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -253,7 +257,7 @@ export default function NewBookForm({
         setImage(finalUri);
       }
     } catch {
-      Alert.alert('Hata', 'Resim seçilirken bir hata oluştu.');
+      notify('Hata', 'Resim seçilirken bir hata oluştu.');
     }
   };
 
@@ -264,7 +268,7 @@ export default function NewBookForm({
 
   const handleSubmit = async () => {
     if (!title.trim()) {
-      Alert.alert('Eksik Bilgi', 'Lütfen kitap adını girin.');
+      notify('Eksik Bilgi', 'Lütfen kitap adını girin.');
       return;
     }
     setSubmitting(true);
@@ -285,7 +289,7 @@ export default function NewBookForm({
   };
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.scrollContent}
@@ -297,16 +301,27 @@ export default function NewBookForm({
           style={[
             styles.card,
             {
-              backgroundColor: palette.surfaceSubtle,
-              borderColor: palette.border,
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
+              ...cardShadow(isDark),
             },
           ]}
         >
-          <View style={styles.searchHeaderRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Sparkles size={14} color={palette.emeraldText} />
-              <Text style={[styles.sectionEyebrow, { color: palette.emeraldText }]}>
-                HIZLI KİTAP BUL & OTOMATİK DOLDUR
+          <View style={styles.searchHeroRow}>
+            <LinearGradient
+              colors={['#10b981', '#0d9488']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.heroIconTile}
+            >
+              <Sparkles size={18} color="#ffffff" />
+            </LinearGradient>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.heroTitle, { color: theme.textPrimary }]}>
+                Hızlı Kitap Bul
+              </Text>
+              <Text style={[styles.heroSub, { color: theme.textMuted }]}>
+                Kitap adı, yazar veya ISBN ile bilgileri otomatik doldurun
               </Text>
             </View>
           </View>
@@ -315,35 +330,49 @@ export default function NewBookForm({
             <View
               style={[
                 styles.searchFieldBox,
-                { backgroundColor: palette.surface, borderColor: palette.border },
+                {
+                  backgroundColor: theme.inputBg,
+                  borderColor: queryFocused ? emerald : theme.inputBorder,
+                  borderWidth: queryFocused ? 1.5 : 1,
+                },
               ]}
             >
-              <Search size={15} color={palette.subtle} />
+              <Search size={16} color={queryFocused ? emerald : theme.textMuted} />
               <TextInput
                 value={quickQuery}
                 onChangeText={setQuickQuery}
+                onFocus={() => setQueryFocused(true)}
+                onBlur={() => setQueryFocused(false)}
                 onSubmitEditing={() => searchBooks()}
                 returnKeyType="search"
                 placeholder="Kitap adı, yazar veya ISBN yazın..."
-                placeholderTextColor={palette.subtle}
-                style={[styles.searchFieldInput, { color: palette.text }]}
+                placeholderTextColor={theme.textMuted}
+                style={[styles.searchFieldInput, { color: theme.textPrimary }]}
               />
               {quickQuery ? (
-                <TouchableOpacity onPress={() => setQuickQuery('')}>
-                  <X size={15} color={palette.subtle} />
+                <TouchableOpacity onPress={() => setQuickQuery('')} hitSlop={8}>
+                  <X size={15} color={theme.textMuted} />
                 </TouchableOpacity>
               ) : null}
             </View>
             <TouchableOpacity
               onPress={() => searchBooks()}
               disabled={isSearching}
-              style={[styles.searchActionBtn, { backgroundColor: palette.emerald }]}
+              activeOpacity={0.85}
+              style={[styles.searchActionWrap, { opacity: isSearching ? 0.75 : 1 }]}
             >
-              {isSearching ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.searchActionText}>Ara</Text>
-              )}
+              <LinearGradient
+                colors={['#10b981', '#059669']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.searchActionBtn}
+              >
+                {isSearching ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Text style={styles.searchActionText}>Ara</Text>
+                )}
+              </LinearGradient>
             </TouchableOpacity>
           </View>
 
@@ -351,26 +380,30 @@ export default function NewBookForm({
             <View
               style={[
                 styles.resultsBox,
-                { backgroundColor: palette.surface, borderColor: palette.border },
+                { backgroundColor: theme.cardSubtle, borderColor: theme.cardBorder },
               ]}
             >
-              <View style={[styles.resultsTopBar, { borderBottomColor: palette.border }]}>
-                <Text style={[styles.resultsHint, { color: palette.muted }]}>
-                  Dokunarak tüm bilgileri otomatik doldurun ({searchResults.length} sonuç)
-                </Text>
-                <TouchableOpacity onPress={() => setSearchResults([])}>
-                  <X size={15} color={palette.muted} />
+              <View style={[styles.resultsTopBar, { borderBottomColor: theme.cardBorder }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                  <Sparkles size={12} color={emeraldText} />
+                  <Text style={[styles.resultsHint, { color: theme.textSecondary }]}>
+                    Dokunarak tüm bilgileri otomatik doldurun ({searchResults.length} sonuç)
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => setSearchResults([])} hitSlop={8}>
+                  <X size={15} color={theme.textMuted} />
                 </TouchableOpacity>
               </View>
               {searchResults.map((book, idx) => (
                 <TouchableOpacity
                   key={`${book.id}-${idx}`}
+                  activeOpacity={0.82}
                   onPress={() => selectSearchResult(book)}
                   style={[
                     styles.resultItem,
                     idx < searchResults.length - 1 && {
                       borderBottomWidth: 1,
-                      borderBottomColor: palette.border,
+                      borderBottomColor: theme.cardBorder,
                     },
                   ]}
                 >
@@ -382,16 +415,17 @@ export default function NewBookForm({
                     compact
                   />
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.resultTitle, { color: palette.text }]} numberOfLines={1}>
+                    <Text style={[styles.resultTitle, { color: theme.textPrimary }]} numberOfLines={1}>
                       {book.title}
                     </Text>
-                    <Text style={[styles.resultAuthor, { color: palette.muted }]} numberOfLines={1}>
+                    <Text style={[styles.resultAuthor, { color: theme.textMuted }]} numberOfLines={1}>
                       {book.author || 'Yazar bilinmiyor'}
                       {book.pageCount ? ` • ${book.pageCount} sf` : ''}
                     </Text>
                   </View>
-                  <View style={[styles.fillPill, { backgroundColor: palette.emeraldLight }]}>
-                    <Text style={[styles.fillPillText, { color: palette.emeraldText }]}>Seç</Text>
+                  <View style={[styles.fillPill, { backgroundColor: emeraldSoft }]}>
+                    <Check size={11} color={emeraldText} />
+                    <Text style={[styles.fillPillText, { color: emeraldText }]}>Seç</Text>
                   </View>
                 </TouchableOpacity>
               ))}
@@ -403,7 +437,11 @@ export default function NewBookForm({
         <View
           style={[
             styles.card,
-            { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
+              ...cardShadow(isDark),
+            },
           ]}
         >
           <View style={styles.coverRow}>
@@ -412,7 +450,11 @@ export default function NewBookForm({
               activeOpacity={0.85}
               style={[
                 styles.coverFrame,
-                { backgroundColor: palette.surface, borderColor: palette.border },
+                {
+                  backgroundColor: theme.cardSubtle,
+                  borderColor: theme.cardBorder,
+                  ...cardShadow(isDark),
+                },
               ]}
             >
               <BookCoverImage
@@ -421,50 +463,62 @@ export default function NewBookForm({
                 author={author}
                 style={{ width: '100%', height: '100%' }}
               />
+              <View style={styles.coverEditBadge}>
+                <ImagePlus size={12} color="#ffffff" />
+              </View>
             </TouchableOpacity>
 
             <View style={{ flex: 1, gap: 8 }}>
-              <Text style={[styles.cardHeading, { color: palette.text }]}>Kitap Kapağı</Text>
-              <Text style={[styles.helperSub, { color: palette.muted }]}>
-                İnternetten veya galeriden kolayca kapak seçin
-              </Text>
+              <View>
+                <Text style={[styles.cardHeading, { color: theme.textPrimary }]}>
+                  Kitap Kapağı
+                </Text>
+                <Text style={[styles.helperSub, { color: theme.textMuted }]}>
+                  İnternetten veya galeriden kolayca kapak seçin
+                </Text>
+              </View>
 
               <TouchableOpacity
                 onPress={() => setIsCoverSearchOpen(true)}
-                style={[styles.coverActionBtn, { backgroundColor: palette.emeraldLight }]}
+                activeOpacity={0.85}
+                style={styles.coverActionWrap}
               >
-                <Globe size={14} color={palette.emeraldText} />
-                <Text style={[styles.coverActionText, { color: palette.emeraldText }]}>
-                  İnternetten Bul (Google)
-                </Text>
+                <LinearGradient
+                  colors={['#6366f1', '#7c3aed']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.coverActionBtn}
+                >
+                  <Globe size={14} color="#ffffff" />
+                  <Text style={styles.coverActionText}>İnternetten Bul (Google)</Text>
+                </LinearGradient>
               </TouchableOpacity>
 
               <View style={{ flexDirection: 'row', gap: 7 }}>
                 <TouchableOpacity
                   onPress={pickImage}
-                  style={[
-                    styles.coverSubBtn,
-                    { backgroundColor: palette.violetLight, flex: 1 },
-                  ]}
+                  activeOpacity={0.82}
+                  style={[styles.coverSubBtn, { backgroundColor: violetSoft, flex: 1 }]}
                 >
-                  <ImagePlus size={13} color={palette.violetText} />
-                  <Text style={[styles.coverSubBtnText, { color: palette.violetText }]}>
-                    Galeri
-                  </Text>
+                  <ImagePlus size={13} color={violet} />
+                  <Text style={[styles.coverSubBtnText, { color: violet }]}>Galeri</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => setShowUrlField((v) => !v)}
+                  activeOpacity={0.82}
                   style={[
                     styles.coverSubBtn,
                     {
-                      backgroundColor: palette.surface,
-                      borderColor: palette.border,
+                      backgroundColor: showUrlField ? violetSoft : theme.cardSubtle,
+                      borderColor: theme.cardBorder,
                       borderWidth: 1,
                     },
                   ]}
                 >
-                  <LinkIcon size={13} color={palette.muted} />
-                  <Text style={[styles.coverSubBtnText, { color: palette.muted }]}>URL</Text>
+                  <LinkIcon size={13} color={theme.textSecondary} />
+                  <Text style={[styles.coverSubBtnText, { color: theme.textSecondary }]}>
+                    URL
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -476,23 +530,23 @@ export default function NewBookForm({
                 value={image}
                 onChangeText={setImage}
                 placeholder="https://... kapak görseli adresi"
-                placeholderTextColor={palette.subtle}
+                placeholderTextColor={theme.textMuted}
                 autoCapitalize="none"
                 style={[
                   styles.urlInput,
                   {
-                    backgroundColor: palette.surface,
-                    color: palette.text,
-                    borderColor: palette.border,
+                    backgroundColor: theme.inputBg,
+                    color: theme.textPrimary,
+                    borderColor: theme.inputBorder,
                   },
                 ]}
               />
               {image ? (
                 <TouchableOpacity
                   onPress={() => setImage('')}
-                  style={[styles.clearBtn, { backgroundColor: palette.surface }]}
+                  style={[styles.clearBtn, { backgroundColor: theme.cardSubtle }]}
                 >
-                  <X size={15} color={palette.muted} />
+                  <X size={15} color={theme.textMuted} />
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -500,68 +554,68 @@ export default function NewBookForm({
         </View>
 
         {/* 3. Book Metadata Inputs */}
-        <View style={{ gap: 12 }}>
-          <View>
-            <Text style={[styles.label, { color: palette.muted }]}>KİTAP ADI *</Text>
-            <View
-              style={[
-                styles.inputBox,
-                { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-              ]}
-            >
-              <BookOpen size={16} color={palette.subtle} />
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
-                placeholder="Örn: Küçük Prens"
-                placeholderTextColor={palette.subtle}
-                style={[styles.textInput, { color: palette.text }]}
-              />
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
+              ...cardShadow(isDark),
+            },
+          ]}
+        >
+          <View style={styles.metaHeader}>
+            <View style={[styles.metaIconTile, { backgroundColor: emeraldSoft }]}>
+              <BookOpen size={15} color={emeraldText} />
             </View>
+            <Text style={[styles.metaTitle, { color: theme.textPrimary }]}>Kitap Bilgileri</Text>
           </View>
 
+          <TextField
+            label="KİTAP ADI *"
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Örn: Küçük Prens"
+            icon={<BookOpen size={16} color={emerald} />}
+          />
+
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1.3 }}>
-              <Text style={[styles.label, { color: palette.muted }]}>YAZAR</Text>
-              <View
-                style={[
-                  styles.inputBox,
-                  { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-                ]}
-              >
-                <User size={16} color={palette.subtle} />
-                <TextInput
-                  value={author}
-                  onChangeText={setAuthor}
-                  placeholder="Yazar adı"
-                  placeholderTextColor={palette.subtle}
-                  style={[styles.textInput, { color: palette.text }]}
-                />
-              </View>
-            </View>
+            <TextField
+              containerStyle={{ flex: 1.25 }}
+              label="YAZAR"
+              value={author}
+              onChangeText={setAuthor}
+              placeholder="Yazar adı"
+              icon={<User size={16} color={theme.textMuted} />}
+            />
 
             <View style={{ flex: 1 }}>
-              <Text style={[styles.label, { color: palette.muted }]}>SAYFA</Text>
+              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>SAYFA</Text>
               <View
                 style={[
                   styles.stepperRow,
-                  { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                  { backgroundColor: theme.inputBg, borderColor: theme.inputBorder },
                 ]}
               >
-                <TouchableOpacity onPress={() => stepPage(-10)} style={styles.stepBtn}>
-                  <Minus size={14} color={palette.text} />
+                <TouchableOpacity
+                  onPress={() => stepPage(-10)}
+                  style={[styles.stepBtn, { backgroundColor: theme.cardSubtle }]}
+                >
+                  <Minus size={14} color={theme.textSecondary} />
                 </TouchableOpacity>
-                <FileText size={14} color={palette.subtle} />
                 <TextInput
                   value={pageCount}
                   onChangeText={setPageCount}
                   keyboardType="numeric"
                   placeholder="0"
-                  placeholderTextColor={palette.subtle}
-                  style={[styles.pageInput, { color: palette.text }]}
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.pageInput, { color: theme.textPrimary }]}
                 />
-                <TouchableOpacity onPress={() => stepPage(10)} style={styles.stepBtn}>
-                  <Plus size={14} color={palette.text} />
+                <TouchableOpacity
+                  onPress={() => stepPage(10)}
+                  style={[styles.stepBtn, { backgroundColor: theme.cardSubtle }]}
+                >
+                  <Plus size={14} color={theme.textSecondary} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -576,68 +630,94 @@ export default function NewBookForm({
         />
 
         {/* 5. Child Book + Optional Member Shortcut */}
-        <View style={{ gap: 10 }}>
-          <View
-            style={[
-              styles.switchCard,
-              { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-            ]}
-          >
-            <View style={{ flex: 1, paddingRight: 10 }}>
-              <Text style={[styles.switchTitle, { color: palette.text }]}>Çocuk Kitabı</Text>
-              <Text style={[styles.switchSub, { color: palette.muted }]}>
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
+              ...cardShadow(isDark),
+            },
+          ]}
+        >
+          <View style={styles.switchRow}>
+            <View style={[styles.switchIconTile, { backgroundColor: emeraldSoft }]}>
+              <BookPlus size={17} color={emeraldText} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Çocuk Kitabı</Text>
+              <Text style={[styles.switchSub, { color: theme.textMuted }]}>
                 Çocuk kitapları sekmesinde ve rafında öne çıkar
               </Text>
             </View>
             <Switch
               value={isForChildren}
               onValueChange={setIsForChildren}
-              trackColor={{ false: '#64748B', true: palette.emerald }}
-              thumbColor="#FFFFFF"
+              trackColor={{ false: isDark ? '#334155' : '#cbd5e1', true: emerald }}
+              thumbColor="#ffffff"
             />
           </View>
 
           {memberName ? (
-            <View
-              style={[
-                styles.switchCard,
-                { backgroundColor: palette.emeraldLight, borderColor: `${palette.emerald}44` },
-              ]}
-            >
-              <View style={{ flex: 1, paddingRight: 10 }}>
-                <Text style={[styles.switchTitle, { color: palette.emeraldText }]}>
-                  {memberName} kütüphanesine ekle
-                </Text>
-                <Text style={[styles.switchSub, { color: palette.emeraldText, opacity: 0.85 }]}>
-                  Kaydedildikten sonra hemen okuma listesine (Sıradakiler) eklensin
-                </Text>
+            <>
+              <View style={[styles.switchDivider, { backgroundColor: theme.divider }]} />
+              <View style={styles.switchRow}>
+                <View style={[styles.switchIconTile, { backgroundColor: violetSoft }]}>
+                  <Users size={17} color={violet} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>
+                    {memberName} kütüphanesine ekle
+                  </Text>
+                  <Text style={[styles.switchSub, { color: theme.textMuted }]}>
+                    Kaydedildikten sonra hemen okuma listesine (Sıradakiler) eklensin
+                  </Text>
+                </View>
+                <Switch
+                  value={addToMember}
+                  onValueChange={setAddToMember}
+                  trackColor={{ false: isDark ? '#334155' : '#cbd5e1', true: colors.primary }}
+                  thumbColor="#ffffff"
+                />
               </View>
-              <Switch
-                value={addToMember}
-                onValueChange={setAddToMember}
-                trackColor={{ false: '#94A3B8', true: palette.emerald }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
+            </>
           ) : null}
         </View>
 
         {/* 6. Description */}
-        <View>
-          <Text style={[styles.label, { color: palette.muted }]}>AÇIKLAMA / ÖZET (İSTEĞE BAĞLI)</Text>
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.cardBorder,
+              ...cardShadow(isDark),
+            },
+          ]}
+        >
+          <View style={styles.metaHeader}>
+            <View style={[styles.metaIconTile, { backgroundColor: violetSoft }]}>
+              <FileText size={15} color={violet} />
+            </View>
+            <Text style={[styles.metaTitle, { color: theme.textPrimary }]}>
+              Açıklama / Özet
+            </Text>
+            <Text style={[styles.optionalLabel, { color: theme.textMuted }]}>İsteğe bağlı</Text>
+          </View>
           <TextInput
             value={description}
             onChangeText={setDescription}
             placeholder="Kitap hakkında kısa özet veya not..."
-            placeholderTextColor={palette.subtle}
+            placeholderTextColor={theme.textMuted}
             multiline
             numberOfLines={4}
+            textAlignVertical="top"
             style={[
               styles.descInput,
               {
-                backgroundColor: palette.surfaceSubtle,
-                color: palette.text,
-                borderColor: palette.border,
+                backgroundColor: theme.inputBg,
+                color: theme.textPrimary,
+                borderColor: theme.inputBorder,
               },
             ]}
           />
@@ -648,40 +728,40 @@ export default function NewBookForm({
       <View
         style={[
           styles.footerBar,
-          { backgroundColor: palette.surface, borderTopColor: palette.border },
+          { backgroundColor: theme.card, borderTopColor: theme.headerBorder },
         ]}
       >
         <TouchableOpacity
           onPress={onCancel}
-          style={[styles.cancelBtn, { backgroundColor: palette.surfaceSubtle }]}
+          activeOpacity={0.82}
+          style={[
+            styles.cancelBtn,
+            { backgroundColor: theme.cardSubtle, borderColor: theme.cardBorder },
+          ]}
         >
-          <Text style={[styles.cancelBtnText, { color: palette.text }]}>İptal</Text>
+          <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>İptal</Text>
         </TouchableOpacity>
         <TouchableOpacity
           onPress={handleSubmit}
           disabled={submitting || !title.trim()}
-          style={[
-            styles.submitBtn,
-            {
-              backgroundColor: title.trim() ? palette.emerald : palette.surfaceSubtle,
-            },
-          ]}
+          activeOpacity={0.85}
+          style={[styles.submitBtnWrap, { opacity: submitting || !title.trim() ? 0.55 : 1 }]}
         >
-          {submitting ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <>
-              <BookPlus size={18} color={title.trim() ? '#FFFFFF' : palette.subtle} />
-              <Text
-                style={[
-                  styles.submitBtnText,
-                  { color: title.trim() ? '#FFFFFF' : palette.subtle },
-                ]}
-              >
-                Kitabı Ekle
-              </Text>
-            </>
-          )}
+          <LinearGradient
+            colors={['#10b981', '#059669']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.submitBtn}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <>
+                <BookPlus size={18} color="#ffffff" />
+                <Text style={styles.submitBtnText}>Kitabı Ekle</Text>
+              </>
+            )}
+          </LinearGradient>
         </TouchableOpacity>
       </View>
 
@@ -701,25 +781,29 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 24,
+    paddingBottom: 28,
     gap: 14,
   },
   card: {
-    borderRadius: 20,
+    borderRadius: 24,
     borderWidth: 1,
-    padding: 13,
+    padding: 15,
   },
-  searchHeaderRow: {
+  searchHeroRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
+    gap: 11,
+    marginBottom: 12,
   },
-  sectionEyebrow: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+  heroIconTile: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  heroTitle: { fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
+  heroSub: { fontSize: 11, fontWeight: '600', marginTop: 2, lineHeight: 15 },
   searchInputRow: {
     flexDirection: 'row',
     gap: 8,
@@ -727,10 +811,9 @@ const styles = StyleSheet.create({
   },
   searchFieldBox: {
     flex: 1,
-    height: 44,
-    borderRadius: 13,
-    borderWidth: 1,
-    paddingHorizontal: 12,
+    height: 48,
+    borderRadius: 15,
+    paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -741,21 +824,30 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     paddingVertical: 0,
   },
+  searchActionWrap: {
+    borderRadius: 15,
+    overflow: 'hidden',
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
+  },
   searchActionBtn: {
-    height: 44,
-    paddingHorizontal: 16,
-    borderRadius: 13,
+    height: 48,
+    paddingHorizontal: 18,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   searchActionText: {
-    color: '#FFFFFF',
+    color: '#ffffff',
     fontSize: 13.5,
     fontWeight: '800',
   },
   resultsBox: {
     marginTop: 10,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -764,10 +856,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderBottomWidth: 1,
+    gap: 8,
   },
-  resultsHint: { fontSize: 11.5, fontWeight: '700' },
+  resultsHint: { flex: 1, fontSize: 11, fontWeight: '700' },
   resultItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -775,42 +868,65 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 9,
   },
-  resultThumb: { width: 38, height: 54, borderRadius: 6 },
-  resultTitle: { fontSize: 13.5, fontWeight: '700' },
+  resultThumb: { width: 40, height: 58, borderRadius: 8 },
+  resultTitle: { fontSize: 13.5, fontWeight: '800' },
   resultAuthor: { fontSize: 11.5, fontWeight: '500', marginTop: 2 },
   fillPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: 99,
   },
   fillPillText: { fontSize: 11.5, fontWeight: '800' },
   coverRow: {
     flexDirection: 'row',
-    gap: 13,
+    gap: 14,
     alignItems: 'center',
   },
   coverFrame: {
-    width: 82,
-    height: 122,
-    borderRadius: 12,
+    width: 88,
+    height: 132,
+    borderRadius: 15,
     borderWidth: 1,
     overflow: 'hidden',
   },
-  cardHeading: { fontSize: 14.5, fontWeight: '800' },
-  helperSub: { fontSize: 11.5, lineHeight: 16 },
+  coverEditBadge: {
+    position: 'absolute',
+    bottom: 6,
+    right: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    backgroundColor: 'rgba(15,23,42,0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardHeading: { fontSize: 14.5, fontWeight: '800', letterSpacing: -0.2 },
+  helperSub: { fontSize: 11.5, fontWeight: '500', lineHeight: 16, marginTop: 2 },
+  coverActionWrap: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    shadowColor: '#6366f1',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 7,
+    elevation: 3,
+  },
   coverActionBtn: {
-    height: 36,
-    borderRadius: 11,
+    height: 38,
+    borderRadius: 12,
     paddingHorizontal: 11,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  coverActionText: { fontSize: 12.5, fontWeight: '800' },
+  coverActionText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
   coverSubBtn: {
-    height: 34,
-    borderRadius: 10,
+    height: 36,
+    borderRadius: 11,
     paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
@@ -819,176 +935,132 @@ const styles = StyleSheet.create({
   },
   coverSubBtnText: { fontSize: 12, fontWeight: '700' },
   urlRow: {
-    marginTop: 11,
+    marginTop: 12,
     flexDirection: 'row',
     gap: 7,
     alignItems: 'center',
   },
   urlInput: {
     flex: 1,
-    height: 40,
-    borderRadius: 11,
+    height: 44,
+    borderRadius: 13,
     borderWidth: 1,
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     fontSize: 12.5,
+    fontWeight: '600',
   },
   clearBtn: {
-    width: 38,
-    height: 40,
-    borderRadius: 11,
+    width: 44,
+    height: 44,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-    marginBottom: 5,
-    marginLeft: 2,
-  },
-  inputBox: {
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 12,
+  metaHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 8,
+    marginBottom: 12,
   },
-  textInput: {
-    flex: 1,
-    fontSize: 14.5,
-    fontWeight: '600',
-    paddingVertical: 0,
+  metaIconTile: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metaTitle: { fontSize: 14, fontWeight: '800', letterSpacing: -0.2, flex: 1 },
+  optionalLabel: { fontSize: 10.5, fontWeight: '700' },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 7,
+    marginLeft: 2,
   },
   stepperRow: {
-    height: 46,
-    borderRadius: 14,
+    height: 52,
+    borderRadius: 16,
     borderWidth: 1,
-    paddingHorizontal: 6,
+    paddingHorizontal: 5,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
   stepBtn: {
-    width: 28,
-    height: 34,
+    width: 30,
+    height: 38,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
   },
   pageInput: {
     flex: 1,
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 14.5,
+    fontWeight: '800',
     textAlign: 'center',
     paddingVertical: 0,
   },
-  catHeader: {
+  switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-    flexWrap: 'wrap',
-    gap: 6,
+    paddingVertical: 4,
+    gap: 10,
   },
-  countBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 99,
-  },
-  countBadgeText: { fontSize: 11, fontWeight: '800' },
-  manageBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 99,
-    borderWidth: 1,
-  },
-  manageBtnText: { fontSize: 11.5, fontWeight: '800' },
-  inlineAddRow: {
-    flexDirection: 'row',
-    gap: 7,
-    alignItems: 'center',
-    marginBottom: 11,
-  },
-  inlineAddInput: {
-    flex: 1,
-    height: 40,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
-  inlineAddBtn: {
-    width: 40,
-    height: 40,
+  switchIconTile: {
+    width: 36,
+    height: 36,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipCloud: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
+  switchDivider: {
+    height: 1,
+    marginVertical: 10,
   },
-  catChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 99,
-    borderWidth: 1,
-  },
-  catChipText: { fontSize: 12.5, fontWeight: '700' },
-  switchCard: {
+  switchTitle: { fontSize: 13.5, fontWeight: '800' },
+  switchSub: { fontSize: 11, fontWeight: '500', marginTop: 2, lineHeight: 15 },
+  descInput: {
+    minHeight: 104,
     borderRadius: 16,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  switchTitle: { fontSize: 14, fontWeight: '800' },
-  switchSub: { fontSize: 11.5, marginTop: 2 },
-  descInput: {
-    minHeight: 92,
-    borderRadius: 15,
-    borderWidth: 1,
     paddingHorizontal: 13,
-    paddingVertical: 11,
+    paddingVertical: 12,
     fontSize: 13.5,
     fontWeight: '500',
-    textAlignVertical: 'top',
   },
   footerBar: {
     flexDirection: 'row',
     gap: 10,
     paddingHorizontal: 18,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderTopWidth: 1,
   },
   cancelBtn: {
     flex: 0.42,
-    height: 48,
-    borderRadius: 14,
+    height: 50,
+    borderRadius: 15,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cancelBtnText: { fontSize: 14.5, fontWeight: '700' },
-  submitBtn: {
+  cancelBtnText: { fontSize: 14, fontWeight: '700' },
+  submitBtnWrap: {
     flex: 1,
-    height: 48,
-    borderRadius: 14,
+    borderRadius: 15,
+    overflow: 'hidden',
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 9,
+    elevation: 5,
+  },
+  submitBtn: {
+    height: 50,
+    borderRadius: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
   },
-  submitBtnText: { fontSize: 15, fontWeight: '800' },
+  submitBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
 });

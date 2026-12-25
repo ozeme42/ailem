@@ -16,79 +16,80 @@
 }
 
 @layer base {
+  /* Ailem Tasarım Sistemi — ailem-mobile/constants/theme.ts ile birebir uyumlu */
   :root {
-    --background: 240 10% 97.5%; /* Lighter gray for a softer look */
-    --foreground: 240 5.1% 31.8%; /* Dark gray for text */
-    --card: 0 0% 100%;
-    --card-foreground: 240 5.1% 31.8%;
+    --background: 230 43% 97.3%; /* #f5f6fb LightTheme.bg */
+    --foreground: 222.2 47.4% 11.2%; /* #0f172a LightTheme.textPrimary */
+    --card: 0 0% 100%; /* #ffffff LightTheme.card */
+    --card-foreground: 222.2 47.4% 11.2%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 5.1% 31.8%;
-    --primary: 262.1 83.3% 57.8%; /* Vibrant Purple */
-    --primary-foreground: 210 20% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 20% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 262.1 83.3% 57.8%;
-    --radius: 0.75rem;
+    --popover-foreground: 222.2 47.4% 11.2%;
+    --primary: 243.4 75.4% 58.6%; /* #4f46e5 BrandColors.primaryDark */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 40% 96.1%; /* #f1f5f9 LightTheme.cardSubtle */
+    --secondary-foreground: 222.2 47.4% 11.2%;
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%; /* #64748b */
+    --accent: 239 84% 67%; /* #6366f1 BrandColors.primary */
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84.2% 60.2%; /* #ef4444 SemanticColors.danger */
+    --destructive-foreground: 0 0% 100%;
+    --border: 223.6 28.2% 92%; /* #e5e8f0 LightTheme.cardBorder */
+    --input: 218.8 29.8% 89.2%; /* #dbe1ec LightTheme.inputBorder */
+    --ring: 239 84% 67%; /* #6366f1 */
+    --radius: 1rem;
 
-    --chart-1: 221 83% 53%;
-    --chart-2: 166 77% 40%;
-    --chart-3: 343 77% 50%;
-    --chart-4: 262 83% 58%;
-    --chart-5: 48 96% 58%;
-    
-    --sidebar-background: 240 10% 99%;
-    --sidebar-foreground: 240 5.1% 31.8%;
-    --sidebar-primary: 262.1 83.3% 57.8%;
+    --chart-1: 239 84% 67%; /* Indigo */
+    --chart-2: 160 84% 39%; /* Emerald */
+    --chart-3: 349.7 89.2% 60.2%; /* Rose */
+    --chart-4: 262.1 83.3% 57.8%; /* Violet */
+    --chart-5: 37.7 92.1% 50.2%; /* Amber */
+
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 222.2 47.4% 11.2%;
+    --sidebar-primary: 243.4 75.4% 58.6%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 5.9% 90%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 240 5.9% 88%;
-    --sidebar-ring: 262.1 83.3% 57.8%;
+    --sidebar-accent: 230 43% 97.3%;
+    --sidebar-accent-foreground: 222.2 47.4% 11.2%;
+    --sidebar-border: 223.6 28.2% 92%;
+    --sidebar-ring: 239 84% 67%;
   }
 
   .dark {
-    --background: 222 84% 4.9%; /* Slate 950 */
-    --foreground: 210 40% 98%;
-    --card: 224 71% 4%;
+    --background: 221.5 41.9% 6.1%; /* #090d16 DarkTheme.bg */
+    --foreground: 210 40% 98%; /* #f8fafc DarkTheme.textPrimary */
+    --card: 221.7 37.7% 12%; /* #131a2a DarkTheme.card */
     --card-foreground: 210 40% 98%;
-    --popover: 224 71% 4%;
+    --popover: 221.7 37.7% 12%;
     --popover-foreground: 210 40% 98%;
-    --primary: 262.1 83.3% 57.8%;
-    --primary-foreground: 210 20% 98%;
-    --secondary: 217.2 32.6% 17.5%;
+    --primary: 239 84% 67%; /* #6366f1 BrandColors.primary */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220.7 34.1% 16.1%; /* #1b2437 DarkTheme.cardSubtle */
     --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
+    --muted: 220.7 34.1% 16.1%;
+    --muted-foreground: 216.6 19.6% 59.8%; /* #8494ad DarkTheme.textMuted */
+    --accent: 220.7 34.1% 16.1%;
     --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
+    --destructive: 0 72.2% 50.6%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 24% 17%; /* subtle dark border matching rgba(255,255,255,0.08) */
+    --input: 220 24% 19%;
+    --ring: 239 84% 67%;
 
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    --chart-1: 239 84% 67%;
+    --chart-2: 160 72% 46%;
+    --chart-3: 349.7 89.2% 65%;
+    --chart-4: 263 85% 68%;
+    --chart-5: 37.7 92.1% 55%;
 
-    --sidebar-background: 222.2 84% 4.9%;
+    --sidebar-background: 222 41.7% 9.4%; /* #0e1422 DarkTheme.bgElevated */
     --sidebar-foreground: 210 40% 98%;
-    --sidebar-primary: 262.1 83.3% 57.8%;
-    --sidebar-primary-foreground: 210 40% 98%;
-    --sidebar-accent: 217.2 32.6% 17.5%;
+    --sidebar-primary: 239 84% 67%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 220.7 34.1% 16.1%;
     --sidebar-accent-foreground: 210 40% 98%;
-    --sidebar-border: 217.2 32.6% 17.5%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-border: 220 24% 16%;
+    --sidebar-ring: 239 84% 67%;
   }
 }
 
@@ -96,9 +97,12 @@
   * {
     @apply border-border;
   }
-  
+
+  body {
+    @apply bg-background text-foreground;
+  }
+
   /* CRITICAL FIX: Ensures pointer events are always restored when modals close */
-  /* This prevents the "one click then stuck" issue in Next.js 15 apps */
   body[style*="pointer-events: none"] {
     pointer-events: auto !important;
   }
@@ -111,15 +115,13 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  
-  /* Hide elements that shouldn't be printed */
-  .print-hidden, 
-  [role="dialog"], 
+
+  .print-hidden,
+  [role="dialog"],
   button[variant="ghost"] {
-    /* Note: mostly handled by tailwind print:hidden */
+    /* handled by tailwind print:hidden */
   }
 
-  /* Ensure the background gradients don't ruin printing */
   .animate-pulse-slow {
     display: none !important;
   }

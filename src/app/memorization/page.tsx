@@ -21,6 +21,7 @@ import { useAuth } from '@/components/auth-provider';
 import { Combobox } from "@/components/ui/combobox";
 import { Form, FormControl, FormField, FormItem, FormMessage, FormLabel } from '@/components/ui/form';
 import { NewMemorizationItemForm } from '@/components/new-memorization-item-form';
+import { PageHeader } from '@/components/page-header';
 
 // --- APP COLORS ---
 const appColors = {
@@ -223,33 +224,19 @@ export default function MemorizationPage() {
     };
 
     return (
-        <div className={cn("min-h-screen pb-24 md:pb-10 font-sans flex flex-col", appColors.bg)}>
-            
-            {/* HEADER */}
-            <div className={cn("sticky top-0 z-40 w-full", appColors.headerBg)}>
-                <div className="max-w-6xl mx-auto px-4 md:px-6 py-3 md:py-4">
-                    <div className="flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                            <div className="bg-gradient-to-br from-indigo-500 to-purple-600 p-2.5 rounded-2xl shadow-sm text-white">
-                                <Sparkles className="w-5 h-5 md:w-6 md:h-6" />
-                            </div>
-                            <div>
-                                <h1 className={cn("text-lg md:text-xl font-black tracking-tight leading-none", appColors.textMain)}>Ezber Takibi</h1>
-                                <p className={cn("text-[10px] md:text-xs font-bold uppercase tracking-wider mt-1", appColors.textMuted)}>Sure ve Dualar</p>
-                            </div>
-                        </div>
-
-                        {/* Actions */}
-                        <div className="flex items-center gap-2">
-                            <Button onClick={() => handleOpenForm(null)} className="hidden sm:inline-flex rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 shadow-sm">
-                                <Plus className="mr-1.5 h-4 w-4" /> Yeni Ezber
-                            </Button>
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                                        <Plus className="h-5 w-5" />
-                                    </Button>
-                                </DropdownMenuTrigger>
+        <div className="space-y-6 pb-16 font-sans">
+            <PageHeader title="Ezber Takibi">
+                <div className="flex flex-col items-center gap-4">
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <Button onClick={() => handleOpenForm(null)} className="rounded-xl bg-white text-indigo-700 hover:bg-white/90 font-black shadow-lg shadow-indigo-900/20">
+                            <Plus className="mr-1.5 h-4 w-4" /> Yeni Ezber
+                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl bg-white/15 border border-white/20 text-white hover:bg-white/25 hover:text-white backdrop-blur">
+                                    <Plus className="h-5 w-5" />
+                                </Button>
+                            </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" className="w-56 rounded-2xl p-2 bg-white dark:bg-slate-900 shadow-xl border border-slate-100 dark:border-slate-800">
                                     <DropdownMenuItem onClick={() => handleOpenForm(null)} className="rounded-xl py-3 cursor-pointer">
                                         <BookOpen className="mr-3 h-4 w-4 text-indigo-500" /> Yeni Ezber Ekle
@@ -297,33 +284,33 @@ export default function MemorizationPage() {
                                     </AlertDialog>
                                 </DropdownMenuContent>
                             </DropdownMenu>
-                        </div>
                     </div>
 
-                    {/* STORY-LIKE AVATARS */}
-                    <div className="flex items-center gap-4 mt-5 overflow-x-auto scrollbar-hide pb-2">
-                        {familyMembers.map((member) => {
-                            const isSelected = selectedMember?.id === member.id;
-                            return (
-                                <div key={member.id} className="flex flex-col items-center gap-1.5 cursor-pointer" onClick={() => setSelectedMember(member)}>
-                                    <div className={cn(
-                                        "w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center text-xl font-black text-white shadow-sm transition-all duration-300",
-                                        isSelected ? "ring-[3px] ring-offset-[3px] ring-indigo-500 dark:ring-offset-slate-950 scale-105" : "opacity-80 scale-95 hover:scale-100"
-                                    )} style={{ backgroundColor: member.color }}>
-                                        {member.name.charAt(0)}
+                    {familyMembers.length > 0 && (
+                        <div className="flex items-center gap-4 overflow-x-auto scrollbar-hide pb-1 w-full sm:justify-center">
+                            {familyMembers.map((member) => {
+                                const isSelected = selectedMember?.id === member.id;
+                                return (
+                                    <div key={member.id} className="flex flex-col items-center gap-1.5 cursor-pointer shrink-0" onClick={() => setSelectedMember(member)}>
+                                        <div className={cn(
+                                            "w-12 h-12 md:w-14 md:h-14 rounded-full flex items-center justify-center text-lg font-black text-white shadow-md transition-all duration-300 border-2 border-white/60",
+                                            isSelected ? "ring-4 ring-white/30 scale-105" : "opacity-80 scale-95 hover:opacity-100"
+                                        )} style={{ backgroundColor: member.color }}>
+                                            {member.name.charAt(0)}
+                                        </div>
+                                        <span className={cn("text-[11px] font-bold truncate w-16 text-center", isSelected ? "text-white" : "text-white/70")}>
+                                            {member.name.split(' ')[0]}
+                                        </span>
                                     </div>
-                                    <span className={cn("text-[11px] font-bold truncate w-16 text-center", isSelected ? appColors.textMain : appColors.textMuted)}>
-                                        {member.name.split(' ')[0]}
-                                    </span>
-                                </div>
-                            );
-                        })}
-                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
-            </div>
+            </PageHeader>
 
             {/* CONTENT AREA */}
-            <div className="flex-1 max-w-6xl mx-auto w-full px-4 md:px-6 mt-6">
+            <div className="max-w-6xl mx-auto w-full">
                 
                 <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
                     {/* SEGMENTED CONTROL / TABS */}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/components/auth-provider';
 import { db } from '@/lib/firebase';
 import { doc, setDoc, onSnapshot } from 'firebase/firestore';
@@ -17,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
+import { PageHeader } from '@/components/page-header';
 import type { FamilyMember } from '@/lib/data';
 
 // --- PRAYER CONSTANTS ---
@@ -281,57 +283,53 @@ export default function PrayersPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans pb-24">
-      {/* Header */}
-      <div className="bg-white/80 dark:bg-[#0d131f]/80 backdrop-blur-xl border-b border-slate-200 dark:border-white/5 sticky top-0 z-40 px-4 md:px-6 py-4">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-md">
-              <Moon className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-xl font-black tracking-tight">Namaz & Zikir Vakti</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 mt-0.5">
-                <Clock className="w-3.5 h-3.5 text-emerald-500" /> {format(selectedDate, "dd MMMM yyyy EEEE", { locale: tr })} • <span className="text-emerald-600 dark:text-emerald-400 font-bold">{hijriDateStr}</span>
-              </p>
-            </div>
+    <div className="space-y-6 font-sans pb-24">
+      <PageHeader title="Namaz & Zikir Vakti">
+        <div className="flex flex-col items-center gap-4">
+          <p className="flex flex-wrap items-center justify-center gap-1.5 text-sm font-semibold text-indigo-100">
+            <Clock className="w-4 h-4 text-emerald-300" />
+            {format(selectedDate, "dd MMMM yyyy EEEE", { locale: tr })} • <span className="text-emerald-200 font-black">{hijriDateStr}</span>
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <Link href="/">
+              <Button className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md">
+                <ChevronLeft className="w-4 h-4 mr-1" /> Ana Sayfa
+              </Button>
+            </Link>
+            <button
+              onClick={() => setIsCityModalOpen(true)}
+              className="flex items-center gap-2 rounded-xl bg-white/15 text-white border border-white/20 px-3.5 py-2 text-xs font-bold hover:bg-white/25 backdrop-blur-md transition-colors"
+            >
+              <MapPin className="w-4 h-4 text-emerald-300" />
+              <span>{selectedCityObj.name}</span>
+            </button>
           </div>
-
-          <button
-            onClick={() => setIsCityModalOpen(true)}
-            className="flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40 px-3.5 py-2 rounded-2xl text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
-          >
-            <MapPin className="w-4 h-4 text-emerald-500" />
-            <span>{selectedCityObj.name}</span>
-          </button>
+          {familyMembers.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {familyMembers.map((m) => {
+                const isSelected = selectedMember?.id === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    onClick={() => setSelectedMember(m)}
+                    className={cn(
+                      "px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer border",
+                      isSelected
+                        ? "bg-white text-emerald-700 border-white shadow-md"
+                        : "bg-white/15 text-white border-white/20 hover:bg-white/25"
+                    )}
+                  >
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: m.color || '#10b981' }} />
+                    {m.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
-      </div>
+      </PageHeader>
 
-      <div className="max-w-6xl mx-auto px-4 md:px-6 mt-6 space-y-6">
-        {/* Family Member Chips */}
-        {familyMembers.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-            {familyMembers.map((m) => {
-              const isSelected = selectedMember?.id === m.id;
-              return (
-                <button
-                  key={m.id}
-                  onClick={() => setSelectedMember(m)}
-                  className={cn(
-                    "px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer",
-                    isSelected
-                      ? "bg-emerald-600 text-white shadow-md shadow-emerald-500/20 scale-105"
-                      : "bg-white dark:bg-[#131926] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/5 hover:bg-slate-100 dark:hover:bg-white/10"
-                  )}
-                >
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: m.color || '#10b981' }} />
-                  {m.name}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
+      <div className="max-w-6xl mx-auto w-full space-y-6">
         {/* Tab Selector */}
         <div className="bg-slate-200/60 dark:bg-white/5 p-1 rounded-2xl flex max-w-2xl mx-auto">
           <button

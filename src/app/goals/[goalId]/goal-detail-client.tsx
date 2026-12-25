@@ -11,6 +11,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { ArrowLeft, Check, Plus, Minus, Lock, PlayCircle, BookOpen, Target, Sparkles, ChevronRight, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
+import { PageHeader } from '@/components/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Dialog, DialogContent, DialogDescription as DialogDescriptionComponent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger, DialogClose } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -126,21 +127,21 @@ export default function GoalDetailClient() {
         if (!goal) return;
         const currentCompleted = section.completedUnits || 0;
         const newCompleted = Math.max(0, Math.min(section.sectionTotalUnits, currentCompleted + delta));
-        const newStatus = newCompleted >= section.sectionTotalUnits ? 'completed' : 'in_progress';
+        const newStatus: GoalSection['status'] = newCompleted >= section.sectionTotalUnits ? 'completed' : 'unlocked';
         
         const updatedSections = goal.sections.map(s => {
             if (s.id === section.id) {
-                return { ...s, completedUnits: newCompleted, status: newStatus as any };
+                return { ...s, completedUnits: newCompleted, status: newStatus };
             }
             return s;
         });
 
         const allCompleted = updatedSections.every(s => s.status === 'completed');
-        const newGoalStatus = allCompleted ? 'completed' : 'in_progress';
+        const newGoalStatus: Goal['status'] = allCompleted ? 'completed' : 'in-progress';
 
         try {
-            await updateGoal(goal.id, { sections: updatedSections, status: newGoalStatus as any });
-            setGoal({ ...goal, sections: updatedSections, status: newGoalStatus as any });
+            await updateGoal(goal.id, { sections: updatedSections, status: newGoalStatus });
+            setGoal({ ...goal, sections: updatedSections, status: newGoalStatus });
             toast({ title: "Güncellendi", description: `${section.title}: ${newCompleted}/${section.sectionTotalUnits} ${goal.unitName}` });
         } catch (error) {
             toast({ title: "Hata", variant: 'destructive' });
@@ -157,28 +158,22 @@ export default function GoalDetailClient() {
     const overallProgress = (goal.totalUnits || 0) > 0 ? (totalCompletedUnits / goal.totalUnits!) * 100 : 0;
 
     return (
-        <div className={cn("min-h-screen pb-24 md:pb-10 font-sans flex flex-col relative", appColors.bg)}>
-            
-            {/* HEADER */}
-            <div className={cn("sticky top-0 z-40 w-full transition-all duration-300", appColors.headerBg)}>
-                <div className="max-w-3xl mx-auto px-4 h-16 flex items-center gap-4">
-                    <Button 
-                        onClick={() => router.push('/goals')} 
-                        variant="ghost" 
-                        size="icon"
-                        className="rounded-full bg-slate-100/50 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
+        <div className="space-y-6 font-sans max-w-3xl mx-auto w-full">
+            <PageHeader title={goal.title}>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <Button
+                        onClick={() => router.push('/goals')}
+                        className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md"
                     >
-                        <ArrowLeft className="h-5 w-5" />
+                        <ArrowLeft className="mr-1.5 h-4 w-4" /> Yol Haritaları
                     </Button>
-                    <div className="flex-1 min-w-0">
-                        <h1 className="text-lg md:text-xl font-black tracking-tight text-slate-900 dark:text-slate-100 truncate">
-                            {goal.title}
-                        </h1>
-                    </div>
+                    <span className="rounded-full bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-1.5 text-xs font-bold text-white/90 backdrop-blur">
+                        {isVideoGoal ? 'Video Serisi' : `${sortedSections.filter(s => s.status === 'completed').length}/${sortedSections.length} bölüm`}
+                    </span>
                 </div>
-            </div>
+            </PageHeader>
             
-            <div className="flex-1 max-w-3xl mx-auto w-full p-4 md:p-6 relative z-10 space-y-6">
+            <div className="relative z-10 space-y-6">
                 
                 {/* Genel İlerleme Kartı */}
                 <Card className={cn("rounded-[2rem] border-0 overflow-hidden relative shadow-sm", appColors.cardBg)}>
@@ -239,8 +234,47 @@ export default function GoalDetailClient() {
                     <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest pl-2">Bölümler ve Hedefler</h3>
                     
                     {isVideoGoal ? (
-                        <div className="grid gap-3">
-                             {/* Placeholder for video list */}
+                        <div className="grid gap-2.5">
+                            {(() => {
+                                const videoSection = sortedSections[0];
+                                const done = videoSection?.completedUnits || 0;
+                                return Array.from({ length: goal.totalUnits || 0 }, (_, i) => {
+                                    const num = i + 1;
+                                    const isCompleted = num <= done;
+                                    const isNext = num === done + 1;
+                                    return (
+                                        <div
+                                            key={num}
+                                            className={cn(
+                                                "flex items-center justify-between gap-3 rounded-2xl border p-3.5 transition-all",
+                                                isCompleted
+                                                    ? "bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-800/30"
+                                                    : isNext
+                                                        ? "bg-white dark:bg-slate-900 border-indigo-300 dark:border-indigo-700 shadow-md shadow-indigo-500/10"
+                                                        : "bg-slate-50/60 dark:bg-slate-900/40 border-slate-100 dark:border-white/5 opacity-60"
+                                            )}
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <div className={cn(
+                                                    "w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm",
+                                                    isCompleted ? "bg-emerald-500 text-white" : isNext ? "bg-indigo-600 text-white" : "bg-slate-200 dark:bg-slate-800 text-slate-400"
+                                                )}>
+                                                    {isCompleted ? <Check className="w-5 h-5" strokeWidth={3} /> : isNext ? <PlayCircle className="w-5 h-5" /> : <Lock className="w-4 h-4" />}
+                                                </div>
+                                                <div>
+                                                    <p className={cn("text-sm font-bold", isCompleted ? "text-slate-400 line-through" : "text-slate-800 dark:text-slate-100")}>Video {num}</p>
+                                                    <p className="text-[11px] font-semibold text-slate-400">{isCompleted ? 'Tamamlandı' : isNext ? 'Sıradaki video' : 'Kilitli'}</p>
+                                                </div>
+                                            </div>
+                                            {isNext && videoSection ? (
+                                                <Button size="sm" onClick={() => handleStepSection(videoSection, 1)} className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">
+                                                    Tamamla
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                    );
+                                });
+                            })()}
                         </div>
                     ) : (
                         <Accordion type="multiple" defaultValue={sortedSections.map(s => s.id)} className="space-y-3">

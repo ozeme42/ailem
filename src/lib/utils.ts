@@ -31,6 +31,42 @@ export function getEffectiveMonth(txDate: string, accountId: string | undefined,
   return txDate.substring(0, 7);
 }
 
+/**
+ * Düzenli bir işlemin verilen efektif ay (YYYY-MM) için gerçekleşeceği
+ * takvim tarihini döndürür. Kredi kartında ekstre kesim gününden sonraki
+ * harcamalar bir sonraki aya yazıldığı için tarih bir önceki aya kaydırılır.
+ * O ay için geçerli bir gün yoksa null döner.
+ */
+export function getRecurringOccurrenceDate(
+  tx: Pick<Transaction, 'date' | 'accountId'>,
+  monthStr: string,
+  accounts: Account[],
+): string | null {
+  const originalDay = parseInt((tx.date || '').substring(8, 10), 10) || 1;
+  const account = accounts.find(a => a.id === tx.accountId);
+  const statementDay =
+    account?.type === 'credit-card' && account.statementDate
+      ? Number(account.statementDate)
+      : 0;
+  const shouldShift = statementDay > 0 && originalDay > statementDay;
+  const [targetYear, targetMonth] = monthStr.split('-').map(Number);
+  if (!targetYear || !targetMonth) return null;
+
+  let year = targetYear;
+  let month = shouldShift ? targetMonth - 1 : targetMonth;
+  if (month === 0) {
+    month = 12;
+    year -= 1;
+  }
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const day = Math.min(originalDay, daysInMonth);
+  const projectedDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  if (shouldShift && getEffectiveMonth(projectedDate, tx.accountId, accounts) !== monthStr) {
+    return null;
+  }
+  return projectedDate;
+}
+
 export function getTransactionsForMonth(
   transactions: Transaction[],
   monthStr: string,
@@ -53,6 +89,9 @@ export function getTransactionsForMonth(
     if (tx.skippedMonths && Array.isArray(tx.skippedMonths) && tx.skippedMonths.includes(monthStr)) {
       continue;
     }
+    if (tx.recurringUntil && monthStr > tx.recurringUntil) {
+      continue;
+    }
     const startEffMonth = getEffectiveMonth(tx.date, tx.accountId, accounts);
     if (startEffMonth && startEffMonth < monthStr) {
       const virtualId = `${tx.id}_rec_${monthStr}`;
@@ -61,12 +100,8 @@ export function getTransactionsForMonth(
       );
 
       if (!alreadyHasDirect) {
-        const originalDay = parseInt(tx.date.substring(8, 10), 10) || 1;
-        const [y, m] = monthStr.split('-').map(Number);
-        const daysInMonth = new Date(y, m, 0).getDate();
-        const clampedDay = Math.min(originalDay, daysInMonth);
-        const dayStr = String(clampedDay).padStart(2, '0');
-        const projectedDate = `${monthStr}-${dayStr}`;
+        const projectedDate = getRecurringOccurrenceDate(tx, monthStr, accounts);
+        if (!projectedDate) continue;
 
         const todayStr = format(new Date(), 'yyyy-MM-dd');
         const projectedTx: Transaction = {

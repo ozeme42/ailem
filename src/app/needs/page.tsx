@@ -1,537 +1,333 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Check,
+  ChevronLeft,
+  Circle,
+  CheckCircle2,
+  PackagePlus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+} from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, X, ArrowLeft, ListChecks, Notebook, Edit, Home, Cake, ShoppingCart, Trash2, PlusCircle, Repeat, Loader2, MoreVertical, ChevronRight, Check } from "lucide-react";
-import { Separator } from "@/components/ui/separator";
-import { useToast } from '@/hooks/use-toast';
-import { cn } from '@/lib/utils';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Checkbox } from '@/components/ui/checkbox';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle as AlertDialogTitleComponent, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { onShoppingListsUpdate, addShoppingList, updateShoppingList, deleteShoppingList, addShoppingListItemToList, clearBoughtItemsFromList, deleteShoppingListItemFromList, toggleShoppingListItemStatusInList, moveItemToBought, moveItemToPending } from '@/lib/dataService';
-import { type ShoppingList, type ShoppingItem as ShoppingListItemType } from '@/lib/data';
-import { defaultShoppingItems } from "@/lib/shopping-suggestions";
-import { PageHeader } from '@/components/page-header';
-import { generateShoppingListItems } from '@/ai/flows/generate-shopping-list-flow';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/hooks/use-toast";
+import type { Need } from "@/lib/data";
+import { addNeed, deleteNeed, onNeedsUpdate, updateNeed } from "@/lib/dataService";
+import { cn } from "@/lib/utils";
 
+type FilterKey = "all" | "pending" | "bought";
 
-const brightColors = [
-    { id: 'yellow-amber', name: 'Sarı', gradient: 'from-yellow-300 to-amber-400' },
-    { id: 'rose-pink', name: 'Somon', gradient: 'from-rose-400 to-pink-500' },
-    { id: 'emerald-teal', name: 'Yeşil', gradient: 'from-emerald-400 to-teal-500' },
-    { id: 'sky-blue', name: 'Mavi', gradient: 'from-sky-400 to-blue-500' },
-    { id: 'violet-purple', name: 'Menekşe', gradient: 'from-violet-400 to-purple-500' },
-    { id: 'orange-red', name: 'Turuncu', gradient: 'from-orange-400 to-red-500' },
-];
-
-
-const listIcons = {
-  ListChecks: ListChecks,
-  Home: Home,
-  Cake: Cake,
-  ShoppingCart: ShoppingCart,
-  Notebook: Notebook,
-};
-
-const createListSchema = z.object({
-  name: z.string().min(2, "Liste adı en az 2 karakter olmalıdır."),
-  icon: z.string().min(1, "Bir ikon seçmelisiniz."),
-});
-
-type CreateListFormData = z.infer<typeof createListSchema>;
-
-const CreateListDialog = ({ isOpen, onOpenChange, onCreate, initialData }: {
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreate: (data: CreateListFormData) => void;
-  initialData?: ShoppingList | null;
-}) => {
-    const form = useForm<CreateListFormData>({
-        resolver: zodResolver(createListSchema),
-        defaultValues: { name: '', icon: 'ShoppingCart' },
-    });
-    
-    React.useEffect(() => {
-        if(initialData) {
-            form.reset({ name: initialData.name, icon: initialData.icon });
-        } else {
-            form.reset({ name: '', icon: 'ShoppingCart' });
-        }
-    }, [initialData, form]);
-    
-    return (
-        <Dialog open={isOpen} onOpenChange={onOpenChange}>
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>{initialData ? 'Listeyi Düzenle' : 'Yeni Alışveriş Listesi Oluştur'}</DialogTitle>
-                </DialogHeader>
-                <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onCreate)} className="space-y-4">
-                        <FormField
-                            control={form.control}
-                            name="name"
-                            render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>Liste Adı</FormLabel>
-                                    <FormControl>
-                                        <Input placeholder={"Haftalık Market Alışverişi"} {...field} />
-                                    </FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )}
-                        />
-                        <FormField
-                            control={form.control}
-                            name="icon"
-                            render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>İkon Seç</FormLabel>
-                                    <div className="flex flex-wrap gap-2">
-                                        {Object.keys(listIcons).map(iconName => {
-                                            const Icon = listIcons[iconName as keyof typeof listIcons];
-                                            return (
-                                                <Button
-                                                    key={iconName}
-                                                    type="button"
-                                                    variant={field.value === iconName ? 'default' : 'outline'}
-                                                    size="icon"
-                                                    onClick={() => field.onChange(iconName)}
-                                                >
-                                                    <Icon className="h-5 w-5" />
-                                                </Button>
-                                            )
-                                        })}
-                                    </div>
-                                     <FormMessage />
-                                </FormItem>
-                            )}
-                        />
-                        <DialogFooter>
-                            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>İptal</Button>
-                            <Button type="submit">{initialData ? 'Kaydet' : 'Oluştur'}</Button>
-                        </DialogFooter>
-                    </form>
-                </Form>
-            </DialogContent>
-        </Dialog>
-    );
-};
-
-const ListCard = ({ list, colorClass, onClick, onEdit, onDelete }: { 
-    list: ShoppingList; 
-    colorClass: string; 
-    onClick: () => void;
-    onEdit: () => void;
-    onDelete: (id: string) => void;
-}) => {
-    const Icon = listIcons[list.icon as keyof typeof listIcons] || ShoppingCart;
-    const items = list.items || [];
-    const pendingItems = items.filter(item => !item.isBought).length;
-    const hasBoughtItems = (list.boughtItems || []).length > 0;
-    
-    const description = pendingItems > 0 
-        ? `${pendingItems} ihtiyaç`
-        : (items.length > 0 || hasBoughtItems) 
-            ? 'Tüm ihtiyaçlar tamam' 
-            : 'Liste boş';
-
-    return (
-        <div className="relative group rounded-lg overflow-hidden shadow-sm" onClick={onClick}>
-            <div className={cn("flex items-center text-white p-4 cursor-pointer h-20", colorClass)}>
-                 <div className="flex-grow">
-                    <p className="text-xl font-bold leading-tight truncate">{list.name}</p>
-                    <p className="text-white/90 text-sm font-normal truncate">
-                        {description}
-                    </p>
-                </div>
-                <ChevronRight className="h-6 w-6 text-white/70 ml-auto shrink-0"/>
-            </div>
-             <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-white hover:text-white hover:bg-black/20" onClick={(e) => e.stopPropagation()}>
-                            <MoreVertical className="h-4 w-4" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent onClick={(e) => e.stopPropagation()}>
-                         <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onEdit(); }}>
-                            <Edit className="mr-2 h-4 w-4"/> Düzenle
-                        </DropdownMenuItem>
-                        <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                                <DropdownMenuItem onSelect={e => e.preventDefault()} onClick={(e) => e.stopPropagation()} className="text-destructive focus:text-destructive">
-                                    <Trash2 className="mr-2 h-4 w-4"/> Sil
-                                </DropdownMenuItem>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent onClick={(e) => e.stopPropagation()}>
-                                <AlertDialogHeader>
-                                    <AlertDialogTitleComponent>"{list.name}" listesini sil?</AlertDialogTitleComponent>
-                                    <AlertDialogDescription>Bu işlem geri alınamaz. Liste ve içindeki tüm öğeler kalıcı olarak silinecektir.</AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                    <AlertDialogCancel onClick={(e) => e.stopPropagation()}>İptal</AlertDialogCancel>
-                                    <AlertDialogAction onClick={(e) => { e.stopPropagation(); onDelete(list.id); }}>Sil</AlertDialogAction>
-                                </AlertDialogFooter>
-                            </AlertDialogContent>
-                        </AlertDialog>
-                    </DropdownMenuContent>
-                </DropdownMenu>
-            </div>
-        </div>
-    );
-};
-
+const sortNeeds = (items: Need[]) =>
+  [...items].sort((a, b) => {
+    if (a.isPurchased !== b.isPurchased) return a.isPurchased ? 1 : -1;
+    if (!a.isPurchased && a.isUrgent !== b.isUrgent) return a.isUrgent ? -1 : 1;
+    return (b.createdAt || "").localeCompare(a.createdAt || "");
+  });
 
 export default function NeedsPage() {
-  const [shoppingLists, setShoppingLists] = useState<ShoppingList[]>([]);
-  const [isLoaded, setIsLoaded] = useState(false);
+  const { user, familyId } = useAuth();
   const { toast } = useToast();
-  
-  const [isListDialogOpen, setListDialogOpen] = useState(false);
-  const [editingList, setEditingList] = useState<ShoppingList | null>(null);
-  const [selectedList, setSelectedList] = useState<ShoppingList | null>(null);
-  const [newItemName, setNewItemName] = useState('');
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [isAiProcessing, setIsAiProcessing] = useState(false);
-  
+
+  const [needs, setNeeds] = useState<Need[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [newNeed, setNewNeed] = useState("");
+  const [isUrgent, setIsUrgent] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [filter, setFilter] = useState<FilterKey>("all");
+
   useEffect(() => {
-    const unsubShopping = onShoppingListsUpdate((lists) => {
-        const sortedLists = lists.sort((a, b) => {
-            const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-            const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-            if (!dateA) return 1;
-            if (!dateB) return -1;
-            return dateB - dateA; // Sort descending, newest first
-        });
-        setShoppingLists(sortedLists);
-        setIsLoaded(true);
+    const unsub = onNeedsUpdate((data) => {
+      setNeeds(sortNeeds(data || []));
+      setLoading(false);
     });
-    return () => {
-        unsubShopping();
-    }
+    return () => unsub();
   }, []);
 
-  useEffect(() => {
-    if (selectedList && shoppingLists) {
-      const updatedList = shoppingLists.find(l => l.id === selectedList.id);
-      if (updatedList) {
-        setSelectedList(updatedList);
-      } else {
-        setSelectedList(null);
-      }
-    }
-  }, [shoppingLists, selectedList]);
-  
-  const historicalItems = useMemo(() => {
-    const items = new Set<string>();
-    shoppingLists.forEach(list => {
-      (list.items || []).forEach(item => {
-        items.add(item.name);
-      });
-       (list.boughtItems || []).forEach(item => {
-        items.add(item.name);
-      });
-    });
-    return Array.from(items);
-  }, [shoppingLists]);
+  const boughtCount = useMemo(() => needs.filter((n) => n.isPurchased).length, [needs]);
+  const pendingCount = needs.length - boughtCount;
+  const urgentCount = useMemo(
+    () => needs.filter((n) => n.isUrgent && !n.isPurchased).length,
+    [needs]
+  );
+  const filteredNeeds = useMemo(() => {
+    if (filter === "pending") return needs.filter((n) => !n.isPurchased);
+    if (filter === "bought") return needs.filter((n) => n.isPurchased);
+    return needs;
+  }, [needs, filter]);
+  const progress = needs.length > 0 ? Math.round((boughtCount / needs.length) * 100) : 0;
 
-  useEffect(() => {
-    if (newItemName.trim() === '') {
-      setSuggestions([]);
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newNeed.trim();
+    if (!clean) {
+      toast({ title: "Eksik bilgi", description: "Lütfen ihtiyaç adını yazın.", variant: "destructive" });
       return;
     }
-
-    const lowercasedQuery = newItemName.toLowerCase();
-    const filteredHistory = historicalItems
-      .filter(item => item.toLowerCase().includes(lowercasedQuery))
-      .slice(0, 5); // Limit history suggestions
-
-    const filteredDefaults = defaultShoppingItems
-      .filter(item => item.toLowerCase().includes(lowercasedQuery) && !filteredHistory.includes(item))
-      .slice(0, 5); // Limit default suggestions
-
-    setSuggestions([...filteredHistory, ...filteredDefaults]);
-  }, [newItemName, historicalItems]);
-
-
-  const handleCreateOrUpdateList = async (data: CreateListFormData) => {
-    try {
-        if (editingList) {
-            await updateShoppingList(editingList.id, data);
-            toast({ title: "Liste Güncellendi!" });
-        } else {
-            await addShoppingList(data.name, data.icon);
-            toast({ title: "Alışveriş Listesi Oluşturuldu!" });
-        }
-        setListDialogOpen(false);
-        setEditingList(null);
-    } catch(e) {
-        toast({ title: "Hata", description: "İşlem sırasında bir hata oluştu.", variant: 'destructive'});
+    if (!familyId || !user) {
+      toast({ title: "Hata", description: "Aile bilgisi bulunamadı.", variant: "destructive" });
+      return;
     }
-  };
-  
- const handleAddItem = async (e?: React.FormEvent, itemName?: string) => {
-    e?.preventDefault();
-    const itemToAdd = itemName || newItemName;
-    if (!itemToAdd.trim() || !selectedList) return;
-
-    setIsAiProcessing(true);
     try {
-        const aiResult = await generateShoppingListItems(itemToAdd.trim());
-        if (aiResult?.items?.length > 0) {
-            for (const item of aiResult.items) {
-                await addShoppingListItemToList(selectedList.id, item);
-            }
-        } else {
-            await addShoppingListItemToList(selectedList.id, { name: itemToAdd.trim(), category: 'Diğer' });
-        }
-    } catch (error) {
-        console.error("AI processing error, adding item directly:", error);
-        await addShoppingListItemToList(selectedList.id, { name: itemToAdd.trim(), category: 'Diğer' });
+      setSaving(true);
+      await addNeed({ name: clean, isUrgent, addedBy: user.uid });
+      setNewNeed("");
+      setIsUrgent(false);
+    } catch (err: any) {
+      toast({
+        title: "Hata",
+        description: err?.message || "İhtiyaç eklenemedi.",
+        variant: "destructive",
+      });
     } finally {
-        setNewItemName('');
-        setIsAiProcessing(false);
+      setSaving(false);
     }
-};
-
-  const handleSuggestionClick = (suggestion: string) => {
-    handleAddItem(undefined, suggestion);
-    setNewItemName('');
-    setSuggestions([]);
   };
 
-  const handleSelectList = (list: ShoppingList) => {
-      setSelectedList(list);
-  };
-  
-  const handleEditList = (list: ShoppingList) => {
-      setEditingList(list);
-      setListDialogOpen(true);
-  }
-  
-  const handleDeleteList = async (id: string) => {
-      try {
-          await deleteShoppingList(id);
-          toast({ title: "Liste Silindi", variant: "destructive" });
-      } catch (error) {
-          toast({ title: "Hata", description: "Liste silinirken bir sorun oluştu.", variant: "destructive" });
-      }
+  const toggleStatus = async (need: Need) => {
+    try {
+      await updateNeed(need.id, { isPurchased: !need.isPurchased });
+    } catch (err: any) {
+      toast({
+        title: "Hata",
+        description: err?.message || "Durum güncellenemedi.",
+        variant: "destructive",
+      });
+    }
   };
 
-  if (!isLoaded) {
+  const handleDelete = async (need: Need) => {
+    if (!window.confirm(`"${need.name}" listeden kaldırılsın mı?`)) return;
+    try {
+      await deleteNeed(need.id);
+      toast({ title: "İhtiyaç kaldırıldı" });
+    } catch (err: any) {
+      toast({
+        title: "Hata",
+        description: err?.message || "İhtiyaç silinemedi.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  if (loading) {
     return (
-      <div className="space-y-6">
-        <PageHeader title="Listelerim" />
-        <div className="space-y-2">
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
-        </div>
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-emerald-500" />
       </div>
     );
   }
 
-  if (selectedList) {
-    const pendingItems = (selectedList.items || []).sort((a,b) => {
-        const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        if (!dateA) return 1;
-        if (!dateB) return -1;
-        return dateA - dateB;
-    });
-    
-    const boughtItems = (selectedList.boughtItems || []).sort((a,b) => {
-        const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        if (!dateA) return 1;
-        if (!dateB) return -1;
-        return dateA - dateB;
-    });
-
-    const groupedPendingItems = pendingItems.reduce((acc, item) => {
-            const category = item.category || 'Diğer';
-            if (!acc[category]) acc[category] = [];
-            acc[category].push(item);
-            return acc;
-        }, {} as Record<string, ShoppingListItemType[]>);
-        
-    const groupedBoughtItems = boughtItems.reduce((acc, item) => {
-            const category = item.category || 'Diğer';
-            if (!acc[category]) acc[category] = [];
-            acc[category].push(item);
-            return acc;
-        }, {} as Record<string, ShoppingListItemType[]>);
-        
-    const categoryOrder: { [key: string]: number } = {
-        'Meyve ve Sebze': 1, 'Et ve Tavuk Ürünleri': 2, 'Süt Ürünleri': 3, 'Unlu Mamüller': 4,
-        'Temel Gıda': 5, 'Atıştırmalık': 6, 'İçecekler': 7, 'Dondurulmuş Gıdalar': 8,
-        'Temizlik Ürünleri': 9, 'Kişisel Bakım': 10, 'Bebek Ürünleri': 11, 'Diğer': 99
-    };
-    
-    const sortedPendingCategories = Object.entries(groupedPendingItems).sort(([catA], [catB]) => {
-        return (categoryOrder[catA] || 99) - (categoryOrder[catB] || 99);
-    });
-    
-    const sortedBoughtCategories = Object.entries(groupedBoughtItems).sort(([catA], [catB]) => {
-        return (categoryOrder[catB] || 99) - (categoryOrder[catA] || 99);
-    });
-
-     return (
-        <div className="relative h-full flex flex-col bg-background">
-            <PageHeader title={selectedList.name}>
-                <div className="w-full flex items-center justify-between gap-4">
-                     <Button variant="ghost" className="text-white hover:text-white hover:bg-white/20" onClick={() => setSelectedList(null)}>
-                        <ArrowLeft className="h-5 w-5 mr-2" /> Geri
-                     </Button>
-                </div>
-                 <form onSubmit={handleAddItem} className="relative w-full max-w-2xl">
-                    <Input 
-                        value={newItemName} 
-                        onChange={(e) => setNewItemName(e.target.value)} 
-                        placeholder="Yeni öğe ekle (örn: 2 kilo domates, 1 paket süt)"
-                        className="bg-white/20 border-white/30 text-white placeholder:text-white/70 focus-visible:ring-offset-0 focus-visible:ring-white"
-                        disabled={isAiProcessing}
-                    />
-                    <Button type="submit" variant="secondary" disabled={isAiProcessing} className="absolute right-1 top-1/2 -translate-y-1/2 h-8 px-3">
-                        {isAiProcessing ? <Loader2 className="h-5 w-5 animate-spin" /> : "Ekle"}
-                    </Button>
-                    {suggestions.length > 0 && (
-                    <div className="relative w-full">
-                        <div className="absolute top-full left-0 right-0 mt-1 p-2 bg-background border rounded-lg shadow-lg z-10">
-                            <div className="flex flex-wrap gap-2">
-                            {suggestions.map((s, i) => (
-                                <Button key={i} type="button" variant="secondary" size="sm" onMouseDown={(e) => { e.preventDefault(); handleSuggestionClick(s); }}>{s}</Button>
-                            ))}
-                            </div>
-                        </div>
-                    </div>
-                )}
-                </form>
-            </PageHeader>
-            
-             <div className="flex-grow flex flex-col min-h-0 max-w-6xl w-full mx-auto px-0 sm:px-4 md:px-6 pt-2">
-                <Tabs defaultValue="pending" className="flex-grow flex flex-col min-h-0">
-                    <TabsList className="flex w-full max-w-md mx-auto h-auto flex-shrink-0 bg-background p-0 rounded-none sm:rounded-xl sm:border mb-3">
-                        <TabsTrigger value="pending" className="flex-1 text-base rounded-none sm:rounded-l-xl data-[state=active]:border-b-primary data-[state=active]:shadow-none border-b-2 border-b-transparent">Alınacaklar ({(pendingItems || []).filter(i => !i.isBought).length})</TabsTrigger>
-                        <Separator orientation="vertical" className="h-6 self-center" />
-                        <TabsTrigger value="bought" className="flex-1 text-base rounded-none sm:rounded-r-xl data-[state=active]:border-b-primary data-[state=active]:shadow-none border-b-2 border-b-transparent">Alınanlar ({boughtItems.length})</TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="pending" className="flex-grow bg-sky-50/70 dark:bg-sky-900/15 sm:rounded-3xl sm:border p-2 md:p-5">
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {sortedPendingCategories.map(([category, items]) => (
-                                <div key={category} className="bg-white dark:bg-slate-900/80 rounded-2xl p-4 shadow-sm border border-sky-100 dark:border-sky-800/40">
-                                    <h3 className="font-bold text-sm uppercase tracking-wider text-sky-700 dark:text-sky-300 pb-2 mb-1 border-b border-sky-100 dark:border-sky-800/40">{category}</h3>
-                                    <div className="divide-y divide-sky-100 dark:divide-sky-800/40">
-                                      {items.map((item, index) => (
-                                          <div key={item.id} className="flex items-center gap-3 py-2.5 group">
-                                              <Checkbox id={item.id} checked={item.isBought} onCheckedChange={() => toggleShoppingListItemStatusInList(selectedList!.id, item.id)} className="size-5 rounded-md" />
-                                              <label htmlFor={item.id} className={cn("font-semibold text-sm flex-grow cursor-pointer", item.isBought && "line-through text-muted-foreground")}>{item.name}</label>
-                                              <div className={cn("flex-shrink-0 flex items-center gap-1 transition-opacity", (item.isBought || 'group-hover:opacity-100') ? 'opacity-100' : 'opacity-0')}>
-                                                  {item.isBought && (
-                                                      <>
-                                                      <Separator orientation="vertical" className="h-5 mx-1" />
-                                                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => moveItemToBought(selectedList!.id, item.id)}>
-                                                        <Check className="h-4 w-4" />
-                                                      </Button>
-                                                      <Separator orientation="vertical" className="h-5 mx-1" />
-                                                      </>
-                                                  )}
-                                                  <AlertDialog>
-                                                      <AlertDialogTrigger asChild>
-                                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70 hover:text-destructive"><Trash2 className="h-4 w-4" /></Button>
-                                                      </AlertDialogTrigger>
-                                                      <AlertDialogContent>
-                                                          <AlertDialogHeader><AlertDialogTitleComponent>Alınacaklardan Sil</AlertDialogTitleComponent><AlertDialogDescription>Bu ürünü kalıcı olarak silmek istediğinizden emin misiniz?</AlertDialogDescription></AlertDialogHeader>
-                                                          <AlertDialogFooter><AlertDialogCancel>İptal</AlertDialogCancel><AlertDialogAction onClick={() => deleteShoppingListItemFromList(selectedList!.id, item.id, false)}>Sil</AlertDialogAction></AlertDialogFooter>
-                                                      </AlertDialogContent>
-                                                  </AlertDialog>
-                                              </div>
-                                          </div>
-                                      ))}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </TabsContent>
-                    <TabsContent value="bought" className="flex-grow bg-sky-50/70 dark:bg-sky-900/15 sm:rounded-3xl sm:border p-2 md:p-5">
-                        {boughtItems.length === 0 ? (
-                        <div className="text-center py-16 text-muted-foreground">
-                                <p>Henüz alınan bir ürün yok.</p>
-                            </div>
-                        ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {sortedBoughtCategories.map(([category, items]) => (
-                                <div key={category} className="bg-white dark:bg-slate-900/80 rounded-2xl p-4 shadow-sm border border-sky-100 dark:border-sky-800/40">
-                                    <h3 className="font-bold text-sm uppercase tracking-wider text-sky-700 dark:text-sky-300 pb-2 mb-1 border-b border-sky-100 dark:border-sky-800/40">{category}</h3>
-                                    <div className="divide-y divide-sky-100 dark:divide-sky-800/40">
-                                        {items.map((item) => (
-                                            <div key={item.id} className="flex items-center gap-3 py-2.5 group">
-                                                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" onClick={() => moveItemToPending(selectedList.id, item.id)} title="Tekrar ekle">
-                                                    <Repeat className="h-4 w-4"/>
-                                                </Button>
-                                                <p className="font-semibold text-sm flex-grow line-through text-muted-foreground">{item.name}</p>
-                                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive/70 hover:text-destructive opacity-0 group-hover:opacity-100" onClick={() => deleteShoppingListItemFromList(selectedList.id, item.id, true)} title="Kalıcı olarak sil">
-                                                    <Trash2 className="h-4 w-4"/>
-                                                </Button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                        )}
-                    </TabsContent>
-                </Tabs>
-            </div>
-        </div>
-     );
-  }
-
   return (
-    <div className="space-y-6 max-w-6xl mx-auto px-4 md:px-6 pb-20">
-        <PageHeader title="Listelerim">
-            <Button onClick={() => { setEditingList(null); setListDialogOpen(true); }} className="hidden md:inline-flex bg-white text-slate-900 hover:bg-white/90 font-bold rounded-full shadow-md">
-                <Plus className="h-4 w-4 mr-1.5" /> Yeni Liste
-            </Button>
-        </PageHeader>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {shoppingLists.length > 0 ? (
-                shoppingLists.map((list, index) => {
-                    const color = brightColors[index % brightColors.length];
-                    return (
-                        <ListCard 
-                            key={list.id} 
-                            list={list} 
-                            colorClass={cn("bg-gradient-to-r", color.gradient)} 
-                            onClick={() => handleSelectList(list)}
-                            onEdit={() => handleEditList(list)}
-                            onDelete={handleDeleteList}
-                        />
-                    )
-                })
-            ) : (
-                <div className="col-span-full text-center text-muted-foreground py-16 flex flex-col items-center justify-center border-2 border-dashed rounded-2xl bg-background">
-                    <ShoppingCart className="mx-auto h-12 w-12 text-muted-foreground/50" />
-                    <p className="mt-4 text-md">Henüz alışveriş listeniz yok.</p>
-                    <p className="text-sm">Başlamak için aşağıdaki butona tıklayarak yeni bir liste oluşturun.</p>
+    <div className="min-h-screen bg-background pb-28">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6 space-y-6">
+        <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#059669] via-[#10b981] to-[#0d9488] p-6 sm:p-8 text-white shadow-xl shadow-emerald-500/20">
+          <div className="pointer-events-none absolute -top-20 -right-16 h-64 w-64 rounded-full bg-white/15 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-cyan-300/20 blur-3xl" />
+          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <Link
+                href="/"
+                className="w-10 h-10 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 backdrop-blur-md flex items-center justify-center transition-colors shrink-0"
+              >
+                <ChevronLeft className="w-5 h-5 text-white" />
+              </Link>
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-100/90">Ev &amp; Düzen</span>
+                <h1 className="text-2xl sm:text-4xl font-black tracking-tight flex items-center gap-2.5">
+                  <PackagePlus className="w-7 h-7" /> İhtiyaç Listesi
+                </h1>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 bg-white/12 border border-white/20 backdrop-blur-md rounded-2xl px-4 py-2 self-start sm:self-auto">
+              <span className="text-xs font-bold text-emerald-50">{needs.length - boughtCount} bekliyor</span>
+              {urgentCount > 0 && (
+                <>
+                  <span className="text-white/30">·</span>
+                  <span className="text-xs font-black text-rose-100">{urgentCount} acil</span>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <div className="lg:col-span-5 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-3xl p-6 text-white shadow-lg flex flex-col justify-between">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase text-emerald-100">Alışveriş İlerlemesi</p>
+                <p className="text-4xl font-black mt-1 tracking-tight">
+                  {boughtCount} / {needs.length}
+                </p>
+                <p className="text-sm font-bold text-emerald-50 mt-0.5">%{progress} tamamlandı</p>
+              </div>
+              <div className="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+                <ShoppingBag className="w-7 h-7 text-white" />
+              </div>
+            </div>
+            <div className="mt-5">
+              <div className="h-2.5 rounded-full bg-white/25 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-white transition-all"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+              {urgentCount > 0 && (
+                <p className="text-xs font-bold text-rose-100 mt-2.5">
+                  {urgentCount} acil ihtiyaç bekliyor
+                </p>
+              )}
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleAdd}
+            className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 md:p-6 shadow-sm"
+          >
+            <h2 className="text-sm font-black text-slate-900 dark:text-white mb-3">Yeni İhtiyaç Ekle</h2>
+            <div className="flex items-center gap-2">
+              <Input
+                value={newNeed}
+                onChange={(e) => setNewNeed(e.target.value)}
+                placeholder="Örn: Süt, Yumurta, Meyve..."
+                disabled={saving}
+                className="h-12 rounded-xl bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+              />
+              <Button
+                type="submit"
+                disabled={saving}
+                className="h-12 w-12 p-0 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white shrink-0"
+                aria-label="İhtiyaç ekle"
+              >
+                <Plus className="w-5 h-5" />
+              </Button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsUrgent((v) => !v)}
+              role="checkbox"
+              aria-checked={isUrgent}
+              className="flex items-center gap-2 mt-4 group"
+            >
+              <span
+                className={cn(
+                  "w-5 h-5 rounded-md border flex items-center justify-center transition-colors",
+                  isUrgent
+                    ? "bg-rose-500 border-rose-500 text-white"
+                    : "border-slate-300 dark:border-slate-600 bg-transparent"
+                )}
+              >
+                {isUrgent && <Check className="w-3.5 h-3.5" />}
+              </span>
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                Acil İhtiyaç
+              </span>
+            </button>
+          </form>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: "all", label: "Tümü", count: needs.length },
+              { key: "pending", label: "Alınacak", count: pendingCount },
+              { key: "bought", label: "Alındı", count: boughtCount },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setFilter(tab.key)}
+              className={cn(
+                "px-4 py-2 rounded-full text-xs font-bold border transition-all",
+                filter === tab.key
+                  ? "bg-emerald-500 text-white border-emerald-500 shadow-sm"
+                  : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-emerald-300"
+              )}
+            >
+              {tab.label} ({tab.count})
+            </button>
+          ))}
+        </div>
+
+        {filteredNeeds.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-800">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center mx-auto mb-3">
+              <ShoppingBag className="w-7 h-7 text-emerald-500" />
+            </div>
+            <p className="font-black text-slate-900 dark:text-white">
+              {needs.length === 0 ? "İhtiyaç listesi boş" : "Bu filtrede ihtiyaç yok"}
+            </p>
+            <p className="text-sm text-slate-500 mt-1 max-w-sm mx-auto">
+              {needs.length === 0
+                ? "Eviniz için ihtiyaç duyduğunuz ürünleri ekleyin; aldıkça işaretleyin."
+                : "Farklı bir filtre seçebilir veya yeni bir ihtiyaç ekleyebilirsiniz."}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {filteredNeeds.map((need) => {
+              const bought = need.isPurchased;
+              return (
+                <div
+                  key={need.id}
+                  className={cn(
+                    "flex items-center gap-3 rounded-2xl border bg-white dark:bg-slate-900 p-3.5 pr-2 transition-colors",
+                    bought
+                      ? "border-emerald-200 dark:border-emerald-900/50 opacity-75"
+                      : need.isUrgent
+                        ? "border-rose-300 dark:border-rose-900/60"
+                        : "border-slate-200 dark:border-slate-800"
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleStatus(need)}
+                    role="checkbox"
+                    aria-checked={bought}
+                    aria-label={`${need.name} ${bought ? "alındı" : "alınacak"}`}
+                    className="p-1 shrink-0"
+                  >
+                    {bought ? (
+                      <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+                    ) : (
+                      <Circle className="w-6 h-6 text-slate-300 dark:text-slate-600" />
+                    )}
+                  </button>
+                  <div className="flex-1 min-w-0">
+                    <p
+                      className={cn(
+                        "font-bold truncate",
+                        bought
+                          ? "line-through text-slate-400"
+                          : "text-slate-900 dark:text-white"
+                      )}
+                    >
+                      {need.name}
+                    </p>
+                    {need.isUrgent && !bought && (
+                      <span className="inline-block mt-1 text-[10px] font-black tracking-wide text-rose-600 dark:text-rose-400 bg-rose-100 dark:bg-rose-950/50 px-2 py-0.5 rounded-md">
+                        ACİL
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(need)}
+                    aria-label={`${need.name} ihtiyacını sil`}
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-slate-300 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
-            )}
-        </div>
-        <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-6 z-10 md:hidden">
-            <Button className="rounded-full w-16 h-16 shadow-lg bg-orange-500 hover:bg-orange-600" size="icon" onClick={() => { setEditingList(null); setListDialogOpen(true); }}>
-                <Plus className="h-8 w-8"/>
-            </Button>
-        </div>
-      <CreateListDialog isOpen={isListDialogOpen} onOpenChange={setListDialogOpen} onCreate={handleCreateOrUpdateList} initialData={editingList} />
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

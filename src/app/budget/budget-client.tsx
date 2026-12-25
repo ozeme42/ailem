@@ -27,9 +27,22 @@ import {
   subMonths, addMonths, getYear, isSameMonth
 } from "date-fns";
 import { tr } from "date-fns/locale";
-import { cn , getEffectiveMonth, getTransactionsForMonth } from "@/lib/utils";
+import { cn , getEffectiveMonth, getRecurringOccurrenceDate, getTransactionsForMonth } from "@/lib/utils";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useRouter } from "next/navigation";
+
+/** Bir tarih metninin ay anahtarı: "2026-12-05" -> "2026-12". */
+function monthKeyOf(dateStr: string): string {
+  return (dateStr || "").slice(0, 7);
+}
+
+/** Verilen ay anahtarının bir önceki ayı: "2027-01" -> "2026-12". */
+function prevMonthKey(monthKey: string): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  if (!year || !month) return monthKey;
+  const prev = new Date(year, month - 2, 1);
+  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
+}
 
 // ─── DESIGN SYSTEM TOKENS ──────────────────────────────────────────────────
 const theme = {
@@ -313,6 +326,21 @@ export function BudgetClient() {
   const [editingAccount, setEditingAccount] = React.useState<Account | null>(null);
   const [editingTransaction, setEditingTransaction] = React.useState<Transaction | null>(null);
   const [editingVirtualRecId, setEditingVirtualRecId] = React.useState<string | null>(null);
+  const editingFormInitialData = React.useMemo(() => {
+    if (!editingTransaction) return null;
+    if (!editingVirtualRecId) return editingTransaction;
+    const monthKey = editingVirtualRecId.split("_rec_")[1];
+    if (!monthKey) return editingTransaction;
+    const projectedDate = getRecurringOccurrenceDate(
+      editingTransaction,
+      monthKey,
+      accounts,
+    );
+    return {
+      ...editingTransaction,
+      date: projectedDate || editingTransaction.date,
+    };
+  }, [editingTransaction, editingVirtualRecId, accounts]);
   const [editingBill, setEditingBill] = React.useState<Bill | null>(null);
   const [payingBill, setPayingBill] = React.useState<Bill | null>(null);
   const [selectedMenuListAccount, setSelectedMenuListAccount] = React.useState<Account | null>(null);
@@ -571,6 +599,9 @@ export function BudgetClient() {
         for (const rtx of allTransactions) {
           if (!rtx.isRecurring || rtx.accountId !== card.id || !rtx.date) continue;
           const origDay = parseInt(rtx.date.substring(8, 10), 10) || 1;
+          const startEffMonth =
+            getEffectiveMonth(rtx.date, rtx.accountId, accounts) ||
+            rtx.date.substring(0, 7);
           for (const anchor of anchors) {
             const y = anchor.getFullYear();
             const m = anchor.getMonth();
@@ -578,8 +609,12 @@ export function BudgetClient() {
             const monthKey = `${y}-${String(m + 1).padStart(2, "0")}`;
             const projDate = `${monthKey}-${String(Math.min(origDay, daysInMonth)).padStart(2, "0")}`;
             if (projDate <= rtx.date || projDate < startStr || projDate > endStr) continue;
-            if (rtx.skippedMonths?.includes(monthKey)) continue;
-            const virtualId = `${rtx.id}_rec_${monthKey}`;
+            const occurrenceMonth =
+              getEffectiveMonth(projDate, rtx.accountId, accounts) || monthKey;
+            if (occurrenceMonth <= startEffMonth) continue;
+            if (rtx.skippedMonths?.includes(occurrenceMonth)) continue;
+            if (rtx.recurringUntil && occurrenceMonth > rtx.recurringUntil) continue;
+            const virtualId = `${rtx.id}_rec_${occurrenceMonth}`;
             if (!cardTxs.some((o) => o.id === virtualId || o.installmentDetails?.originalTransactionId === rtx.id)) {
               cardTxs.push({ ...rtx, id: virtualId, date: projDate, isApplied: projDate <= todayStr, isRecurring: true });
             }
@@ -653,34 +688,116 @@ export function BudgetClient() {
             
             if (editingTransaction) { 
                 const oldTx = editingTransaction;
-                const targetAccount1 = accounts.find(a => a.id === oldTx.accountId);
-                const targetAccount2 = accounts.find(a => a.id === data.accountId);
-                
-                const isSameAccount = oldTx.accountId === data.accountId;
-                const newIsApplied = data.date <= todayStr;
-                data.isApplied = newIsApplied;
-                
-                if (isSameAccount && targetAccount1) {
-                     let tempBalance = targetAccount1.balance;
-                     if ((oldTx.isApplied || oldTx.isApplied === undefined) && oldTx.isAppliedToAccount !== false) {
-                         tempBalance = calculateNewBalance({ ...targetAccount1, balance: tempBalance }, oldTx.type, oldTx.amount, true);
-                     }
-                     if (newIsApplied && data.isAppliedToAccount !== false) {
-                         tempBalance = calculateNewBalance({ ...targetAccount1, balance: tempBalance }, data.type, data.amount, false);
-                     }
-                     await updateAccount(targetAccount1.id, { balance: tempBalance });
+                const isVirtualEdit = !!editingVirtualRecId;
+                const currentMonthKey = monthKeyOf(todayStr);
+                const currentEffMonth =
+                    getEffectiveMonth(todayStr, oldTx.accountId, accounts) ||
+                    currentMonthKey;
+                const oldStartMonth =
+                    getEffectiveMonth(oldTx.date, oldTx.accountId, accounts) ||
+                    monthKeyOf(oldTx.date);
+                const newStartMonth =
+                    getEffectiveMonth(data.date, data.accountId, accounts) ||
+                    monthKeyOf(data.date);
+                const editedOccurrenceMonth = isVirtualEdit
+                    ? editingVirtualRecId!.split('_rec_')[1] || oldStartMonth
+                    : oldStartMonth;
+                const effectiveRecurring = data.isInstallment ? false : !!data.isRecurring;
+                const hasBaseHistory =
+                    oldStartMonth < currentEffMonth || oldTx.date <= todayStr;
+                // Geçmiş aylar korunur: seri düzenlenen aydan itibaren kapatılır,
+                // değişiklikler yeni belgeyle o aydan (veya seçilen tarihten) başlar.
+                const shouldSplit =
+                    oldTx.isRecurring === true &&
+                    newStartMonth > oldStartMonth &&
+                    (isVirtualEdit || hasBaseHistory);
+
+                if (shouldSplit) {
+                    const closeFromMonth = isVirtualEdit
+                        ? (editedOccurrenceMonth < newStartMonth ? editedOccurrenceMonth : newStartMonth)
+                        : newStartMonth;
+                    const prevMonth = prevMonthKey(closeFromMonth);
+                    const closeBoundary =
+                        !isVirtualEdit && prevMonth > currentEffMonth
+                            ? currentEffMonth
+                            : prevMonth;
+                    const closeUntil =
+                        oldTx.recurringUntil && oldTx.recurringUntil < closeBoundary
+                            ? oldTx.recurringUntil
+                            : closeBoundary;
+                    await updateTransaction(oldTx.id, { recurringUntil: closeUntil });
+
+                    const newDoc: any = {
+                        ...data,
+                        isRecurring: effectiveRecurring,
+                        isApplied: data.date <= todayStr,
+                    };
+                    const futureSkips = (oldTx.skippedMonths || []).filter(
+                        (month) => month >= newStartMonth,
+                    );
+                    if (futureSkips.length > 0) {
+                        newDoc.skippedMonths = futureSkips;
+                    }
+                    if (
+                        oldTx.recurringUntil &&
+                        oldTx.recurringUntil >= newStartMonth
+                    ) {
+                        newDoc.recurringUntil = oldTx.recurringUntil;
+                    }
+                    if (newDoc.isApplied && newDoc.isAppliedToAccount !== false) {
+                        const targetAcc = accounts.find(a => a.id === newDoc.accountId);
+                        if (targetAcc) {
+                            await updateAccount(targetAcc.id, {
+                                balance: calculateNewBalance(targetAcc, newDoc.type, newDoc.amount, false),
+                            });
+                        }
+                    }
+                    await addTransaction(newDoc);
+                    toast({ title: "İşlem güncellendi" });
                 } else {
-                     if ((oldTx.isApplied || oldTx.isApplied === undefined) && oldTx.isAppliedToAccount !== false && targetAccount1) {
-                         const revertedBalance = calculateNewBalance(targetAccount1, oldTx.type, oldTx.amount, true);
-                         await updateAccount(targetAccount1.id, { balance: revertedBalance });
-                     }
-                     if (newIsApplied && data.isAppliedToAccount !== false && targetAccount2) {
-                         const newBalance = calculateNewBalance(targetAccount2, data.type, data.amount, false);
-                         await updateAccount(targetAccount2.id, { balance: newBalance });
-                     }
+                    const targetAccount1 = accounts.find(a => a.id === oldTx.accountId);
+                    const targetAccount2 = accounts.find(a => a.id === data.accountId);
+                    
+                    const isSameAccount = oldTx.accountId === data.accountId;
+                    const newIsApplied = data.date <= todayStr;
+                    data.isApplied = newIsApplied;
+                    
+                    if (isSameAccount && targetAccount1) {
+                         let tempBalance = targetAccount1.balance;
+                         if ((oldTx.isApplied || oldTx.isApplied === undefined) && oldTx.isAppliedToAccount !== false) {
+                             tempBalance = calculateNewBalance({ ...targetAccount1, balance: tempBalance }, oldTx.type, oldTx.amount, true);
+                         }
+                         if (newIsApplied && data.isAppliedToAccount !== false) {
+                             tempBalance = calculateNewBalance({ ...targetAccount1, balance: tempBalance }, data.type, data.amount, false);
+                         }
+                         await updateAccount(targetAccount1.id, { balance: tempBalance });
+                    } else {
+                         if ((oldTx.isApplied || oldTx.isApplied === undefined) && oldTx.isAppliedToAccount !== false && targetAccount1) {
+                             const revertedBalance = calculateNewBalance(targetAccount1, oldTx.type, oldTx.amount, true);
+                             await updateAccount(targetAccount1.id, { balance: revertedBalance });
+                         }
+                         if (newIsApplied && data.isAppliedToAccount !== false && targetAccount2) {
+                             const newBalance = calculateNewBalance(targetAccount2, data.type, data.amount, false);
+                             await updateAccount(targetAccount2.id, { balance: newBalance });
+                         }
+                    }
+                    if (oldTx.isRecurring === true && !effectiveRecurring) {
+                        // Düzenli seri kapatılıyor: bu aya kadarki tekrarlar geçmişte kalır.
+                        const keepUntil =
+                            oldTx.recurringUntil &&
+                            oldTx.recurringUntil < currentEffMonth
+                                ? oldTx.recurringUntil
+                                : currentEffMonth;
+                        await updateTransaction(oldTx.id, {
+                            ...data,
+                            isRecurring: true,
+                            recurringUntil: keepUntil,
+                        });
+                    } else {
+                        await updateTransaction(oldTx.id, data); 
+                    }
+                    toast({ title: "İşlem güncellendi" }); 
                 }
-                await updateTransaction(editingTransaction.id, data); 
-                toast({ title: "İşlem güncellendi" }); 
             } 
             else { 
                 if (data.isInstallment && data.installmentDetails?.total > 1) {
@@ -2311,7 +2428,7 @@ export function BudgetClient() {
                                 accounts={accounts} 
                                 familyMembers={familyMembers} 
                                 onSubmit={handleTransactionSubmit} 
-                                initialData={editingTransaction} 
+                                initialData={editingFormInitialData} 
                                 transactionTemplates={transactionTemplates}
                                 onSaveTemplate={async (data) => {
                                     try {

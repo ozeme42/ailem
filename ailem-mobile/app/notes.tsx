@@ -29,6 +29,7 @@ import {
   Image as ImageIcon,
   Key,
   Landmark,
+  Layers,
   LayoutList,
   Link as LinkIcon,
   List,
@@ -37,6 +38,7 @@ import {
   Maximize2,
   Minus,
   MoreHorizontal,
+  NotebookPen,
   Palette,
   Pin,
   PinOff,
@@ -68,11 +70,22 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line as SvgLine, Pattern, Rect } from 'react-native-svg';
+import {
+  AppButton,
+  Chip,
+  EmptyState,
+  HeaderAction,
+  IconTile,
+  ProgressBar,
+  ScreenHeader,
+  SegmentedControl,
+  TextField,
+} from '../components/ui';
+import { useAppTheme } from '../constants/theme';
 import { useAuth } from '../context/auth-context';
 import { Note, Notebook, NotebookSection } from '../lib/data';
 import {
@@ -294,32 +307,40 @@ const countCheckboxes = (text: string) => {
 
 export default function NotesScreen() {
   const router = useRouter();
-  const isDark = useColorScheme() === 'dark';
+  const { theme, isDark, colors } = useAppTheme();
   const { familyId, familyMembers, loading: authLoading } = useAuth();
+  const insets = useSafeAreaInsets();
 
-  const palette = useMemo(
-    () => ({
-      bg: isDark ? '#090B12' : '#F4F5F9',
-      surface: isDark ? '#131624' : '#FFFFFF',
-      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
-      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
-      text: isDark ? '#F8FAFC' : '#0F172A',
-      muted: isDark ? '#94A3B8' : '#64748B',
-      subtle: isDark ? '#64748B' : '#94A3B8',
-      accent: '#6D28D9',
-      accentLight: isDark ? 'rgba(109, 40, 217, 0.24)' : '#EDE9FE',
-      accentText: isDark ? '#C4B5FD' : '#6D28D9',
-      indigo: '#4F46E5',
-      pink: '#EC4899',
-      emerald: '#10B981',
-      emeraldBg: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-      amber: '#F59E0B',
-      amberBg: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
-      danger: '#E11D48',
-      dangerBg: isDark ? 'rgba(225, 29, 72, 0.18)' : '#FFE4E6',
-    }),
-    [isDark]
-  );
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
+  const palette = {
+    bg: theme.bg,
+    surface: theme.card,
+    surfaceSubtle: theme.cardSubtle,
+    border: theme.cardBorder,
+    text: theme.textPrimary,
+    muted: theme.textSecondary,
+    subtle: theme.textMuted,
+    accent: colors.primary,
+    accentLight: isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)',
+    accentText: isDark ? '#a5b4fc' : colors.primaryDark,
+    indigo: colors.primary,
+    pink: '#EC4899',
+    emerald: theme.semantic.success,
+    emeraldBg: isDark ? 'rgba(16,185,129,0.16)' : 'rgba(16,185,129,0.1)',
+    amber: theme.semantic.warning,
+    amberBg: isDark ? 'rgba(245,158,11,0.14)' : 'rgba(245,158,11,0.1)',
+    danger: theme.semantic.danger,
+    dangerBg: isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.08)',
+    inputBg: theme.inputBg,
+    inputBorder: theme.inputBorder,
+  };
 
   // Core state
   const [notes, setNotes] = useState<Note[]>([]);
@@ -381,6 +402,7 @@ export default function NotesScreen() {
     icon: '📁',
     color: FOLDER_COLORS[0],
     ownerScope: 'shared',
+    parentId: 'root',
   });
 
   const [isSectionModalOpen, setIsSectionModalOpen] = useState(false);
@@ -625,6 +647,33 @@ export default function NotesScreen() {
     () => scopedNotebooks.find((n) => n.id === activeFolderId) || null,
     [scopedNotebooks, activeFolderId]
   );
+
+  // Kök seviyedeki klasörler (web ile aynı parentId sözleşmesi)
+  const topLevelNotebooks = useMemo(
+    () => scopedNotebooks.filter((n) => !n.parentId || n.parentId === 'root'),
+    [scopedNotebooks]
+  );
+
+  const childFolders = useMemo(
+    () => (activeFolder ? scopedNotebooks.filter((n) => n.parentId === activeFolder.id) : []),
+    [scopedNotebooks, activeFolder]
+  );
+
+  // Üst klasör seçenekleri: kendisi ve alt klasörleri hariç
+  const parentFolderOptions = useMemo(() => {
+    const isDescendant = (candidate: Notebook): boolean => {
+      let cursor: Notebook | undefined = candidate;
+      const seen = new Set<string>();
+      while (cursor?.parentId && cursor.parentId !== 'root' && !seen.has(cursor.parentId)) {
+        if (editingFolderId && cursor.parentId === editingFolderId) return true;
+        seen.add(cursor.parentId);
+        const parentId: string = cursor.parentId;
+        cursor = scopedNotebooks.find((n) => n.id === parentId);
+      }
+      return false;
+    };
+    return scopedNotebooks.filter((n) => n.id !== editingFolderId && !isDescendant(n));
+  }, [editingFolderId, scopedNotebooks]);
 
   const sections = useMemo((): NotebookSection[] => {
     const base = activeFolder?.sections?.length
@@ -952,7 +1001,7 @@ export default function NotesScreen() {
         setTimeout(() => contentRef.current?.focus(), 350);
       }
     } catch {
-      Alert.alert('Hata', 'Not oluşturulamadı.');
+      notify('Hata', 'Not oluşturulamadı.');
     } finally {
       creatingNoteRef.current = false;
     }
@@ -1002,7 +1051,7 @@ export default function NotesScreen() {
       await updateNoteInSection(activeNote.notebookId || targetNbId, activeNote.id, updatedFields);
       setSaveStatus('saved');
     } catch {
-      Alert.alert('Hata', 'Not kişisi güncellenemedi.');
+      notify('Hata', 'Not kişisi güncellenemedi.');
     }
   };
 
@@ -1046,7 +1095,7 @@ export default function NotesScreen() {
         updatedAt: new Date().toISOString(),
       });
     } catch {
-      Alert.alert('Hata', 'Not kopyalanamadı.');
+      notify('Hata', 'Not kopyalanamadı.');
     }
   };
 
@@ -1059,29 +1108,31 @@ export default function NotesScreen() {
         updatedAt: new Date().toISOString(),
       });
     } catch {
-      Alert.alert('Hata', 'Sabitleme güncellenemedi.');
+      notify('Hata', 'Sabitleme güncellenemedi.');
     }
   };
 
   const handleDeleteNote = (noteId: string) => {
-    Alert.alert('Notu Sil', 'Bu not kalıcı olarak silinsin mi?', [
+    const runDelete = async () => {
+      try {
+        await deleteNoteFromSection(noteId);
+        setNoteOptionsTarget(null);
+        if (activeNoteId === noteId) {
+          setActiveNoteId(null);
+          setScreen(returnScreen);
+        }
+      } catch {
+        notify('Hata', 'Not silinemedi.');
+      }
+    };
+    const message = 'Bu not kalıcı olarak silinsin mi?';
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert('Notu Sil', message, [
       { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteNoteFromSection(noteId);
-            setNoteOptionsTarget(null);
-            if (activeNoteId === noteId) {
-              setActiveNoteId(null);
-              setScreen(returnScreen);
-            }
-          } catch {
-            Alert.alert('Hata', 'Not silinemedi.');
-          }
-        },
-      },
+      { text: 'Sil', style: 'destructive', onPress: () => { void runDelete(); } },
     ]);
   };
 
@@ -1107,7 +1158,7 @@ export default function NotesScreen() {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('İzin Gerekli', 'Fotoğraf eklemek için galeri izni gerekiyor.');
+        notify('İzin Gerekli', 'Fotoğraf eklemek için galeri izni gerekiyor.');
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -1125,7 +1176,7 @@ export default function NotesScreen() {
         }
       }
     } catch {
-      Alert.alert('Hata', 'Fotoğraf seçilemedi.');
+      notify('Hata', 'Fotoğraf seçilemedi.');
     }
   };
 
@@ -1224,17 +1275,22 @@ export default function NotesScreen() {
   // Folder / Section / SubSection CRUD
   const handleSaveFolder = async () => {
     if (!folderForm.title.trim()) {
-      Alert.alert('Eksik Bilgi', 'Lütfen klasör adı girin.');
+      notify('Eksik Bilgi', 'Lütfen klasör adı girin.');
       return;
     }
     const targetScope = folderForm.ownerScope || selectedMemberId;
     const isSharedScope = targetScope === 'shared';
+    const parentId =
+      folderForm.parentId && parentFolderOptions.some((o) => o.id === folderForm.parentId)
+        ? folderForm.parentId
+        : 'root';
     try {
       if (editingFolderId) {
         await updateNotebook(editingFolderId, {
           title: folderForm.title.trim(),
           icon: folderForm.icon.trim() || '📁',
           color: folderForm.color,
+          parentId,
           memberId: isSharedScope ? '' : targetScope,
           isShared: isSharedScope,
         });
@@ -1253,6 +1309,7 @@ export default function NotesScreen() {
           icon: folderForm.icon.trim() || '📁',
           description: '',
           color: folderForm.color,
+          parentId,
           memberId: isSharedScope ? undefined : targetScope,
           isShared: isSharedScope,
           sections: [{ id: 'default', title: 'Genel', color: folderForm.color, order: 0 }],
@@ -1260,37 +1317,44 @@ export default function NotesScreen() {
       }
       setIsFolderModalOpen(false);
       setEditingFolderId(null);
-      setFolderForm({ title: '', icon: '📁', color: FOLDER_COLORS[0], ownerScope: selectedMemberId });
+      setFolderForm({ title: '', icon: '📁', color: FOLDER_COLORS[0], ownerScope: selectedMemberId, parentId: 'root' });
     } catch {
-      Alert.alert('Hata', 'Klasör kaydedilemedi.');
+      notify('Hata', 'Klasör kaydedilemedi.');
     }
   };
 
   const handleDeleteFolder = (nb: Notebook) => {
-    Alert.alert('Klasörü Sil', `"${nb.title}" klasörü ve içindeki tüm notlar silinsin mi?`, [
+    const runDelete = async () => {
+      try {
+        // Alt klasörleri kaybetmemek için kök seviyeye taşı
+        const children = notebooks.filter((n) => n.parentId === nb.id);
+        for (const child of children) {
+          await updateNotebook(child.id, { parentId: 'root' }).catch(() => {});
+        }
+        await deleteNotebook(nb.id);
+        setFolderOptionsTarget(null);
+        if (activeFolderId === nb.id) {
+          setActiveFolderId(null);
+          setScreen('home');
+        }
+      } catch {
+        notify('Hata', 'Klasör silinemedi.');
+      }
+    };
+    const message = `"${nb.title}" klasörü ve içindeki tüm notlar silinsin mi?`;
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert('Klasörü Sil', message, [
       { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteNotebook(nb.id);
-            setFolderOptionsTarget(null);
-            if (activeFolderId === nb.id) {
-              setActiveFolderId(null);
-              setScreen('home');
-            }
-          } catch {
-            Alert.alert('Hata', 'Klasör silinemedi.');
-          }
-        },
-      },
+      { text: 'Sil', style: 'destructive', onPress: () => { void runDelete(); } },
     ]);
   };
 
   const handleSaveSection = async () => {
     if (!activeFolder || !sectionForm.title.trim()) {
-      Alert.alert('Eksik Bilgi', 'Lütfen bölüm adı girin.');
+      notify('Eksik Bilgi', 'Lütfen bölüm adı girin.');
       return;
     }
     try {
@@ -1317,7 +1381,7 @@ export default function NotesScreen() {
       setEditingSection(null);
       setSectionForm({ title: '', color: FOLDER_COLORS[0] });
     } catch {
-      Alert.alert('Hata', 'Bölüm kaydedilemedi.');
+      notify('Hata', 'Bölüm kaydedilemedi.');
     }
   };
 
@@ -1325,34 +1389,36 @@ export default function NotesScreen() {
     if (!activeFolder) return;
     const realSections = activeFolder.sections || [];
     if (realSections.length <= 1) {
-      Alert.alert('Uyarı', 'Klasördeki tek kalan bölümü silemezsiniz.');
+      notify('Uyarı', 'Klasördeki tek kalan bölümü silemezsiniz.');
       return;
     }
-    Alert.alert('Bölümü Sil', `"${sec.title}" bölümü silinsin mi?`, [
+    const runDelete = async () => {
+      try {
+        const updated = realSections.filter((s) => s.id !== sec.id);
+        await updateNotebook(activeFolder.id, { ...activeFolder, sections: updated });
+        if (activeSectionId === sec.id) {
+          setActiveSectionId(updated[0]?.id || 'default');
+          setActiveSubSectionId(null);
+        }
+        setSectionOptionsTarget(null);
+      } catch {
+        notify('Hata', 'Bölüm silinemedi.');
+      }
+    };
+    const message = `"${sec.title}" bölümü silinsin mi?`;
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert('Bölümü Sil', message, [
       { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            const updated = realSections.filter((s) => s.id !== sec.id);
-            await updateNotebook(activeFolder.id, { ...activeFolder, sections: updated });
-            if (activeSectionId === sec.id) {
-              setActiveSectionId(updated[0]?.id || 'default');
-              setActiveSubSectionId(null);
-            }
-            setSectionOptionsTarget(null);
-          } catch {
-            Alert.alert('Hata', 'Bölüm silinemedi.');
-          }
-        },
-      },
+      { text: 'Sil', style: 'destructive', onPress: () => { void runDelete(); } },
     ]);
   };
 
   const handleSaveSubSection = async () => {
     if (!activeFolder || !activeSection || !subSectionForm.title.trim()) {
-      Alert.alert('Eksik Bilgi', 'Lütfen alt bölüm adı girin.');
+      notify('Eksik Bilgi', 'Lütfen alt bölüm adı girin.');
       return;
     }
     try {
@@ -1387,7 +1453,7 @@ export default function NotesScreen() {
       setEditingSubSectionId(null);
       setSubSectionForm({ title: '', icon: '📁', color: FOLDER_COLORS[0] });
     } catch {
-      Alert.alert('Hata', 'Alt bölüm kaydedilemedi.');
+      notify('Hata', 'Alt bölüm kaydedilemedi.');
     }
   };
 
@@ -1430,7 +1496,7 @@ export default function NotesScreen() {
   const handleSavePassword = async () => {
     if (!familyId) return;
     if (!passwordForm.accountName.trim() || !passwordForm.password.trim()) {
-      Alert.alert('Eksik Bilgi', 'Lütfen hesap adı ve şifreyi girin.');
+      notify('Eksik Bilgi', 'Lütfen hesap adı ve şifreyi girin.');
       return;
     }
     const isSharedScope = selectedMemberId === 'shared';
@@ -1475,7 +1541,7 @@ export default function NotesScreen() {
       setIsPasswordModalOpen(false);
       setEditingPasswordId(null);
     } catch {
-      Alert.alert('Hata', 'Şifre kaydedilemedi.');
+      notify('Hata', 'Şifre kaydedilemedi.');
     }
   };
 
@@ -1494,7 +1560,7 @@ export default function NotesScreen() {
         setTimeout(() => setCopiedUserNoteId(null), 2000);
       }
     } catch {
-      Alert.alert('Hata', 'Kopyalanamadı.');
+      notify('Hata', 'Kopyalanamadı.');
     }
   };
 
@@ -1524,7 +1590,7 @@ export default function NotesScreen() {
       setMoveTargetNote(null);
       setNoteOptionsTarget(null);
     } catch {
-      Alert.alert('Hata', 'Taşıma işlemi başarısız oldu.');
+      notify('Hata', 'Taşıma işlemi başarısız oldu.');
     }
   };
 
@@ -1535,7 +1601,7 @@ export default function NotesScreen() {
       if (!targetNbId) return;
       await handleMoveNote(targetNbId, moveTargetNote.sectionId || 'default', targetScope);
     } catch {
-      Alert.alert('Hata', 'Kişiye aktarılamadı.');
+      notify('Hata', 'Kişiye aktarılamadı.');
     }
   };
 
@@ -1546,6 +1612,209 @@ export default function NotesScreen() {
     const checks = countCheckboxes(note.content?.[0]?.data || '');
     const folderLabel = origin === 'home' ? getFolderTitle(note.notebookId) : null;
     const isGrid = viewDensity === 'grid';
+    const accentSoft = isDark ? nc.darkBg : nc.light;
+    const dateLabel = formatShortDate(note.updatedAt || note.createdAt);
+    const titleLabel = note.title || 'İsimsiz Not';
+
+    const openOptions = (e: any) => {
+      e.stopPropagation?.();
+      setNoteOptionsTarget(note);
+    };
+
+    if (viewDensity === 'compact') {
+      return (
+        <TouchableOpacity
+          key={note.id}
+          activeOpacity={0.84}
+          onPress={() => handleOpenNote(note, origin)}
+          onLongPress={() => setNoteOptionsTarget(note)}
+          accessibilityRole="button"
+          accessibilityLabel={`${titleLabel} notunu aç`}
+          style={[
+            styles.noteRow,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <View style={[styles.noteRowIcon, { backgroundColor: accentSoft }]}>
+            {note.imageUrl ? (
+              <Image source={{ uri: note.imageUrl }} style={styles.noteRowThumb} />
+            ) : (
+              <FileText size={17} color={nc.bg} />
+            )}
+          </View>
+
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              {note.pinned ? <Pin size={11} color={nc.bg} /> : null}
+              <Text style={[styles.noteRowTitle, { color: palette.text }]} numberOfLines={1}>
+                {titleLabel}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.noteRowPreview,
+                { color: preview ? palette.muted : palette.subtle },
+              ]}
+              numberOfLines={1}
+            >
+              {preview || 'Boş not'}
+            </Text>
+            <View style={styles.noteRowMeta}>
+              {folderLabel ? (
+                <View
+                  style={[
+                    styles.miniPill,
+                    { backgroundColor: palette.surfaceSubtle, maxWidth: 108 },
+                  ]}
+                >
+                  <Text
+                    style={[styles.miniPillText, { color: palette.muted }]}
+                    numberOfLines={1}
+                  >
+                    {folderLabel}
+                  </Text>
+                </View>
+              ) : null}
+              {checks.total > 0 ? (
+                <View style={[styles.miniPill, { backgroundColor: palette.accentLight }]}>
+                  <CheckSquare size={10} color={palette.accentText} />
+                  <Text style={[styles.miniPillText, { color: palette.accentText }]}>
+                    {checks.done}/{checks.total}
+                  </Text>
+                </View>
+              ) : null}
+              {dateLabel ? (
+                <Text style={[styles.noteDate, { color: palette.subtle, marginLeft: 'auto' }]}>
+                  {dateLabel}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          <TouchableOpacity
+            onPress={openOptions}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Not seçenekleri"
+            style={[styles.noteMoreBtn, { backgroundColor: palette.surfaceSubtle }]}
+          >
+            <MoreHorizontal size={16} color={palette.muted} />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      );
+    }
+
+    if (isGrid) {
+      return (
+        <TouchableOpacity
+          key={note.id}
+          activeOpacity={0.84}
+          onPress={() => handleOpenNote(note, origin)}
+          onLongPress={() => setNoteOptionsTarget(note)}
+          accessibilityRole="button"
+          accessibilityLabel={`${titleLabel} notunu aç`}
+          style={[
+            styles.noteCardGrid,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <LinearGradient
+            colors={[nc.bg, `${nc.bg}55`]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.noteTopBar}
+          />
+
+          <View style={styles.noteGridBody}>
+            <View style={styles.noteGridHead}>
+              <View style={[styles.noteIconBadge, { backgroundColor: accentSoft }]}>
+                <FileText size={15} color={nc.bg} />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                {note.pinned ? (
+                  <View style={[styles.pinBadge, { backgroundColor: accentSoft }]}>
+                    <Pin size={11} color={nc.bg} />
+                  </View>
+                ) : null}
+                <TouchableOpacity
+                  onPress={openOptions}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Not seçenekleri"
+                  style={styles.noteMoreBtn}
+                >
+                  <MoreHorizontal size={16} color={palette.subtle} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <Text style={[styles.noteTitle, { color: palette.text }]} numberOfLines={2}>
+              {titleLabel}
+            </Text>
+
+            {note.imageUrl ? (
+              <TouchableOpacity
+                activeOpacity={0.9}
+                onPress={() => setFullScreenImageUri(note.imageUrl || null)}
+                style={[
+                  styles.noteThumbWrap,
+                  styles.noteGridThumb,
+                  { borderColor: palette.border },
+                ]}
+              >
+                <Image source={{ uri: note.imageUrl }} style={styles.noteThumb} />
+                <View style={styles.noteThumbZoom}>
+                  <Maximize2 size={10} color="#FFFFFF" />
+                </View>
+              </TouchableOpacity>
+            ) : null}
+
+            <Text
+              style={[
+                styles.notePreview,
+                { color: preview ? palette.muted : palette.subtle },
+              ]}
+              numberOfLines={3}
+            >
+              {preview || 'Boş not'}
+            </Text>
+
+            <View style={{ flex: 1 }} />
+
+            <View style={styles.noteGridFooter}>
+              {folderLabel ? (
+                <View
+                  style={[
+                    styles.miniPill,
+                    { backgroundColor: palette.surfaceSubtle, maxWidth: 94 },
+                  ]}
+                >
+                  <Text
+                    style={[styles.miniPillText, { color: palette.muted }]}
+                    numberOfLines={1}
+                  >
+                    {folderLabel}
+                  </Text>
+                </View>
+              ) : null}
+              {checks.total > 0 ? (
+                <View style={[styles.miniPill, { backgroundColor: palette.accentLight }]}>
+                  <CheckSquare size={10} color={palette.accentText} />
+                  <Text style={[styles.miniPillText, { color: palette.accentText }]}>
+                    {checks.done}/{checks.total}
+                  </Text>
+                </View>
+              ) : null}
+              {dateLabel ? (
+                <Text style={[styles.noteDate, { color: palette.subtle, marginLeft: 'auto' }]}>
+                  {dateLabel}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        </TouchableOpacity>
+      );
+    }
 
     return (
       <TouchableOpacity
@@ -1553,66 +1822,62 @@ export default function NotesScreen() {
         activeOpacity={0.84}
         onPress={() => handleOpenNote(note, origin)}
         onLongPress={() => setNoteOptionsTarget(note)}
+        accessibilityRole="button"
+        accessibilityLabel={`${titleLabel} notunu aç`}
         style={[
-          styles.noteCard,
-          isGrid ? styles.noteCardGrid : styles.noteCardFull,
-          {
-            backgroundColor: palette.surface,
-            borderColor: palette.border,
-          },
+          styles.noteCardList,
+          { backgroundColor: palette.surface, borderColor: palette.border },
         ]}
       >
         <View style={[styles.noteStripe, { backgroundColor: nc.bg }]} />
 
-        <View style={styles.noteCardTop}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={[styles.noteColorDot, { backgroundColor: nc.bg }]} />
-            <Text style={[styles.noteTitle, { color: palette.text }]} numberOfLines={isGrid ? 2 : 1}>
-              {note.title || 'İsimsiz Not'}
+            <Text
+              style={[styles.noteTitle, { color: palette.text, fontSize: 15, flex: 1 }]}
+              numberOfLines={1}
+            >
+              {titleLabel}
             </Text>
-          </View>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            {note.pinned ? <Pin size={13} color={nc.bg} /> : null}
+            {note.pinned ? (
+              <View style={[styles.pinBadge, { backgroundColor: accentSoft }]}>
+                <Pin size={11} color={nc.bg} />
+              </View>
+            ) : null}
             <TouchableOpacity
-              onPress={(e) => {
-                e.stopPropagation();
-                setNoteOptionsTarget(note);
-              }}
-              hitSlop={8}
+              onPress={openOptions}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Not seçenekleri"
+              style={styles.noteMoreBtn}
             >
               <MoreHorizontal size={16} color={palette.subtle} />
             </TouchableOpacity>
           </View>
-        </View>
 
-        {note.imageUrl && viewDensity !== 'compact' ? (
-          <TouchableOpacity
-            activeOpacity={0.9}
-            onPress={() => setFullScreenImageUri(note.imageUrl || null)}
-            style={[
-              styles.noteThumbWrap,
-              { height: isGrid ? 105 : 165, borderColor: palette.border },
-            ]}
-          >
-            <Image source={{ uri: note.imageUrl }} style={styles.noteThumb} />
-          </TouchableOpacity>
-        ) : null}
-
-        {preview && viewDensity !== 'compact' ? (
           <Text
-            style={[styles.notePreview, { color: palette.muted }]}
-            numberOfLines={isGrid ? 3 : 2}
+            style={[
+              styles.notePreview,
+              { color: preview ? palette.muted : palette.subtle },
+            ]}
+            numberOfLines={2}
           >
-            {preview}
+            {preview || 'Boş not'}
           </Text>
-        ) : null}
 
-        <View style={styles.noteFooter}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+          <View style={[styles.noteGridFooter, { marginTop: 2 }]}>
             {folderLabel ? (
-              <View style={[styles.miniPill, { backgroundColor: palette.surfaceSubtle }]}>
-                <Text style={[styles.miniPillText, { color: palette.muted }]} numberOfLines={1}>
+              <View
+                style={[
+                  styles.miniPill,
+                  { backgroundColor: palette.surfaceSubtle, maxWidth: 120 },
+                ]}
+              >
+                <Text
+                  style={[styles.miniPillText, { color: palette.muted }]}
+                  numberOfLines={1}
+                >
                   {folderLabel}
                 </Text>
               </View>
@@ -1625,18 +1890,115 @@ export default function NotesScreen() {
                 </Text>
               </View>
             ) : null}
+            {dateLabel ? (
+              <Text style={[styles.noteDate, { color: palette.subtle, marginLeft: 'auto' }]}>
+                {dateLabel}
+              </Text>
+            ) : null}
           </View>
+        </View>
 
-          <Text style={[styles.noteDate, { color: palette.subtle }]}>
-            {formatShortDate(note.updatedAt || note.createdAt)}
-          </Text>
+        {note.imageUrl ? (
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() => setFullScreenImageUri(note.imageUrl || null)}
+            style={[styles.noteListThumbWrap, { borderColor: palette.border }]}
+          >
+            <Image source={{ uri: note.imageUrl }} style={styles.noteThumb} />
+            <View style={styles.noteThumbZoom}>
+              <Maximize2 size={10} color="#FFFFFF" />
+            </View>
+          </TouchableOpacity>
+        ) : null}
+      </TouchableOpacity>
+    );
+  };
+
+  const renderFolderCard = (nb: Notebook, mode: 'home' | 'child') => {
+    const nbColor = nb.color || '#7C3AED';
+    const count = regularNotes.filter((n) => n.notebookId === nb.id).length;
+    const pwdCount = passwordNotes.filter((n) => n.notebookId === nb.id).length;
+    const childCount = scopedNotebooks.filter((n) => n.parentId === nb.id).length;
+    const soft = isDark ? `${nbColor}26` : `${nbColor}16`;
+
+    return (
+      <TouchableOpacity
+        key={nb.id}
+        activeOpacity={0.85}
+        onPress={() => {
+          setActiveFolderId(nb.id);
+          setActiveSectionId(nb.sections?.[0]?.id || 'default');
+          setActiveSubSectionId(null);
+          setScreen('folder');
+        }}
+        onLongPress={() => setFolderOptionsTarget(nb)}
+        accessibilityRole="button"
+        accessibilityLabel={`${nb.title} klasörünü aç`}
+        style={[styles.folderCard, { backgroundColor: palette.surface, borderColor: palette.border }]}
+      >
+        <LinearGradient
+          colors={[nbColor, `${nbColor}55`]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={styles.folderTopBar}
+        />
+
+        <View style={styles.folderCardTop}>
+          <View style={[styles.folderIconCircle, { backgroundColor: soft }]}>
+            <Text style={{ fontSize: 22 }}>{nb.icon || '📁'}</Text>
+          </View>
+          {mode === 'home' ? (
+            <TouchableOpacity
+              onPress={(e) => {
+                e.stopPropagation();
+                setFolderOptionsTarget(nb);
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Klasör seçenekleri"
+              style={[styles.folderMoreBtn, { backgroundColor: palette.surfaceSubtle }]}
+            >
+              <MoreHorizontal size={16} color={palette.muted} />
+            </TouchableOpacity>
+          ) : (
+            <View style={[styles.folderMoreBtn, { backgroundColor: palette.surfaceSubtle }]}>
+              <ChevronRight size={16} color={palette.muted} />
+            </View>
+          )}
+        </View>
+
+        <Text style={[styles.folderTitle, { color: palette.text }]} numberOfLines={1}>
+          {nb.title}
+        </Text>
+
+        <View style={styles.folderBadges}>
+          <View style={[styles.folderBadge, { backgroundColor: soft }]}>
+            <FileText size={10} color={nbColor} />
+            <Text style={[styles.folderBadgeText, { color: nbColor }]}>{count} Not</Text>
+          </View>
+          {mode === 'home' && pwdCount > 0 ? (
+            <View style={[styles.folderBadge, { backgroundColor: palette.accentLight }]}>
+              <Lock size={10} color={palette.accentText} />
+              <Text style={[styles.folderBadgeText, { color: palette.accentText }]}>
+                {pwdCount}
+              </Text>
+            </View>
+          ) : null}
+          {mode === 'home' && childCount > 0 ? (
+            <View style={[styles.folderBadge, { backgroundColor: palette.surfaceSubtle }]}>
+              <Folder size={10} color={palette.muted} />
+              <Text style={[styles.folderBadgeText, { color: palette.muted }]}>
+                {childCount}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </TouchableOpacity>
     );
   };
 
   const renderPasswordCard = (note: Note) => {
-    const theme = getPasswordCategoryTheme(note.passwordCategory, isDark);
+    const catTheme = getPasswordCategoryTheme(note.passwordCategory, isDark);
     const expanded = expandedPasswordId === note.id;
     const revealed = !!showPasswordMap[note.id];
     const copiedPwd = copiedNoteId === note.id;
@@ -1650,31 +2012,33 @@ export default function NotesScreen() {
           styles.vaultCard,
           {
             backgroundColor: palette.surface,
-            borderColor: expanded ? theme.primary : palette.border,
+            borderColor: expanded ? catTheme.primary : palette.border,
           },
         ]}
       >
-        <View style={[styles.vaultAccentStripe, { backgroundColor: theme.primary }]} />
+        <View style={[styles.vaultAccentStripe, { backgroundColor: catTheme.primary }]} />
 
         {/* Sleek Collapsed Front Row with 1-Tap Instant Copy */}
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => setExpandedPasswordId(expanded ? null : note.id)}
           onLongPress={() => setNoteOptionsTarget(note)}
+          accessibilityRole="button"
+          accessibilityLabel={`${note.accountName || note.title} şifre kaydı`}
           style={styles.vaultCardHeader}
         >
-          <View style={[styles.vaultIconBox, { backgroundColor: theme.soft }]}>
-            {renderVaultCategoryIcon(theme.icon, theme.primary, 19)}
+          <View style={[styles.vaultIconBox, { backgroundColor: catTheme.soft }]}>
+            {renderVaultCategoryIcon(catTheme.icon, catTheme.primary, 19)}
           </View>
 
-          <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text style={[styles.vaultTitle, { color: palette.text }]} numberOfLines={1}>
                 {note.accountName || note.title}
               </Text>
               {note.passwordCategory ? (
-                <View style={[styles.miniPill, { backgroundColor: theme.soft }]}>
-                  <Text style={[styles.miniPillText, { color: theme.primary }]}>
+                <View style={[styles.miniPill, { backgroundColor: catTheme.soft }]}>
+                  <Text style={[styles.miniPillText, { color: catTheme.primary }]}>
                     {note.passwordCategory}
                   </Text>
                 </View>
@@ -1692,22 +2056,24 @@ export default function NotesScreen() {
               e.stopPropagation();
               copyTextWithFeedback(note.password || '', note.id, 'password');
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Şifreyi kopyala"
             style={[
               styles.vaultQuickCopyBtn,
               {
-                backgroundColor: copiedPwd ? palette.emerald : theme.soft,
+                backgroundColor: copiedPwd ? palette.emerald : catTheme.soft,
               },
             ]}
           >
             {copiedPwd ? (
               <CheckCheck size={14} color="#FFFFFF" />
             ) : (
-              <Copy size={14} color={theme.primary} />
+              <Copy size={14} color={catTheme.primary} />
             )}
             <Text
               style={[
                 styles.vaultQuickCopyText,
-                { color: copiedPwd ? '#FFFFFF' : theme.primary },
+                { color: copiedPwd ? '#FFFFFF' : catTheme.primary },
               ]}
             >
               {copiedPwd ? 'Kopyalandı' : 'Şifre'}
@@ -1727,11 +2093,14 @@ export default function NotesScreen() {
           <View style={[styles.vaultDrawer, { borderTopColor: palette.border }]}>
             {note.username ? (
               <View style={[styles.vaultFieldRow, { backgroundColor: palette.surfaceSubtle }]}>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[styles.vaultFieldLabel, { color: palette.subtle }]}>
                     Kullanıcı Adı / E-posta
                   </Text>
-                  <Text style={[styles.vaultFieldValue, { color: palette.text }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.vaultFieldValue, { color: palette.text }]}
+                    numberOfLines={1}
+                  >
                     {note.username}
                   </Text>
                 </View>
@@ -1747,21 +2116,20 @@ export default function NotesScreen() {
                   ) : (
                     <Copy size={14} color="#FFFFFF" />
                   )}
-                  <Text style={styles.copyBtnText}>{copiedUsr ? 'Kopyalandı' : 'Kopyala'}</Text>
+                  <Text style={styles.copyBtnText}>
+                    {copiedUsr ? 'Kopyalandı' : 'Kopyala'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             ) : null}
 
             <View style={[styles.vaultFieldRow, { backgroundColor: palette.surfaceSubtle }]}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Text style={[styles.vaultFieldLabel, { color: palette.subtle }]}>Şifre</Text>
                   {strength.label ? (
                     <View
-                      style={[
-                        styles.strengthBadge,
-                        { backgroundColor: `${strength.color}20` },
-                      ]}
+                      style={[styles.strengthBadge, { backgroundColor: `${strength.color}20` }]}
                     >
                       <Text style={[styles.strengthBadgeText, { color: strength.color }]}>
                         {strength.label}
@@ -1784,6 +2152,8 @@ export default function NotesScreen() {
                 onPress={() =>
                   setShowPasswordMap((prev) => ({ ...prev, [note.id]: !prev[note.id] }))
                 }
+                accessibilityRole="button"
+                accessibilityLabel={revealed ? 'Şifreyi gizle' : 'Şifreyi göster'}
                 style={[styles.eyeBtn, { backgroundColor: palette.surface }]}
               >
                 {revealed ? (
@@ -1797,7 +2167,7 @@ export default function NotesScreen() {
                 onPress={() => copyTextWithFeedback(note.password || '', note.id, 'password')}
                 style={[
                   styles.copyBtn,
-                  { backgroundColor: copiedPwd ? palette.emerald : theme.primary },
+                  { backgroundColor: copiedPwd ? palette.emerald : catTheme.primary },
                 ]}
               >
                 {copiedPwd ? (
@@ -1805,7 +2175,9 @@ export default function NotesScreen() {
                 ) : (
                   <Copy size={14} color="#FFFFFF" />
                 )}
-                <Text style={styles.copyBtnText}>{copiedPwd ? 'Kopyalandı' : 'Kopyala'}</Text>
+                <Text style={styles.copyBtnText}>
+                  {copiedPwd ? 'Kopyalandı' : 'Kopyala'}
+                </Text>
               </TouchableOpacity>
             </View>
 
@@ -1850,7 +2222,16 @@ export default function NotesScreen() {
     return (
       <SafeAreaView style={[styles.centerWrap, { backgroundColor: palette.bg }]}>
         <Stack.Screen options={{ headerShown: false }} />
-        <ActivityIndicator size="large" color={palette.accent} />
+        <View style={styles.loaderTile}>
+          <LinearGradient
+            colors={['#4f46e5', '#7c3aed']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <NotebookPen size={30} color="#FFFFFF" />
+        </View>
+        <ActivityIndicator size="small" color={palette.accent} />
         <Text style={[styles.loaderText, { color: palette.muted }]}>Notlar yükleniyor...</Text>
       </SafeAreaView>
     );
@@ -1869,6 +2250,13 @@ export default function NotesScreen() {
         const t = line.trimStart();
         return t.startsWith('☐') || t.startsWith('☑');
       });
+
+    const saveTone =
+      saveStatus === 'saving'
+        ? { text: palette.amber, bg: palette.amberBg }
+        : saveStatus === 'saved'
+        ? { text: palette.emerald, bg: palette.emeraldBg }
+        : { text: palette.muted, bg: palette.surfaceSubtle };
 
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
@@ -1894,37 +2282,28 @@ export default function NotesScreen() {
               setActiveNoteId(null);
               setScreen(returnScreen);
             }}
-            style={[styles.iconBtn, { backgroundColor: palette.surfaceSubtle, borderColor: palette.border }]}
+            accessibilityRole="button"
+            accessibilityLabel="Notu kaydet ve geri dön"
+            style={[
+              styles.editorHeaderBtn,
+              { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+            ]}
           >
             <ArrowLeft size={19} color={palette.text} />
           </TouchableOpacity>
 
-          <View style={{ flex: 1 }}>
-            <View
-              style={[
-                styles.saveBadge,
-                {
-                  backgroundColor:
-                    saveStatus === 'saving'
-                      ? palette.amberBg
-                      : saveStatus === 'saved'
-                      ? palette.emeraldBg
-                      : palette.surfaceSubtle,
-                },
-              ]}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={[styles.editorHeaderTitle, { color: palette.text }]}
+              numberOfLines={1}
             >
+              Not Düzenle
+            </Text>
+            <View style={[styles.saveBadge, { backgroundColor: saveTone.bg }]}>
+              <View style={[styles.saveDot, { backgroundColor: saveTone.text }]} />
               <Text
-                style={[
-                  styles.saveBadgeText,
-                  {
-                    color:
-                      saveStatus === 'saving'
-                        ? palette.amber
-                        : saveStatus === 'saved'
-                        ? palette.emerald
-                        : palette.muted,
-                  },
-                ]}
+                style={[styles.saveBadgeText, { color: saveTone.text }]}
+                numberOfLines={1}
               >
                 {saveStatus === 'saving'
                   ? 'Kaydediliyor...'
@@ -1937,22 +2316,34 @@ export default function NotesScreen() {
 
           <TouchableOpacity
             onPress={() => setColorPickerTargetId(activeNote.id)}
-            style={[styles.iconBtn, { backgroundColor: palette.surfaceSubtle, borderColor: palette.border }]}
+            accessibilityRole="button"
+            accessibilityLabel="Not rengini değiştir"
+            style={[
+              styles.editorHeaderBtn,
+              { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+            ]}
           >
             <View style={[styles.colorPreviewDot, { backgroundColor: nc.bg }]} />
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={handlePickImage}
-            style={[styles.iconBtn, { backgroundColor: palette.surfaceSubtle, borderColor: palette.border }]}
+            accessibilityRole="button"
+            accessibilityLabel="Nota fotoğraf ekle"
+            style={[
+              styles.editorHeaderBtn,
+              { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+            ]}
           >
             <ImageIcon size={18} color={palette.text} />
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => handleTogglePin(activeNote)}
+            accessibilityRole="button"
+            accessibilityLabel={activeNote.pinned ? 'Sabitlemeyi kaldır' : 'Notu sabitle'}
             style={[
-              styles.iconBtn,
+              styles.editorHeaderBtn,
               {
                 backgroundColor: activeNote.pinned ? palette.accentLight : palette.surfaceSubtle,
                 borderColor: activeNote.pinned ? palette.accent : palette.border,
@@ -1968,7 +2359,12 @@ export default function NotesScreen() {
 
           <TouchableOpacity
             onPress={() => handleDeleteNote(activeNote.id)}
-            style={[styles.iconBtn, { backgroundColor: palette.dangerBg, borderColor: 'transparent' }]}
+            accessibilityRole="button"
+            accessibilityLabel="Notu sil"
+            style={[
+              styles.editorHeaderBtn,
+              { backgroundColor: palette.dangerBg, borderColor: 'transparent' },
+            ]}
           >
             <Trash2 size={18} color={palette.danger} />
           </TouchableOpacity>
@@ -1983,7 +2379,7 @@ export default function NotesScreen() {
                 backgroundColor: palette.surface,
                 borderBottomWidth: 1,
                 borderBottomColor: palette.border,
-                paddingVertical: 7,
+                paddingVertical: 8,
               }}
             >
               <ScrollView
@@ -1992,9 +2388,19 @@ export default function NotesScreen() {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: 16, gap: 6, alignItems: 'center' }}
               >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: palette.muted, marginRight: 2 }}>
-                  Kişi:
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 2 }}>
+                  <Users size={12} color={palette.muted} />
+                  <Text
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: '800',
+                      color: palette.muted,
+                      letterSpacing: 0.5,
+                    }}
+                  >
+                    KİŞİ
+                  </Text>
+                </View>
                 {familyMembers.map((m) => {
                   const active = noteOwnerScope === m.id;
                   const chipColor = m.color || palette.accent;
@@ -2004,18 +2410,21 @@ export default function NotesScreen() {
                       onPress={() => handleAssignEditorNoteScope(m.id)}
                       activeOpacity={0.8}
                       style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 5,
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
+                        paddingHorizontal: 11,
+                        paddingVertical: 6,
                         borderRadius: 99,
                         backgroundColor: active ? chipColor : palette.surfaceSubtle,
                         borderWidth: 1,
                         borderColor: active ? chipColor : palette.border,
                       }}
                     >
-                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? '#FFFFFF' : palette.text }}>
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: '800',
+                          color: active ? '#FFFFFF' : palette.text,
+                        }}
+                      >
                         {active ? `✓ ${m.name}` : m.name}
                       </Text>
                     </TouchableOpacity>
@@ -2028,16 +2437,26 @@ export default function NotesScreen() {
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 4,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
+                    paddingHorizontal: 11,
+                    paddingVertical: 6,
                     borderRadius: 99,
-                    backgroundColor: noteOwnerScope === 'shared' ? palette.accent : palette.surfaceSubtle,
+                    backgroundColor:
+                      noteOwnerScope === 'shared' ? palette.accent : palette.surfaceSubtle,
                     borderWidth: 1,
                     borderColor: noteOwnerScope === 'shared' ? palette.accent : palette.border,
                   }}
                 >
-                  <Users size={11} color={noteOwnerScope === 'shared' ? '#FFFFFF' : palette.muted} />
-                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: noteOwnerScope === 'shared' ? '#FFFFFF' : palette.text }}>
+                  <Users
+                    size={11}
+                    color={noteOwnerScope === 'shared' ? '#FFFFFF' : palette.muted}
+                  />
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: '800',
+                      color: noteOwnerScope === 'shared' ? '#FFFFFF' : palette.text,
+                    }}
+                  >
                     {noteOwnerScope === 'shared' ? '✓ Ortak' : 'Ortak'}
                   </Text>
                 </TouchableOpacity>
@@ -2053,41 +2472,22 @@ export default function NotesScreen() {
             { backgroundColor: palette.surface, borderBottomColor: palette.border },
           ]}
         >
+          <SegmentedControl
+            options={[
+              { key: 'plain' as PaperStyle, label: 'Düz' },
+              { key: 'lined' as PaperStyle, label: 'Çizgili' },
+              { key: 'grid' as PaperStyle, label: 'Kareli' },
+              { key: 'dots' as PaperStyle, label: 'Noktalı' },
+            ]}
+            value={paperStyle}
+            onChange={(v) => setPaperStyle(v)}
+          />
+
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.fmtStrip}
           >
-            {[
-              { id: 'plain' as PaperStyle, label: 'Düz' },
-              { id: 'lined' as PaperStyle, label: 'Çizgili' },
-              { id: 'grid' as PaperStyle, label: 'Kareli' },
-              { id: 'dots' as PaperStyle, label: 'Noktalı' },
-            ].map((p) => {
-              const active = paperStyle === p.id;
-              return (
-                <TouchableOpacity
-                  key={p.id}
-                  onPress={() => setPaperStyle(p.id)}
-                  style={[
-                    styles.fmtChip,
-                    {
-                      backgroundColor: active ? palette.accent : palette.surfaceSubtle,
-                      borderColor: active ? palette.accent : palette.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[styles.fmtChipText, { color: active ? '#FFFFFF' : palette.muted }]}
-                  >
-                    {p.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-
-            <View style={[styles.fmtDivider, { backgroundColor: palette.border }]} />
-
             {[
               {
                 label: 'Görev',
@@ -2143,9 +2543,7 @@ export default function NotesScreen() {
                 style={[
                   styles.fmtChip,
                   {
-                    backgroundColor: checklistDrawerOpen
-                      ? palette.emerald
-                      : palette.emeraldBg,
+                    backgroundColor: checklistDrawerOpen ? palette.emerald : palette.emeraldBg,
                     borderColor: palette.emerald,
                   },
                 ]}
@@ -2217,10 +2615,36 @@ export default function NotesScreen() {
           <ScrollView
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.editorScroll}
+            contentContainerStyle={[
+              styles.editorScroll,
+              { paddingBottom: Math.max(insets.bottom, 16) + 32 },
+            ]}
           >
-            <View style={{ minHeight: 620, position: 'relative' }}>
+            <View
+              style={[
+                styles.paperSheet,
+                {
+                  backgroundColor: paperBg,
+                  borderColor: isDark ? 'rgba(255,255,255,0.1)' : `${nc.bg}33`,
+                },
+              ]}
+            >
               <PaperBackgroundOverlay type={paperStyle} isDark={isDark} />
+              <LinearGradient
+                colors={[nc.bg, `${nc.bg}55`]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.paperTopBar}
+              />
+
+              <View style={styles.paperMeta}>
+                <View style={[styles.paperMetaDot, { backgroundColor: nc.bg }]} />
+                <Text style={[styles.paperMetaText, { color: palette.subtle }]}>
+                  {`${nc.label.toUpperCase()} • ${
+                    formatShortDate(activeNote.updatedAt) || 'YENİ NOT'
+                  }`}
+                </Text>
+              </View>
 
               <TextInput
                 value={noteForm.title}
@@ -2246,7 +2670,12 @@ export default function NotesScreen() {
                     </View>
                   </TouchableOpacity>
 
-                  <TouchableOpacity onPress={handleRemoveImage} style={styles.removeImageBtn}>
+                  <TouchableOpacity
+                    onPress={handleRemoveImage}
+                    accessibilityRole="button"
+                    accessibilityLabel="Fotoğrafı kaldır"
+                    style={styles.removeImageBtn}
+                  >
                     <Trash2 size={14} color="#FFFFFF" />
                   </TouchableOpacity>
                 </View>
@@ -2264,12 +2693,15 @@ export default function NotesScreen() {
                       onPress={() => Linking.openURL(url).catch(() => {})}
                       style={[
                         styles.linkChip,
-                        { backgroundColor: palette.accentLight, borderColor: palette.accent },
+                        {
+                          backgroundColor: isDark ? `${nc.bg}26` : 'rgba(255,255,255,0.78)',
+                          borderColor: `${nc.bg}55`,
+                        },
                       ]}
                     >
-                      <LinkIcon size={12} color={palette.accentText} />
+                      <LinkIcon size={12} color={nc.bg} />
                       <Text
-                        style={[styles.linkChipText, { color: palette.accentText }]}
+                        style={[styles.linkChipText, { color: nc.bg }]}
                         numberOfLines={1}
                       >
                         {url.replace(/^https?:\/\//, '')}
@@ -2310,6 +2742,8 @@ export default function NotesScreen() {
 
   // ── SHARED MODALS ──────────────────────────────────────────────
   function renderColorPickerModal() {
+    const targetNote = notes.find((n) => n.id === colorPickerTargetId);
+    const selectedId = targetNote?.color || noteForm.color;
     return (
       <Modal
         visible={!!colorPickerTargetId}
@@ -2319,31 +2753,72 @@ export default function NotesScreen() {
       >
         <Pressable style={styles.sheetOverlay} onPress={() => setColorPickerTargetId(null)}>
           <View
+            onStartShouldSetResponder={() => true}
             style={[
               styles.bottomSheet,
-              { backgroundColor: palette.surface, borderColor: palette.border },
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                paddingBottom: Math.max(insets.bottom, 20) + 14,
+              },
             ]}
           >
             <View style={styles.sheetHandle} />
-            <Text style={[styles.sheetTitle, { color: palette.text }]}>Not Rengi Seçin</Text>
-            <View style={styles.colorGrid}>
+            <View style={styles.sheetHead}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.sheetTitle, { color: palette.text }]}>Not Rengi Seçin</Text>
+                <Text style={[styles.sheetSub, { color: palette.muted }]} numberOfLines={1}>
+                  {targetNote ? targetNote.title || 'İsimsiz Not' : 'Notunuz için bir renk seçin'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setColorPickerTargetId(null)}
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
+              >
+                <X size={17} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.colorPickerGrid}>
               {NOTE_COLORS.map((c) => {
-                const targetNote = notes.find((n) => n.id === colorPickerTargetId);
-                const selected = (targetNote?.color || noteForm.color) === c.id;
+                const selected = selectedId === c.id;
                 return (
                   <TouchableOpacity
                     key={c.id}
                     onPress={() => handleChangeNoteColor(c.id)}
-                    style={[
-                      styles.colorSwatch,
-                      {
-                        backgroundColor: c.bg,
-                        borderWidth: selected ? 3 : 0,
-                        borderColor: palette.text,
-                      },
-                    ]}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.label} rengi`}
+                    style={styles.colorPickerItem}
                   >
-                    {selected ? <Check size={16} color="#FFFFFF" /> : null}
+                    <View
+                      style={[
+                        styles.colorSwatch,
+                        {
+                          backgroundColor: c.bg,
+                          borderWidth: selected ? 3 : 0,
+                          borderColor: '#FFFFFF',
+                          shadowColor: c.bg,
+                          shadowOpacity: selected ? 0.45 : 0,
+                          shadowRadius: 6,
+                          shadowOffset: { width: 0, height: 3 },
+                          elevation: selected ? 4 : 0,
+                        },
+                      ]}
+                    >
+                      {selected ? <Check size={15} color="#FFFFFF" /> : null}
+                    </View>
+                    <Text
+                      style={[
+                        styles.colorPickerLabel,
+                        { color: selected ? palette.text : palette.muted },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {c.label}
+                    </Text>
                   </TouchableOpacity>
                 );
               })}
@@ -2365,9 +2840,11 @@ export default function NotesScreen() {
         <View style={styles.imageModalBackdrop}>
           <TouchableOpacity
             onPress={() => setFullScreenImageUri(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Görseli kapat"
             style={styles.imageModalClose}
           >
-            <X size={24} color="#FFFFFF" />
+            <X size={22} color="#FFFFFF" />
           </TouchableOpacity>
           {fullScreenImageUri ? (
             <Image
@@ -2376,11 +2853,16 @@ export default function NotesScreen() {
               resizeMode="contain"
             />
           ) : null}
+          <View style={styles.imageModalHint}>
+            <Maximize2 size={12} color="rgba(255,255,255,0.8)" />
+            <Text style={styles.imageModalHintText}>
+              Kapatmak için X simgesine dokunun
+            </Text>
+          </View>
         </View>
       </Modal>
     );
   }
-
   // ── HOME & FOLDER LIST SCREENS ─────────────────────────────────
   const isFolderView = screen === 'folder' && !!activeFolder;
   const activeMemberObj = familyMembers.find((m) => m.id === selectedMemberId);
@@ -2388,294 +2870,319 @@ export default function NotesScreen() {
     selectedMemberId === 'shared'
       ? 'Ortak'
       : activeMemberObj?.name || 'Kişisel';
+  const hasActiveFilters = !!searchTerm.trim() || colorFilter !== 'all';
+  const clearFilters = () => {
+    setSearchTerm('');
+    setColorFilter('all');
+  };
+
+  const openNewFolder = (
+    ownerScope: string = selectedMemberId,
+    parentId: string = 'root',
+    color: string = FOLDER_COLORS[0]
+  ) => {
+    setEditingFolderId(null);
+    setFolderForm({
+      title: '',
+      icon: '📁',
+      color,
+      ownerScope,
+      parentId,
+    });
+    setIsFolderModalOpen(true);
+  };
+
+  const openNewSectionModal = () => {
+    setEditingSection(null);
+    setSectionForm({ title: '', color: FOLDER_COLORS[0] });
+    setIsSectionModalOpen(true);
+  };
+
+  const openNewSubSectionModal = () => {
+    setEditingSubSectionId(null);
+    setSubSectionForm({ title: '', icon: '📁', color: FOLDER_COLORS[0] });
+    setIsSubSectionModalOpen(true);
+  };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
+    <View style={[styles.safe, { backgroundColor: palette.bg }]}>
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
-      {/* Top Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => {
-            if (isFolderView) {
+      {/* Ambient background accents */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <View
+          style={[
+            styles.bgBlob,
+            {
+              top: -70,
+              right: -60,
+              backgroundColor: isDark ? 'rgba(99,102,241,0.12)' : 'rgba(99,102,241,0.09)',
+            },
+          ]}
+        />
+        <View
+          style={[
+            styles.bgBlob,
+            {
+              top: '42%',
+              left: -80,
+              backgroundColor: isDark ? 'rgba(124,58,237,0.10)' : 'rgba(124,58,237,0.07)',
+            },
+          ]}
+        />
+      </View>
+
+      <ScreenHeader
+        title={
+          isFolderView
+            ? `${activeFolder.icon || '📁'} ${activeFolder.title}`
+            : 'Notlar & Kasa'
+        }
+        subtitle={
+          isFolderView
+            ? `${activeScopeLabel} • ${folderSectionNotes.length} kayıt • ${
+                activeSection?.title || 'Genel'
+              }`
+            : `${activeScopeLabel} • ${regularNotes.length} not • ${scopedNotebooks.length} klasör • ${passwordNotes.length} şifre`
+        }
+        icon={
+          isFolderView ? (
+            <FolderOpen size={19} color="#FFFFFF" />
+          ) : (
+            <FileText size={19} color="#FFFFFF" />
+          )
+        }
+        iconColors={isFolderView ? ['#f59e0b', '#ea580c'] : ['#6366f1', '#7c3aed']}
+        onBack={() => {
+          if (isFolderView) {
+            const parentFolder =
+              activeFolder?.parentId && activeFolder.parentId !== 'root'
+                ? scopedNotebooks.find((n) => n.id === activeFolder.parentId)
+                : null;
+            if (parentFolder) {
+              setActiveFolderId(parentFolder.id);
+              setActiveSectionId(parentFolder.sections?.[0]?.id || 'default');
+              setActiveSubSectionId(null);
+            } else {
               setScreen('home');
               setActiveFolderId(null);
               setActiveSubSectionId(null);
-            } else {
-              router.back();
             }
-          }}
-          style={[
-            styles.iconBtn,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <ArrowLeft size={20} color={palette.text} />
-        </TouchableOpacity>
-
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.headerTitle, { color: palette.text }]} numberOfLines={1}>
-            {isFolderView
-              ? `${activeFolder.icon || '📁'} ${activeFolder.title}`
-              : 'Notlar & Kasa'}
-          </Text>
-          <Text style={[styles.headerSub, { color: palette.muted }]} numberOfLines={1}>
-            {isFolderView
-              ? `${activeScopeLabel} • ${folderSectionNotes.length} kayıt • ${activeSection?.title || 'Genel'}`
-              : `${activeScopeLabel} • ${regularNotes.length} not • ${scopedNotebooks.length} klasör • ${passwordNotes.length} şifre`}
-          </Text>
-        </View>
-
-        <TouchableOpacity
-          onPress={() => {
-            setViewDensity((prev) =>
-              prev === 'grid' ? 'list' : prev === 'list' ? 'compact' : 'grid'
-            );
-          }}
-          style={[
-            styles.iconBtn,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          {viewDensity === 'grid' ? (
-            <LayoutList size={18} color={palette.text} />
-          ) : viewDensity === 'list' ? (
-            <List size={18} color={palette.text} />
-          ) : (
-            <Grid size={18} color={palette.text} />
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => {
-            setSearchOpen((v) => !v);
-            if (searchOpen) setSearchTerm('');
-          }}
-          style={[
-            styles.iconBtn,
-            {
-              backgroundColor: searchOpen ? palette.accentLight : palette.surface,
-              borderColor: searchOpen ? palette.accent : palette.border,
-            },
-          ]}
-        >
-          {searchOpen ? (
-            <X size={18} color={palette.accentText} />
-          ) : (
-            <Search size={18} color={palette.text} />
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => {
-            if (isFolderView && activeSectionId === 'passwords-tab') {
-              openAddPasswordModal();
-            } else if (!isFolderView && homeTab === 'vault') {
-              openAddPasswordModal();
-            } else if (!isFolderView && homeTab === 'folders') {
-              setEditingFolderId(null);
-              setFolderForm({
-                title: '',
-                icon: '📁',
-                color: FOLDER_COLORS[0],
-                ownerScope: selectedMemberId,
-              });
-              setIsFolderModalOpen(true);
-            } else {
-              handleQuickCreateNote(isFolderView ? 'folder' : 'home');
-            }
-          }}
-          activeOpacity={0.85}
-          style={[
-            styles.addBtn,
-            {
-              backgroundColor:
+          } else {
+            router.back();
+          }
+        }}
+        right={
+          <>
+            <HeaderAction
+              onPress={() => {
+                setViewDensity((prev) =>
+                  prev === 'grid' ? 'list' : prev === 'list' ? 'compact' : 'grid'
+                );
+              }}
+              label="Görünüm yoğunluğu"
+              tint={colors.primary}
+              variant="soft"
+            >
+              {viewDensity === 'grid' ? (
+                <LayoutList size={17} color={colors.primary} />
+              ) : viewDensity === 'list' ? (
+                <List size={17} color={colors.primary} />
+              ) : (
+                <Grid size={17} color={colors.primary} />
+              )}
+            </HeaderAction>
+            <HeaderAction
+              onPress={() => {
+                setSearchOpen((v) => !v);
+                if (searchOpen) setSearchTerm('');
+              }}
+              label={searchOpen ? 'Aramayı kapat' : 'Notlarda ara'}
+              tint={colors.primary}
+              variant={searchOpen ? 'solid' : 'soft'}
+            >
+              {searchOpen ? (
+                <X size={17} color="#FFFFFF" />
+              ) : (
+                <Search size={17} color={colors.primary} />
+              )}
+            </HeaderAction>
+            <HeaderAction
+              onPress={() => {
+                if (isFolderView && activeSectionId === 'passwords-tab') {
+                  openAddPasswordModal();
+                } else if (!isFolderView && homeTab === 'vault') {
+                  openAddPasswordModal();
+                } else if (!isFolderView && homeTab === 'folders') {
+                  openNewFolder();
+                } else {
+                  handleQuickCreateNote(isFolderView ? 'folder' : 'home');
+                }
+              }}
+              label={
                 (isFolderView && activeSectionId === 'passwords-tab') ||
                 (!isFolderView && homeTab === 'vault')
-                  ? palette.indigo
-                  : palette.accent,
-            },
-          ]}
-        >
-          <Plus size={17} color="#FFFFFF" />
-          <Text style={styles.addBtnText}>
-            {(isFolderView && activeSectionId === 'passwords-tab') ||
-            (!isFolderView && homeTab === 'vault')
-              ? 'Şifre'
-              : !isFolderView && homeTab === 'folders'
-              ? 'Klasör'
-              : 'Not'}
-          </Text>
-        </TouchableOpacity>
-      </View>
+                  ? 'Yeni şifre ekle'
+                  : !isFolderView && homeTab === 'folders'
+                  ? 'Yeni klasör ekle'
+                  : 'Yeni not ekle'
+              }
+              tint={colors.primary}
+              variant="solid"
+            >
+              <Plus size={19} color="#FFFFFF" strokeWidth={2.6} />
+            </HeaderAction>
+          </>
+        }
+      />
 
-      {/* Expandable Search Bar */}
-      {searchOpen ? (
-        <View style={styles.searchWrap}>
-          <View
-            style={[
-              styles.searchBox,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Search size={16} color={palette.muted} />
-            <TextInput
-              value={searchTerm}
-              onChangeText={setSearchTerm}
-              placeholder="Başlık, içerik, kullanıcı adı ara..."
-              placeholderTextColor={palette.subtle}
-              autoFocus
-              style={[styles.searchInput, { color: palette.text }]}
-            />
-            {searchTerm ? (
-              <TouchableOpacity onPress={() => setSearchTerm('')}>
-                <X size={16} color={palette.muted} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
-
-      {/* Person Switcher Strip (Strict Per-Member Isolation) */}
       {!isFolderView ? (
-        <View style={{ marginBottom: 10 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 0, gap: 10 }}>
+          {/* Özet Kahraman Kartı */}
+          <LinearGradient
+            colors={
+              isDark
+                ? ['#312e81', '#4338ca', '#6d28d9']
+                : ['#4f46e5', '#6366f1', '#7c3aed']
+            }
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.heroCard}
+          >
+            <View style={styles.heroDecorA} pointerEvents="none" />
+            <View style={styles.heroDecorB} pointerEvents="none" />
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
+              <View style={styles.heroIconWrap}>
+                {selectedMemberId === 'shared' ? (
+                  <Users size={21} color="#FFFFFF" />
+                ) : (
+                  <NotebookPen size={21} color="#FFFFFF" />
+                )}
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.heroKicker} numberOfLines={1}>
+                  {`${activeScopeLabel.toUpperCase()} • NOT ARŞİVİ`}
+                </Text>
+                <Text style={styles.heroTitle} numberOfLines={1}>
+                  {`${activeScopeLabel} Notları`}
+                </Text>
+              </View>
+              <View style={styles.heroPill}>
+                <Sparkles size={12} color="#FFFFFF" />
+                <Text style={styles.heroPillText}>{`${pinnedNotes.length} sabit`}</Text>
+              </View>
+            </View>
+
+            <View style={styles.heroStatsRow}>
+              {[
+                { label: 'Not', value: regularNotes.length },
+                { label: 'Klasör', value: scopedNotebooks.length },
+                { label: 'Şifre', value: passwordNotes.length },
+              ].map((s, idx) => (
+                <React.Fragment key={s.label}>
+                  {idx > 0 ? <View style={styles.heroStatDivider} /> : null}
+                  <View style={styles.heroStat}>
+                    <Text style={styles.heroStatValue}>{s.value}</Text>
+                    <Text style={styles.heroStatLabel}>{s.label}</Text>
+                  </View>
+                </React.Fragment>
+              ))}
+            </View>
+          </LinearGradient>
+
+          {/* Üye Kapsamı */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.memberStrip}
+            contentContainerStyle={{ gap: 8, paddingVertical: 2, paddingRight: 4 }}
           >
-            {familyMembers.map((m) => {
-              const selected = selectedMemberId === m.id;
-              const pillAccent = m.color || palette.accent;
-              return (
-                <TouchableOpacity
-                  key={m.id}
-                  activeOpacity={0.85}
-                  onPress={() => handleSelectMember(m.id)}
-                  style={[
-                    styles.memberPill,
-                    {
-                      backgroundColor: selected ? pillAccent : palette.surface,
-                      borderColor: selected ? pillAccent : palette.border,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.memberAvatar,
-                      {
-                        backgroundColor: selected
-                          ? 'rgba(255,255,255,0.22)'
-                          : `${pillAccent}22`,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: '800',
-                        color: selected ? '#FFFFFF' : pillAccent,
-                      }}
-                    >
-                      {m.avatar && m.avatar.length <= 4
-                        ? m.avatar
-                        : m.name?.charAt(0)?.toUpperCase() || '👤'}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.memberPillText,
-                      { color: selected ? '#FFFFFF' : palette.text },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {m.name} ({scopeCounts[m.id] || 0})
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-
-            <TouchableOpacity
-              activeOpacity={0.85}
+            {familyMembers.map((m) => (
+              <Chip
+                key={m.id}
+                label={`${m.avatar && m.avatar.length <= 4 ? `${m.avatar} ` : ''}${m.name} (${scopeCounts[m.id] || 0})`}
+                active={selectedMemberId === m.id}
+                color={m.color || colors.primary}
+                onPress={() => handleSelectMember(m.id)}
+              />
+            ))}
+            <Chip
+              label={`👥 Ortak (${scopeCounts.shared || 0})`}
+              active={selectedMemberId === 'shared'}
+              color={colors.primary}
               onPress={() => handleSelectMember('shared')}
-              style={[
-                styles.memberPill,
-                {
-                  backgroundColor:
-                    selectedMemberId === 'shared' ? palette.accent : palette.surface,
-                  borderColor:
-                    selectedMemberId === 'shared' ? palette.accent : palette.border,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.memberAvatar,
-                  {
-                    backgroundColor:
-                      selectedMemberId === 'shared'
-                        ? 'rgba(255,255,255,0.22)'
-                        : palette.surfaceSubtle,
-                  },
-                ]}
-              >
-                <Users
-                  size={13}
-                  color={selectedMemberId === 'shared' ? '#FFFFFF' : palette.muted}
-                />
-              </View>
-              <Text
-                style={[
-                  styles.memberPillText,
-                  { color: selectedMemberId === 'shared' ? '#FFFFFF' : palette.text },
-                ]}
-              >
-                Ortak ({scopeCounts.shared || 0})
-              </Text>
-            </TouchableOpacity>
+            />
           </ScrollView>
+
+          {/* Ana Sekmeler */}
+          <SegmentedControl
+            options={[
+              {
+                key: 'all' as HomeTab,
+                label: 'Notlar',
+                icon: (
+                  <FileText
+                    size={14}
+                    color={homeTab === 'all' ? colors.primary : theme.textMuted}
+                  />
+                ),
+              },
+              {
+                key: 'folders' as HomeTab,
+                label: 'Klasörler',
+                icon: (
+                  <Folder
+                    size={14}
+                    color={homeTab === 'folders' ? colors.primary : theme.textMuted}
+                  />
+                ),
+              },
+              {
+                key: 'vault' as HomeTab,
+                label: 'Şifre Kasası',
+                icon: (
+                  <Key
+                    size={14}
+                    color={homeTab === 'vault' ? colors.primary : theme.textMuted}
+                  />
+                ),
+              },
+            ]}
+            value={homeTab}
+            onChange={setHomeTab}
+          />
         </View>
       ) : null}
 
-      {/* Home Segmented Tabs OR Folder Section Tabs */}
-      {!isFolderView ? (
-        <View style={{ paddingHorizontal: 18, marginBottom: 10 }}>
-          <View
-            style={[
-              styles.segmentWrap,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            {[
-              { id: 'all' as HomeTab, label: 'Notlar', icon: FileText },
-              { id: 'folders' as HomeTab, label: 'Klasörler', icon: Folder },
-              { id: 'vault' as HomeTab, label: 'Şifre Kasası', icon: Key },
-            ].map((tab) => {
-              const active = homeTab === tab.id;
-              const IconComp = tab.icon;
-              return (
+      {/* Expandable Search Bar */}
+      {searchOpen ? (
+        <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+          <TextField
+            value={searchTerm}
+            onChangeText={setSearchTerm}
+            placeholder="Başlık, içerik, kullanıcı adı ara..."
+            icon={<Search size={16} color={theme.textMuted} />}
+            right={
+              searchTerm ? (
                 <TouchableOpacity
-                  key={tab.id}
-                  onPress={() => setHomeTab(tab.id)}
-                  style={[styles.segmentBtn, active && { backgroundColor: palette.accent }]}
+                  onPress={() => setSearchTerm('')}
+                  hitSlop={8}
+                  accessibilityLabel="Aramayı temizle"
                 >
-                  <IconComp size={15} color={active ? '#FFFFFF' : palette.muted} />
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      { color: active ? '#FFFFFF' : palette.muted },
-                    ]}
-                  >
-                    {tab.label}
-                  </Text>
+                  <X size={16} color={theme.textMuted} />
                 </TouchableOpacity>
-              );
-            })}
-          </View>
+              ) : null
+            }
+            autoFocus
+            containerStyle={{ marginBottom: 0 }}
+          />
         </View>
-      ) : (
-        <View style={{ marginBottom: 10 }}>
+      ) : null}
+
+      {/* Folder Section Tabs */}
+      {isFolderView ? (
+        <View style={{ marginTop: 2, marginBottom: 6 }}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -2683,6 +3190,16 @@ export default function NotesScreen() {
           >
             {sections.map((sec) => {
               const active = sec.id === activeSectionId;
+              const isVaultTab = sec.id === 'passwords-tab';
+              const secColor = sec.color || palette.accent;
+              const secCount = isVaultTab
+                ? passwordNotes.filter((n) => (n.notebookId || 'root') === activeFolder?.id)
+                    .length
+                : regularNotes.filter(
+                    (n) =>
+                      (n.notebookId || 'root') === activeFolder?.id &&
+                      (n.sectionId || 'default') === (sec.id || 'default')
+                  ).length;
               return (
                 <TouchableOpacity
                   key={sec.id}
@@ -2691,8 +3208,9 @@ export default function NotesScreen() {
                     setActiveSubSectionId(null);
                   }}
                   onLongPress={() => {
-                    if (sec.id !== 'passwords-tab') setSectionOptionsTarget(sec);
+                    if (!isVaultTab) setSectionOptionsTarget(sec);
                   }}
+                  activeOpacity={0.85}
                   style={[
                     styles.sectionTab,
                     {
@@ -2701,6 +3219,14 @@ export default function NotesScreen() {
                     },
                   ]}
                 >
+                  {!active ? (
+                    <View
+                      style={[
+                        styles.sectionTabDot,
+                        { backgroundColor: isVaultTab ? palette.indigo : secColor },
+                      ]}
+                    />
+                  ) : null}
                   <Text
                     style={[
                       styles.sectionTabText,
@@ -2709,22 +3235,40 @@ export default function NotesScreen() {
                   >
                     {sec.title}
                   </Text>
+                  <View
+                    style={[
+                      styles.sectionTabCount,
+                      {
+                        backgroundColor: active
+                          ? 'rgba(255,255,255,0.22)'
+                          : palette.surfaceSubtle,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 10,
+                        fontWeight: '800',
+                        color: active ? '#FFFFFF' : palette.muted,
+                      }}
+                    >
+                      {secCount}
+                    </Text>
+                  </View>
                 </TouchableOpacity>
               );
             })}
 
             <TouchableOpacity
-              onPress={() => {
-                setEditingSection(null);
-                setSectionForm({ title: '', color: FOLDER_COLORS[0] });
-                setIsSectionModalOpen(true);
-              }}
+              onPress={openNewSectionModal}
+              accessibilityRole="button"
+              accessibilityLabel="Yeni bölüm ekle"
               style={[
                 styles.sectionAddBtn,
                 { backgroundColor: palette.surface, borderColor: palette.border },
               ]}
             >
-              <Plus size={15} color={palette.accentText} />
+              <Plus size={16} color={palette.accentText} />
             </TouchableOpacity>
           </ScrollView>
 
@@ -2748,6 +3292,10 @@ export default function NotesScreen() {
                   },
                 ]}
               >
+                <Layers
+                  size={12}
+                  color={!activeSubSectionId ? palette.accentText : palette.muted}
+                />
                 <Text
                   style={[
                     styles.subSecText,
@@ -2785,11 +3333,9 @@ export default function NotesScreen() {
               })}
 
               <TouchableOpacity
-                onPress={() => {
-                  setEditingSubSectionId(null);
-                  setSubSectionForm({ title: '', icon: '📁', color: FOLDER_COLORS[0] });
-                  setIsSubSectionModalOpen(true);
-                }}
+                onPress={openNewSubSectionModal}
+                accessibilityRole="button"
+                accessibilityLabel="Yeni alt bölüm ekle"
                 style={[
                   styles.subSecChip,
                   { backgroundColor: palette.surface, borderColor: palette.border },
@@ -2799,15 +3345,8 @@ export default function NotesScreen() {
               </TouchableOpacity>
             </ScrollView>
           ) : activeSectionId !== 'passwords-tab' ? (
-            <View style={{ paddingHorizontal: 18, marginTop: 6 }}>
-              <TouchableOpacity
-                onPress={() => {
-                  setEditingSubSectionId(null);
-                  setSubSectionForm({ title: '', icon: '📁', color: FOLDER_COLORS[0] });
-                  setIsSubSectionModalOpen(true);
-                }}
-                style={styles.subAddHint}
-              >
+            <View style={{ paddingHorizontal: 16, marginTop: 8 }}>
+              <TouchableOpacity onPress={openNewSubSectionModal} style={styles.subAddHint}>
                 <FolderPlus size={12} color={palette.muted} />
                 <Text style={[styles.subAddHintText, { color: palette.muted }]}>
                   Alt bölüm ekle
@@ -2816,52 +3355,98 @@ export default function NotesScreen() {
             </View>
           ) : null}
         </View>
-      )}
+      ) : null}
 
       {/* Main Scroll Body */}
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.mainScroll}>
+      <ScrollView
+        style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.mainScroll,
+          { paddingBottom: Math.max(insets.bottom, 20) + 36 },
+        ]}
+      >
         {/* HOME TAB: ALL NOTES */}
         {!isFolderView && homeTab === 'all' ? (
           <>
             {/* Pinned Rail */}
             {pinnedNotes.length > 0 && !searchTerm ? (
               <View style={{ gap: 8 }}>
-                <Text style={[styles.blockLabel, { color: palette.muted }]}>
-                  SABİTLENMİŞ ({pinnedNotes.length})
-                </Text>
+                <View style={styles.blockHead}>
+                  <View style={[styles.blockHeadIcon, { backgroundColor: palette.amberBg }]}>
+                    <Pin size={12} color={palette.amber} />
+                  </View>
+                  <Text style={[styles.blockLabel, { color: palette.muted }]}>
+                    SABİTLENMİŞ
+                  </Text>
+                  <View style={[styles.blockCount, { backgroundColor: palette.surfaceSubtle }]}>
+                    <Text style={[styles.blockCountText, { color: palette.muted }]}>
+                      {pinnedNotes.length}
+                    </Text>
+                  </View>
+                </View>
+
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 10 }}
+                  contentContainerStyle={{ gap: 10, paddingRight: 4, paddingVertical: 1 }}
                 >
                   {pinnedNotes.map((pn) => {
-                    const nc = getNoteColor(pn.color);
+                    const pnc = getNoteColor(pn.color);
+                    const pv = getPreview(pn);
                     return (
                       <TouchableOpacity
                         key={pn.id}
                         activeOpacity={0.85}
                         onPress={() => handleOpenNote(pn, 'home')}
+                        onLongPress={() => setNoteOptionsTarget(pn)}
                         style={[
                           styles.pinnedCard,
-                          { backgroundColor: palette.surface, borderColor: palette.border },
+                          {
+                            backgroundColor: isDark ? pnc.darkBg : pnc.light,
+                            borderColor: isDark ? `${pnc.bg}55` : `${pnc.bg}3d`,
+                          },
                         ]}
                       >
-                        <View style={[styles.pinnedStripe, { backgroundColor: nc.bg }]} />
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Pin size={12} color={nc.bg} />
-                          <Text
-                            style={[styles.pinnedTitle, { color: palette.text }]}
-                            numberOfLines={1}
+                        <View style={styles.pinnedHead}>
+                          <View
+                            style={[
+                              styles.pinnedIcon,
+                              { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : '#FFFFFF' },
+                            ]}
                           >
-                            {pn.title || 'İsimsiz Not'}
-                          </Text>
+                            <FileText size={13} color={pnc.bg} />
+                          </View>
+                          <View
+                            style={[
+                              styles.pinnedTag,
+                              { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : '#FFFFFF' },
+                            ]}
+                          >
+                            <Pin size={10} color={pnc.bg} />
+                            <Text style={[styles.pinnedTagText, { color: pnc.bg }]}>SABİT</Text>
+                          </View>
                         </View>
+
+                        <Text
+                          style={[styles.pinnedTitle, { color: palette.text }]}
+                          numberOfLines={1}
+                        >
+                          {pn.title || 'İsimsiz Not'}
+                        </Text>
                         <Text
                           style={[styles.pinnedPreview, { color: palette.muted }]}
                           numberOfLines={2}
                         >
-                          {getPreview(pn) || 'Boş not'}
+                          {pv || 'Boş not'}
                         </Text>
+
+                        <View style={styles.pinnedFoot}>
+                          <Text style={[styles.pinnedDate, { color: palette.subtle }]}>
+                            {formatShortDate(pn.updatedAt || pn.createdAt)}
+                          </Text>
+                          <ChevronRight size={14} color={pnc.bg} />
+                        </View>
                       </TouchableOpacity>
                     );
                   })}
@@ -2885,10 +3470,11 @@ export default function NotesScreen() {
                   },
                 ]}
               >
+                <Palette size={12} color={colorFilter === 'all' ? '#FFFFFF' : palette.muted} />
                 <Text
                   style={[
                     styles.colorFilterText,
-                    { color: colorFilter === 'all' ? '#FFFFFF' : palette.muted },
+                    { color: colorFilter === 'all' ? '#FFFFFF' : palette.text },
                   ]}
                 >
                   Tüm Renkler
@@ -2901,10 +3487,16 @@ export default function NotesScreen() {
                   <TouchableOpacity
                     key={c.id}
                     onPress={() => setColorFilter(active ? 'all' : c.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${c.label} renkli notları filtrele`}
                     style={[
                       styles.colorFilterDotBtn,
                       {
-                        backgroundColor: palette.surface,
+                        backgroundColor: active
+                          ? isDark
+                            ? c.darkBg
+                            : c.light
+                          : palette.surface,
                         borderColor: active ? c.bg : palette.border,
                         borderWidth: active ? 2 : 1,
                       },
@@ -2918,22 +3510,38 @@ export default function NotesScreen() {
 
             {/* Notes Grid / List */}
             {filteredHomeNotes.length === 0 ? (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => handleQuickCreateNote('home')}
-                style={[
-                  styles.emptyCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}
-              >
-                <FileText size={28} color={palette.subtle} />
-                <Text style={[styles.emptyTitle, { color: palette.text }]}>
-                  Henüz not yok
-                </Text>
-                <Text style={[styles.emptySub, { color: palette.muted }]}>
-                  Hızlıca ilk notunuzu oluşturmak için dokunun
-                </Text>
-              </TouchableOpacity>
+              hasActiveFilters ? (
+                <EmptyState
+                  icon={<Search size={24} color={palette.accent} />}
+                  title="Eşleşen not bulunamadı"
+                  description="Arama terimini veya renk filtresini değiştirerek tekrar deneyin."
+                  accent={palette.accent}
+                  action={
+                    <AppButton
+                      title="Filtreleri Temizle"
+                      variant="soft"
+                      size="sm"
+                      onPress={clearFilters}
+                      icon={<RotateCcw size={15} color={colors.primary} />}
+                    />
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<NotebookPen size={26} color={palette.accent} />}
+                  title="Henüz not yok"
+                  description="Hızlıca ilk notunuzu oluşturmak için dokunun"
+                  accent={palette.accent}
+                  action={
+                    <AppButton
+                      title="İlk Notunu Oluştur"
+                      size="sm"
+                      onPress={() => handleQuickCreateNote('home')}
+                      icon={<Plus size={16} color="#FFFFFF" />}
+                    />
+                  }
+                />
+              )
             ) : (
               <View style={viewDensity === 'grid' ? styles.notesGrid : styles.notesColumn}>
                 {filteredHomeNotes.map((n) => renderNoteCard(n, 'home'))}
@@ -2945,91 +3553,46 @@ export default function NotesScreen() {
         {/* HOME TAB: FOLDERS */}
         {!isFolderView && homeTab === 'folders' ? (
           <>
+            <View style={styles.blockHead}>
+              <View style={[styles.blockHeadIcon, { backgroundColor: palette.amberBg }]}>
+                <Folder size={12} color={palette.amber} />
+              </View>
+              <Text style={[styles.blockLabel, { color: palette.muted }]}>KLASÖRLER</Text>
+              <View style={[styles.blockCount, { backgroundColor: palette.surfaceSubtle }]}>
+                <Text style={[styles.blockCountText, { color: palette.muted }]}>
+                  {topLevelNotebooks.length}
+                </Text>
+              </View>
+              <Text style={[styles.blockHint, { color: palette.subtle }]} numberOfLines={1}>
+                Uzun basarak düzenleyin
+              </Text>
+            </View>
+
             <View style={styles.notesGrid}>
-              {scopedNotebooks.map((nb) => {
-                const nbColor = nb.color || '#7C3AED';
-                const count = regularNotes.filter((n) => n.notebookId === nb.id).length;
-                const pwdCount = passwordNotes.filter((n) => n.notebookId === nb.id).length;
-
-                return (
-                  <TouchableOpacity
-                    key={nb.id}
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      setActiveFolderId(nb.id);
-                      setActiveSectionId(nb.sections?.[0]?.id || 'default');
-                      setActiveSubSectionId(null);
-                      setScreen('folder');
-                    }}
-                    onLongPress={() => setFolderOptionsTarget(nb)}
-                    style={[
-                      styles.folderCard,
-                      { backgroundColor: palette.surface, borderColor: palette.border },
-                    ]}
-                  >
-                    <View style={styles.folderCardTop}>
-                      <View
-                        style={[
-                          styles.folderIconCircle,
-                          { backgroundColor: `${nbColor}20` },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 22 }}>{nb.icon || '📁'}</Text>
-                      </View>
-                      <TouchableOpacity
-                        onPress={(e) => {
-                          e.stopPropagation();
-                          setFolderOptionsTarget(nb);
-                        }}
-                        hitSlop={8}
-                      >
-                        <MoreHorizontal size={17} color={palette.subtle} />
-                      </TouchableOpacity>
-                    </View>
-
-                    <Text style={[styles.folderTitle, { color: palette.text }]} numberOfLines={1}>
-                      {nb.title}
-                    </Text>
-
-                    <View style={styles.folderBadges}>
-                      <View style={[styles.miniPill, { backgroundColor: `${nbColor}1E` }]}>
-                        <Text style={[styles.miniPillText, { color: nbColor }]}>
-                          {count} Not
-                        </Text>
-                      </View>
-                      {pwdCount > 0 ? (
-                        <View style={[styles.miniPill, { backgroundColor: palette.accentLight }]}>
-                          <Text style={[styles.miniPillText, { color: palette.accentText }]}>
-                            {pwdCount} 🔐
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
+              {topLevelNotebooks.map((nb) => renderFolderCard(nb, 'home'))}
 
               {/* Add Folder Card */}
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={() => {
-                  setEditingFolderId(null);
-                  setFolderForm({
-                    title: '',
-                    icon: '📁',
-                    color: FOLDER_COLORS[0],
-                    ownerScope: selectedMemberId,
-                  });
-                  setIsFolderModalOpen(true);
-                }}
+                onPress={() => openNewFolder()}
+                accessibilityRole="button"
+                accessibilityLabel="Yeni klasör oluştur"
                 style={[
                   styles.addFolderCard,
-                  { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                  {
+                    backgroundColor: isDark ? 'rgba(99,102,241,0.10)' : palette.accentLight,
+                    borderColor: isDark ? 'rgba(129,140,248,0.4)' : `${palette.accent}55`,
+                  },
                 ]}
               >
-                <FolderPlus size={24} color={palette.accentText} />
+                <View style={[styles.addFolderIcon, { backgroundColor: palette.accent }]}>
+                  <FolderPlus size={21} color="#FFFFFF" />
+                </View>
                 <Text style={[styles.addFolderLabel, { color: palette.accentText }]}>
                   Yeni Klasör
+                </Text>
+                <Text style={[styles.addFolderSub, { color: palette.muted }]}>
+                  Notlarını grupla
                 </Text>
               </TouchableOpacity>
             </View>
@@ -3042,16 +3605,19 @@ export default function NotesScreen() {
           <>
             {/* Premium Security Vault Hero Banner */}
             <LinearGradient
-              colors={['#1E1B4B', '#4338CA', '#6D28D9']}
+              colors={['#1E1B4B', '#4338CA', '#7C3AED']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.vaultHero}
             >
+              <View style={styles.vaultHeroGlowA} pointerEvents="none" />
+              <View style={styles.vaultHeroGlowB} pointerEvents="none" />
+
               <View style={styles.vaultHeroTop}>
                 <View style={styles.vaultHeroBadge}>
-                  <ShieldCheck size={14} color="#A5B4FC" />
-                  <Text style={styles.vaultHeroBadgeText}>
-                    {activeScopeLabel.toUpperCase()} • GÜVENLİ KASA
+                  <ShieldCheck size={14} color="#C7D2FE" />
+                  <Text style={styles.vaultHeroBadgeText} numberOfLines={1}>
+                    {`${activeScopeLabel.toUpperCase()} • GÜVENLİ KASA`}
                   </Text>
                 </View>
 
@@ -3060,16 +3626,17 @@ export default function NotesScreen() {
                   activeOpacity={0.85}
                   style={styles.vaultHeroAddBtn}
                 >
-                  <Plus size={14} color="#4338CA" />
+                  <Plus size={14} color="#4338CA" strokeWidth={2.6} />
                   <Text style={styles.vaultHeroAddText}>Yeni Şifre</Text>
                 </TouchableOpacity>
               </View>
 
               <View style={styles.vaultHeroBottom}>
-                <View>
-                  <Text style={styles.vaultHeroCount}>
-                    {passwordNotes.length} Kayıtlı Hesap
-                  </Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 7 }}>
+                    <Text style={styles.vaultHeroNumber}>{passwordNotes.length}</Text>
+                    <Text style={styles.vaultHeroCount}>Kayıtlı Hesap</Text>
+                  </View>
                   <Text style={styles.vaultHeroSub}>
                     Karttan tek dokunuşla şifre kopyalayın
                   </Text>
@@ -3090,7 +3657,11 @@ export default function NotesScreen() {
                   style={styles.vaultInlineSearchInput}
                 />
                 {vaultQuery ? (
-                  <TouchableOpacity onPress={() => setVaultQuery('')}>
+                  <TouchableOpacity
+                    onPress={() => setVaultQuery('')}
+                    hitSlop={8}
+                    accessibilityLabel="Kasa aramasını temizle"
+                  >
                     <X size={15} color="#FFFFFF" />
                   </TouchableOpacity>
                 ) : null}
@@ -3103,49 +3674,23 @@ export default function NotesScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.filterDotStrip}
             >
-              <TouchableOpacity
+              <Chip
+                label={`Tümü (${passwordNotes.length})`}
+                active={passwordFilter === 'all'}
+                color={palette.indigo}
                 onPress={() => setPasswordFilter('all')}
-                style={[
-                  styles.colorFilterChip,
-                  {
-                    backgroundColor: passwordFilter === 'all' ? palette.indigo : palette.surface,
-                    borderColor: passwordFilter === 'all' ? palette.indigo : palette.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.colorFilterText,
-                    { color: passwordFilter === 'all' ? '#FFFFFF' : palette.muted },
-                  ]}
-                >
-                  Tümü ({passwordNotes.length})
-                </Text>
-              </TouchableOpacity>
+              />
 
               {passwordTemplates.map((tpl) => {
                 const active = passwordFilter.toLowerCase() === tpl.name.toLowerCase();
                 return (
-                  <TouchableOpacity
+                  <Chip
                     key={tpl.id}
+                    label={tpl.label}
+                    active={active}
+                    color={palette.indigo}
                     onPress={() => setPasswordFilter(active ? 'all' : tpl.name)}
-                    style={[
-                      styles.colorFilterChip,
-                      {
-                        backgroundColor: active ? palette.indigo : palette.surface,
-                        borderColor: active ? palette.indigo : palette.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.colorFilterText,
-                        { color: active ? '#FFFFFF' : palette.text },
-                      ]}
-                    >
-                      {tpl.label}
-                    </Text>
-                  </TouchableOpacity>
+                  />
                 );
               })}
 
@@ -3153,70 +3698,106 @@ export default function NotesScreen() {
                 onPress={() => setIsEditTemplatesOpen(true)}
                 style={[
                   styles.colorFilterChip,
-                  { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                  { backgroundColor: palette.surface, borderColor: palette.border },
                 ]}
               >
                 <Edit3 size={12} color={palette.muted} />
-                <Text style={[styles.colorFilterText, { color: palette.muted }]}>Şablonlar</Text>
+                <Text style={[styles.colorFilterText, { color: palette.text }]}>Şablonlar</Text>
               </TouchableOpacity>
             </ScrollView>
 
             {filteredVaultNotes.length === 0 ? (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={openAddPasswordModal}
-                style={[
-                  styles.emptyCard,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
-                ]}
-              >
-                <View
-                  style={[styles.vaultIconBox, { backgroundColor: `${palette.indigo}18`, width: 52, height: 52, borderRadius: 18 }]}
-                >
-                  <ShieldCheck size={28} color={palette.indigo} />
-                </View>
-                <Text style={[styles.emptyTitle, { color: palette.text }]}>
-                  {vaultQuery || passwordFilter !== 'all'
+              <EmptyState
+                icon={<ShieldCheck size={26} color={palette.indigo} />}
+                title={
+                  vaultQuery || passwordFilter !== 'all'
                     ? 'Eşleşen şifre bulunamadı'
-                    : 'Şifre kasanız henüz boş'}
-                </Text>
-                <Text style={[styles.emptySub, { color: palette.muted }]}>
-                  Wi-Fi, banka, e-Devlet veya platform şifresi eklemek için dokunun
-                </Text>
-              </TouchableOpacity>
+                    : 'Şifre kasanız henüz boş'
+                }
+                description="Wi-Fi, banka, e-Devlet veya platform şifresi eklemek için dokunun"
+                accent={palette.indigo}
+                action={
+                  <AppButton
+                    title="Yeni Şifre Ekle"
+                    size="sm"
+                    onPress={openAddPasswordModal}
+                    icon={<Plus size={16} color="#FFFFFF" />}
+                  />
+                }
+              />
             ) : (
-              <View style={styles.notesColumn}>{filteredVaultNotes.map(renderPasswordCard)}</View>
+              <View style={styles.notesColumn}>
+                {filteredVaultNotes.map(renderPasswordCard)}
+              </View>
             )}
           </>
         ) : null}
 
         {/* FOLDER NOTES VIEW */}
         {isFolderView && activeSectionId !== 'passwords-tab' ? (
-          folderSectionNotes.length === 0 ? (
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => handleQuickCreateNote('folder')}
-              style={[
-                styles.emptyCard,
-                { backgroundColor: palette.surface, borderColor: palette.border },
-              ]}
-            >
-              <FolderOpen size={28} color={palette.subtle} />
-              <Text style={[styles.emptyTitle, { color: palette.text }]}>
-                Bu bölüm henüz boş
-              </Text>
-              <Text style={[styles.emptySub, { color: palette.muted }]}>
-                Yeni bir not eklemek için dokunun
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={viewDensity === 'grid' ? styles.notesGrid : styles.notesColumn}>
-              {folderSectionNotes.map((n) => renderNoteCard(n, 'folder'))}
-            </View>
-          )
+          <>
+            {childFolders.length > 0 ? (
+              <View style={{ gap: 8 }}>
+                <View style={styles.blockHead}>
+                  <View style={[styles.blockHeadIcon, { backgroundColor: palette.amberBg }]}>
+                    <Folder size={12} color={palette.amber} />
+                  </View>
+                  <Text style={[styles.blockLabel, { color: palette.muted }]}>
+                    ALT KLASÖRLER
+                  </Text>
+                  <View style={[styles.blockCount, { backgroundColor: palette.surfaceSubtle }]}>
+                    <Text style={[styles.blockCountText, { color: palette.muted }]}>
+                      {childFolders.length}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.notesGrid}>
+                  {childFolders.map((nb) => renderFolderCard(nb, 'child'))}
+                </View>
+              </View>
+            ) : null}
+
+            {folderSectionNotes.length === 0 ? (
+              hasActiveFilters ? (
+                <EmptyState
+                  icon={<Search size={24} color={palette.accent} />}
+                  title="Eşleşen not bulunamadı"
+                  description="Bu bölümde arama veya renk filtresine uyan not yok."
+                  accent={palette.accent}
+                  action={
+                    <AppButton
+                      title="Filtreleri Temizle"
+                      variant="soft"
+                      size="sm"
+                      onPress={clearFilters}
+                      icon={<RotateCcw size={15} color={colors.primary} />}
+                    />
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<FolderOpen size={26} color={palette.accent} />}
+                  title="Bu bölüm henüz boş"
+                  description="Yeni bir not eklemek için dokunun"
+                  accent={palette.accent}
+                  action={
+                    <AppButton
+                      title="Bu Bölüme Not Ekle"
+                      size="sm"
+                      onPress={() => handleQuickCreateNote('folder')}
+                      icon={<Plus size={16} color="#FFFFFF" />}
+                    />
+                  }
+                />
+              )
+            ) : (
+              <View style={viewDensity === 'grid' ? styles.notesGrid : styles.notesColumn}>
+                {folderSectionNotes.map((n) => renderNoteCard(n, 'folder'))}
+              </View>
+            )}
+          </>
         ) : null}
       </ScrollView>
-
       {/* Note Long-Press Action Sheet */}
       <Modal
         visible={!!noteOptionsTarget}
@@ -3226,17 +3807,66 @@ export default function NotesScreen() {
       >
         <Pressable style={styles.sheetOverlay} onPress={() => setNoteOptionsTarget(null)}>
           <View
+            onStartShouldSetResponder={() => true}
             style={[
               styles.bottomSheet,
-              { backgroundColor: palette.surface, borderColor: palette.border },
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                paddingBottom: Math.max(insets.bottom, 20) + 12,
+              },
             ]}
           >
             <View style={styles.sheetHandle} />
-            <Text style={[styles.sheetTitle, { color: palette.text }]} numberOfLines={1}>
-              {noteOptionsTarget?.isPassword
-                ? noteOptionsTarget.accountName || noteOptionsTarget.title
-                : noteOptionsTarget?.title || 'İsimsiz Not'}
-            </Text>
+
+            <View style={styles.sheetHead}>
+              <IconTile
+                colors={
+                  noteOptionsTarget?.isPassword
+                    ? ['#4338ca', '#7c3aed']
+                    : [
+                        getNoteColor(noteOptionsTarget?.color).bg,
+                        `${getNoteColor(noteOptionsTarget?.color).bg}b3`,
+                      ]
+                }
+                size={40}
+                radius={13}
+              >
+                {noteOptionsTarget?.isPassword ? (
+                  <Lock size={18} color="#FFFFFF" />
+                ) : (
+                  <FileText size={18} color="#FFFFFF" />
+                )}
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.sheetTitle, { color: palette.text }]} numberOfLines={1}>
+                  {noteOptionsTarget?.isPassword
+                    ? noteOptionsTarget.accountName || noteOptionsTarget.title
+                    : noteOptionsTarget?.title || 'İsimsiz Not'}
+                </Text>
+                <Text style={[styles.sheetSub, { color: palette.muted }]} numberOfLines={1}>
+                  {noteOptionsTarget?.isPassword
+                    ? `Şifre kaydı${
+                        noteOptionsTarget.passwordCategory
+                          ? ` • ${noteOptionsTarget.passwordCategory}`
+                          : ''
+                      }`
+                    : `Not${noteOptionsTarget?.pinned ? ' • Sabitlenmiş' : ''}${
+                        noteOptionsTarget?.updatedAt
+                          ? ` • ${formatShortDate(noteOptionsTarget.updatedAt)}`
+                          : ''
+                      }`}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setNoteOptionsTarget(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+              >
+                <X size={17} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
 
             {noteOptionsTarget && !noteOptionsTarget.isPassword ? (
               <>
@@ -3248,11 +3878,18 @@ export default function NotesScreen() {
                     handleTogglePin(target);
                   }}
                 >
-                  {noteOptionsTarget.pinned ? (
-                    <PinOff size={18} color={palette.amber} />
-                  ) : (
-                    <Pin size={18} color={palette.amber} />
-                  )}
+                  <View
+                    style={[
+                      styles.sheetItemIcon,
+                      { backgroundColor: isDark ? 'rgba(245,158,11,0.16)' : '#FEF3C7' },
+                    ]}
+                  >
+                    {noteOptionsTarget.pinned ? (
+                      <PinOff size={17} color={palette.amber} />
+                    ) : (
+                      <Pin size={17} color={palette.amber} />
+                    )}
+                  </View>
                   <Text style={[styles.sheetItemText, { color: palette.text }]}>
                     {noteOptionsTarget.pinned ? 'Sabitlemeyi Kaldır' : 'Başa Sabitle'}
                   </Text>
@@ -3266,7 +3903,14 @@ export default function NotesScreen() {
                     setColorPickerTargetId(id);
                   }}
                 >
-                  <Palette size={18} color={palette.accentText} />
+                  <View
+                    style={[
+                      styles.sheetItemIcon,
+                      { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' },
+                    ]}
+                  >
+                    <Palette size={17} color={palette.accentText} />
+                  </View>
                   <Text style={[styles.sheetItemText, { color: palette.text }]}>
                     Renk Değiştir
                   </Text>
@@ -3280,7 +3924,14 @@ export default function NotesScreen() {
                     setMoveTargetNote(target);
                   }}
                 >
-                  <Folder size={18} color="#3B82F6" />
+                  <View
+                    style={[
+                      styles.sheetItemIcon,
+                      { backgroundColor: isDark ? 'rgba(59,130,246,0.18)' : '#EFF6FF' },
+                    ]}
+                  >
+                    <Folder size={17} color="#3B82F6" />
+                  </View>
                   <Text style={[styles.sheetItemText, { color: palette.text }]}>
                     Klasöre Taşı
                   </Text>
@@ -3294,7 +3945,14 @@ export default function NotesScreen() {
                     handleDuplicateNote(target);
                   }}
                 >
-                  <Copy size={18} color={palette.emerald} />
+                  <View
+                    style={[
+                      styles.sheetItemIcon,
+                      { backgroundColor: isDark ? 'rgba(16,185,129,0.16)' : '#ECFDF5' },
+                    ]}
+                  >
+                    <Copy size={17} color={palette.emerald} />
+                  </View>
                   <Text style={[styles.sheetItemText, { color: palette.text }]}>Kopyala</Text>
                 </TouchableOpacity>
               </>
@@ -3308,7 +3966,14 @@ export default function NotesScreen() {
                     openEditPasswordModal(target);
                   }}
                 >
-                  <Edit3 size={18} color={palette.indigo} />
+                  <View
+                    style={[
+                      styles.sheetItemIcon,
+                      { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' },
+                    ]}
+                  >
+                    <Edit3 size={17} color={palette.indigo} />
+                  </View>
                   <Text style={[styles.sheetItemText, { color: palette.text }]}>Düzenle</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -3319,7 +3984,14 @@ export default function NotesScreen() {
                     setMoveTargetNote(target);
                   }}
                 >
-                  <Users size={18} color={palette.accentText} />
+                  <View
+                    style={[
+                      styles.sheetItemIcon,
+                      { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' },
+                    ]}
+                  >
+                    <Users size={17} color={palette.accentText} />
+                  </View>
                   <Text style={[styles.sheetItemText, { color: palette.text }]}>
                     Kişiye / Klasöre Taşı
                   </Text>
@@ -3335,7 +4007,14 @@ export default function NotesScreen() {
                 if (id) handleDeleteNote(id);
               }}
             >
-              <Trash2 size={18} color={palette.danger} />
+              <View
+                style={[
+                  styles.sheetItemIcon,
+                  { backgroundColor: isDark ? 'rgba(239,68,68,0.2)' : '#FEE2E2' },
+                ]}
+              >
+                <Trash2 size={17} color={palette.danger} />
+              </View>
               <Text style={[styles.sheetItemText, { color: palette.danger }]}>Sil</Text>
             </TouchableOpacity>
           </View>
@@ -3351,15 +4030,73 @@ export default function NotesScreen() {
       >
         <Pressable style={styles.sheetOverlay} onPress={() => setFolderOptionsTarget(null)}>
           <View
+            onStartShouldSetResponder={() => true}
             style={[
               styles.bottomSheet,
-              { backgroundColor: palette.surface, borderColor: palette.border },
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                paddingBottom: Math.max(insets.bottom, 20) + 12,
+              },
             ]}
           >
             <View style={styles.sheetHandle} />
-            <Text style={[styles.sheetTitle, { color: palette.text }]}>
-              {folderOptionsTarget?.icon} {folderOptionsTarget?.title}
-            </Text>
+
+            <View style={styles.sheetHead}>
+              <IconTile
+                colors={[
+                  folderOptionsTarget?.color || FOLDER_COLORS[0],
+                  `${folderOptionsTarget?.color || FOLDER_COLORS[0]}b3`,
+                ]}
+                size={40}
+                radius={13}
+              >
+                <Text style={{ fontSize: 19 }}>{folderOptionsTarget?.icon || '📁'}</Text>
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.sheetTitle, { color: palette.text }]} numberOfLines={1}>
+                  {folderOptionsTarget?.title}
+                </Text>
+                <Text style={[styles.sheetSub, { color: palette.muted }]}>
+                  Klasör seçenekleri
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setFolderOptionsTarget(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+              >
+                <X size={17} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.sheetItem, { backgroundColor: palette.surfaceSubtle }]}
+              onPress={() => {
+                const nb = folderOptionsTarget;
+                setFolderOptionsTarget(null);
+                if (nb) {
+                  openNewFolder(
+                    resolveNotebookScope(nb),
+                    nb.id,
+                    nb.color || FOLDER_COLORS[0]
+                  );
+                }
+              }}
+            >
+              <View
+                style={[
+                  styles.sheetItemIcon,
+                  { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' },
+                ]}
+              >
+                <FolderPlus size={17} color={palette.accentText} />
+              </View>
+              <Text style={[styles.sheetItemText, { color: palette.text }]}>
+                Alt Klasör Ekle
+              </Text>
+            </TouchableOpacity>
 
             <TouchableOpacity
               style={[styles.sheetItem, { backgroundColor: palette.surfaceSubtle }]}
@@ -3373,12 +4110,20 @@ export default function NotesScreen() {
                     icon: nb.icon || '📁',
                     color: nb.color || FOLDER_COLORS[0],
                     ownerScope: resolveNotebookScope(nb),
+                    parentId: nb.parentId || 'root',
                   });
                   setIsFolderModalOpen(true);
                 }
               }}
             >
-              <Edit3 size={18} color={palette.accentText} />
+              <View
+                style={[
+                  styles.sheetItemIcon,
+                  { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' },
+                ]}
+              >
+                <Edit3 size={17} color={palette.accentText} />
+              </View>
               <Text style={[styles.sheetItemText, { color: palette.text }]}>
                 Klasörü Düzenle
               </Text>
@@ -3392,7 +4137,14 @@ export default function NotesScreen() {
                 if (nb) handleDeleteFolder(nb);
               }}
             >
-              <Trash2 size={18} color={palette.danger} />
+              <View
+                style={[
+                  styles.sheetItemIcon,
+                  { backgroundColor: isDark ? 'rgba(239,68,68,0.2)' : '#FEE2E2' },
+                ]}
+              >
+                <Trash2 size={17} color={palette.danger} />
+              </View>
               <Text style={[styles.sheetItemText, { color: palette.danger }]}>Klasörü Sil</Text>
             </TouchableOpacity>
           </View>
@@ -3408,15 +4160,46 @@ export default function NotesScreen() {
       >
         <Pressable style={styles.sheetOverlay} onPress={() => setSectionOptionsTarget(null)}>
           <View
+            onStartShouldSetResponder={() => true}
             style={[
               styles.bottomSheet,
-              { backgroundColor: palette.surface, borderColor: palette.border },
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                paddingBottom: Math.max(insets.bottom, 20) + 12,
+              },
             ]}
           >
             <View style={styles.sheetHandle} />
-            <Text style={[styles.sheetTitle, { color: palette.text }]}>
-              {sectionOptionsTarget?.title}
-            </Text>
+
+            <View style={styles.sheetHead}>
+              <IconTile
+                colors={[
+                  sectionOptionsTarget?.color || FOLDER_COLORS[0],
+                  `${sectionOptionsTarget?.color || FOLDER_COLORS[0]}b3`,
+                ]}
+                size={40}
+                radius={13}
+              >
+                <Layers size={18} color="#FFFFFF" />
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.sheetTitle, { color: palette.text }]} numberOfLines={1}>
+                  {sectionOptionsTarget?.title}
+                </Text>
+                <Text style={[styles.sheetSub, { color: palette.muted }]}>
+                  Bölüm seçenekleri
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setSectionOptionsTarget(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
+                style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
+              >
+                <X size={17} color={palette.muted} />
+              </TouchableOpacity>
+            </View>
 
             <TouchableOpacity
               style={[styles.sheetItem, { backgroundColor: palette.surfaceSubtle }]}
@@ -3430,7 +4213,14 @@ export default function NotesScreen() {
                 }
               }}
             >
-              <Edit3 size={18} color={palette.accentText} />
+              <View
+                style={[
+                  styles.sheetItemIcon,
+                  { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' },
+                ]}
+              >
+                <Edit3 size={17} color={palette.accentText} />
+              </View>
               <Text style={[styles.sheetItemText, { color: palette.text }]}>Bölümü Düzenle</Text>
             </TouchableOpacity>
 
@@ -3442,7 +4232,14 @@ export default function NotesScreen() {
                 if (sec) handleDeleteSection(sec);
               }}
             >
-              <Trash2 size={18} color={palette.danger} />
+              <View
+                style={[
+                  styles.sheetItemIcon,
+                  { backgroundColor: isDark ? 'rgba(239,68,68,0.2)' : '#FEE2E2' },
+                ]}
+              >
+                <Trash2 size={17} color={palette.danger} />
+              </View>
               <Text style={[styles.sheetItemText, { color: palette.danger }]}>Bölümü Sil</Text>
             </TouchableOpacity>
           </View>
@@ -3458,70 +4255,115 @@ export default function NotesScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalGrip, { backgroundColor: palette.border }]} />
             <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
-              <Text style={[styles.modalTitle, { color: palette.text }]}>Kişiye / Klasöre Taşı</Text>
+              <IconTile colors={['#3b82f6', '#4f46e5']} size={40} radius={13}>
+                <Folder size={19} color="#FFFFFF" />
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>Kişiye / Klasöre Taşı</Text>
+                <Text style={[styles.modalSub, { color: palette.muted }]} numberOfLines={1}>
+                  {moveTargetNote?.isPassword
+                    ? moveTargetNote.accountName || moveTargetNote.title
+                    : moveTargetNote?.title || 'İsimsiz Not'}
+                </Text>
+              </View>
               <TouchableOpacity
                 onPress={() => setMoveTargetNote(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
                 style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
               >
                 <X size={18} color={palette.muted} />
               </TouchableOpacity>
             </View>
-            <ScrollView contentContainerStyle={styles.modalBody}>
-              <Text style={[styles.blockLabel, { color: palette.muted }]}>KİŞİYE AKTAR</Text>
-              <View style={styles.emojiRow}>
-                {familyMembers.map((m) => (
-                  <TouchableOpacity
-                    key={m.id}
-                    onPress={() => handleAssignToMemberScope(m.id)}
-                    style={[
-                      styles.colorFilterChip,
-                      { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-                    ]}
-                  >
-                    <Text style={[styles.colorFilterText, { color: palette.text }]}>
-                      {m.name}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-                <TouchableOpacity
-                  onPress={() => handleAssignToMemberScope('shared')}
-                  style={[
-                    styles.colorFilterChip,
-                    { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-                  ]}
-                >
-                  <Text style={[styles.colorFilterText, { color: palette.accentText }]}>
-                    🏠 Ortak
-                  </Text>
-                </TouchableOpacity>
-              </View>
 
-              {scopedNotebooks.map((nb) => (
-                <View key={nb.id} style={{ gap: 6, marginTop: 6 }}>
-                  <Text style={[styles.blockLabel, { color: palette.muted }]}>
-                    {nb.icon || '📁'} {nb.title}
-                  </Text>
-                  {(nb.sections?.length
-                    ? nb.sections
-                    : [{ id: 'default', title: 'Genel', color: '#7C3AED', order: 0 }]
-                  ).map((sec) => (
-                    <TouchableOpacity
-                      key={sec.id}
-                      onPress={() => handleMoveNote(nb.id, sec.id, resolveNotebookScope(nb))}
-                      style={[
-                        styles.sheetItem,
-                        { backgroundColor: palette.surfaceSubtle, justifyContent: 'space-between' },
-                      ]}
-                    >
-                      <Text style={[styles.sheetItemText, { color: palette.text }]}>
-                        {sec.title}
+            <ScrollView
+              contentContainerStyle={[
+                styles.modalBody,
+                { paddingBottom: Math.max(insets.bottom, 20) + 20 },
+              ]}
+            >
+              <Text style={[styles.blockLabel, { color: palette.muted }]}>KİŞİYE AKTAR</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 1, paddingRight: 4 }}
+              >
+                {familyMembers.map((m) => (
+                  <Chip
+                    key={m.id}
+                    label={m.name}
+                    color={m.color || colors.primary}
+                    onPress={() => handleAssignToMemberScope(m.id)}
+                  />
+                ))}
+                <Chip
+                  label="🏠 Ortak"
+                  color={colors.primary}
+                  onPress={() => handleAssignToMemberScope('shared')}
+                />
+              </ScrollView>
+
+              {scopedNotebooks.length === 0 ? (
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: palette.muted }}>
+                  Henüz klasör yok
+                </Text>
+              ) : null}
+
+              {scopedNotebooks.map((nb) => {
+                const nbColor = nb.color || '#7C3AED';
+                return (
+                  <View key={nb.id} style={{ gap: 6, marginTop: 4 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View
+                        style={[
+                          styles.moveFolderIcon,
+                          {
+                            backgroundColor: isDark ? `${nbColor}26` : `${nbColor}16`,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 12 }}>{nb.icon || '📁'}</Text>
+                      </View>
+                      <Text style={[styles.blockLabel, { color: palette.muted }]} numberOfLines={1}>
+                        {nb.title}
                       </Text>
-                      <ChevronRight size={16} color={palette.muted} />
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              ))}
+                    </View>
+                    {(nb.sections?.length
+                      ? nb.sections
+                      : [{ id: 'default', title: 'Genel', color: '#7C3AED', order: 0 }]
+                    ).map((sec) => (
+                      <TouchableOpacity
+                        key={sec.id}
+                        activeOpacity={0.8}
+                        onPress={() => handleMoveNote(nb.id, sec.id, resolveNotebookScope(nb))}
+                        style={[
+                          styles.sheetItem,
+                          { backgroundColor: palette.surfaceSubtle },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.sheetItemIcon,
+                            {
+                              backgroundColor: isDark
+                                ? `${sec.color || nbColor}26`
+                                : `${sec.color || nbColor}16`,
+                            },
+                          ]}
+                        >
+                          <Layers size={15} color={sec.color || nbColor} />
+                        </View>
+                        <Text style={[styles.sheetItemText, { color: palette.text, flex: 1 }]}>
+                          {sec.title}
+                        </Text>
+                        <ChevronRight size={16} color={palette.muted} />
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                );
+              })}
             </ScrollView>
           </View>
         </View>
@@ -3539,36 +4381,96 @@ export default function NotesScreen() {
           style={styles.modalBackdrop}
         >
           <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalGrip, { backgroundColor: palette.border }]} />
             <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
-              <Text style={[styles.modalTitle, { color: palette.text }]}>
-                {editingFolderId ? 'Klasörü Düzenle' : 'Yeni Klasör'}
-              </Text>
+              <IconTile colors={['#f59e0b', '#ea580c']} size={40} radius={13}>
+                <FolderPlus size={19} color="#FFFFFF" />
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>
+                  {editingFolderId ? 'Klasörü Düzenle' : 'Yeni Klasör'}
+                </Text>
+                <Text style={[styles.modalSub, { color: palette.muted }]} numberOfLines={1}>
+                  {editingFolderId
+                    ? 'Klasör bilgilerini güncelle'
+                    : 'Notlarını düzenlemek için yeni bir grup'}
+                </Text>
+              </View>
               <TouchableOpacity
                 onPress={() => setIsFolderModalOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
                 style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
               >
                 <X size={18} color={palette.muted} />
               </TouchableOpacity>
             </View>
+
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.modalBody}
+              contentContainerStyle={[
+                styles.modalBody,
+                { paddingBottom: Math.max(insets.bottom, 20) + 20 },
+              ]}
             >
-              <Text style={[styles.blockLabel, { color: palette.muted }]}>KLASÖR ADI</Text>
-              <TextInput
+              <TextField
+                label="KLASÖR ADI"
                 value={folderForm.title}
                 onChangeText={(t) => setFolderForm((p) => ({ ...p, title: t }))}
                 placeholder="Örn: Ev İşleri, Fikirler, Seyahat..."
-                placeholderTextColor={palette.subtle}
-                style={[
-                  styles.inputBox,
-                  {
-                    backgroundColor: palette.surfaceSubtle,
-                    borderColor: palette.border,
-                    color: palette.text,
-                  },
-                ]}
+                icon={<Folder size={16} color={palette.muted} />}
               />
+
+              <Text style={[styles.blockLabel, { color: palette.muted }]}>ÜST KLASÖR</Text>
+              <View style={styles.emojiRow}>
+                <TouchableOpacity
+                  onPress={() => setFolderForm((p) => ({ ...p, parentId: 'root' }))}
+                  style={[
+                    styles.colorFilterChip,
+                    {
+                      backgroundColor:
+                        folderForm.parentId === 'root' ? palette.accent : palette.surfaceSubtle,
+                      borderColor:
+                        folderForm.parentId === 'root' ? palette.accent : palette.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.colorFilterText,
+                      { color: folderForm.parentId === 'root' ? '#FFFFFF' : palette.text },
+                    ]}
+                  >
+                    🏠 Kök
+                  </Text>
+                </TouchableOpacity>
+                {parentFolderOptions.map((nb) => {
+                  const selected = folderForm.parentId === nb.id;
+                  return (
+                    <TouchableOpacity
+                      key={nb.id}
+                      onPress={() => setFolderForm((p) => ({ ...p, parentId: nb.id }))}
+                      style={[
+                        styles.colorFilterChip,
+                        {
+                          backgroundColor: selected ? palette.accent : palette.surfaceSubtle,
+                          borderColor: selected ? palette.accent : palette.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.colorFilterText,
+                          { color: selected ? '#FFFFFF' : palette.text },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {nb.icon || '📁'} {nb.title}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
               <Text style={[styles.blockLabel, { color: palette.muted }]}>SİMGE</Text>
               <View style={styles.emojiRow}>
@@ -3581,9 +4483,7 @@ export default function NotesScreen() {
                       style={[
                         styles.emojiBtn,
                         {
-                          backgroundColor: selected
-                            ? palette.accentLight
-                            : palette.surfaceSubtle,
+                          backgroundColor: selected ? palette.accentLight : palette.surfaceSubtle,
                           borderColor: selected ? palette.accent : palette.border,
                         },
                       ]}
@@ -3659,8 +4559,7 @@ export default function NotesScreen() {
                     style={[
                       styles.colorFilterText,
                       {
-                        color:
-                          folderForm.ownerScope === 'shared' ? '#FFFFFF' : palette.text,
+                        color: folderForm.ownerScope === 'shared' ? '#FFFFFF' : palette.text,
                       },
                     ]}
                   >
@@ -3669,15 +4568,12 @@ export default function NotesScreen() {
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity
+              <AppButton
+                title={editingFolderId ? 'Kaydet' : 'Klasör Oluştur'}
                 onPress={handleSaveFolder}
-                style={[styles.primaryModalBtn, { backgroundColor: palette.accent }]}
-              >
-                <Check size={18} color="#FFFFFF" />
-                <Text style={styles.primaryModalBtnText}>
-                  {editingFolderId ? 'Kaydet' : 'Klasör Oluştur'}
-                </Text>
-              </TouchableOpacity>
+                icon={<Check size={18} color="#FFFFFF" />}
+                style={{ marginTop: 6 }}
+              />
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -3695,43 +4591,73 @@ export default function NotesScreen() {
           style={styles.modalBackdrop}
         >
           <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalGrip, { backgroundColor: palette.border }]} />
             <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
-              <Text style={[styles.modalTitle, { color: palette.text }]}>
-                {editingSection ? 'Bölümü Düzenle' : 'Yeni Bölüm'}
-              </Text>
+              <IconTile colors={['#6366f1', '#4f46e5']} size={40} radius={13}>
+                <Layers size={19} color="#FFFFFF" />
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>
+                  {editingSection ? 'Bölümü Düzenle' : 'Yeni Bölüm'}
+                </Text>
+                <Text style={[styles.modalSub, { color: palette.muted }]} numberOfLines={1}>
+                  {activeFolder ? `${activeFolder.icon || '📁'} ${activeFolder.title}` : 'Klasör bölümü'}
+                </Text>
+              </View>
               <TouchableOpacity
                 onPress={() => setIsSectionModalOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
                 style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
               >
                 <X size={18} color={palette.muted} />
               </TouchableOpacity>
             </View>
+
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.modalBody}
+              contentContainerStyle={[
+                styles.modalBody,
+                { paddingBottom: Math.max(insets.bottom, 20) + 20 },
+              ]}
             >
-              <Text style={[styles.blockLabel, { color: palette.muted }]}>BÖLÜM ADI</Text>
-              <TextInput
+              <TextField
+                label="BÖLÜM ADI"
                 value={sectionForm.title}
                 onChangeText={(t) => setSectionForm((p) => ({ ...p, title: t }))}
                 placeholder="Örn: Yapılacaklar, Tarifler, Belgeler..."
-                placeholderTextColor={palette.subtle}
-                style={[
-                  styles.inputBox,
-                  {
-                    backgroundColor: palette.surfaceSubtle,
-                    borderColor: palette.border,
-                    color: palette.text,
-                  },
-                ]}
+                icon={<Layers size={16} color={palette.muted} />}
               />
-              <TouchableOpacity
+
+              <Text style={[styles.blockLabel, { color: palette.muted }]}>RENK</Text>
+              <View style={styles.colorGrid}>
+                {FOLDER_COLORS.map((col) => {
+                  const selected = sectionForm.color === col;
+                  return (
+                    <TouchableOpacity
+                      key={col}
+                      onPress={() => setSectionForm((p) => ({ ...p, color: col }))}
+                      style={[
+                        styles.colorSwatch,
+                        {
+                          backgroundColor: col,
+                          borderWidth: selected ? 3 : 0,
+                          borderColor: palette.text,
+                        },
+                      ]}
+                    >
+                      {selected ? <Check size={15} color="#FFFFFF" /> : null}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <AppButton
+                title="Kaydet"
                 onPress={handleSaveSection}
-                style={[styles.primaryModalBtn, { backgroundColor: palette.accent }]}
-              >
-                <Check size={18} color="#FFFFFF" />
-                <Text style={styles.primaryModalBtnText}>Kaydet</Text>
-              </TouchableOpacity>
+                icon={<Check size={18} color="#FFFFFF" />}
+                style={{ marginTop: 6 }}
+              />
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -3749,41 +4675,95 @@ export default function NotesScreen() {
           style={styles.modalBackdrop}
         >
           <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalGrip, { backgroundColor: palette.border }]} />
             <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
-              <Text style={[styles.modalTitle, { color: palette.text }]}>Yeni Alt Bölüm</Text>
+              <IconTile colors={['#8b5cf6', '#6d28d9']} size={40} radius={13}>
+                <FolderOpen size={19} color="#FFFFFF" />
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>Yeni Alt Bölüm</Text>
+                <Text style={[styles.modalSub, { color: palette.muted }]} numberOfLines={1}>
+                  {activeSection?.title
+                    ? `${activeSection.title} bölümüne eklenir`
+                    : 'Bölüm altında yeni bir grup'}
+                </Text>
+              </View>
               <TouchableOpacity
                 onPress={() => setIsSubSectionModalOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
                 style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
               >
                 <X size={18} color={palette.muted} />
               </TouchableOpacity>
             </View>
+
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.modalBody}
+              contentContainerStyle={[
+                styles.modalBody,
+                { paddingBottom: Math.max(insets.bottom, 20) + 20 },
+              ]}
             >
-              <Text style={[styles.blockLabel, { color: palette.muted }]}>ALT BÖLÜM ADI</Text>
-              <TextInput
+              <TextField
+                label="ALT BÖLÜM ADI"
                 value={subSectionForm.title}
                 onChangeText={(t) => setSubSectionForm((p) => ({ ...p, title: t }))}
                 placeholder="Örn: Yazlık Planı, Garanti Belgeleri..."
-                placeholderTextColor={palette.subtle}
-                style={[
-                  styles.inputBox,
-                  {
-                    backgroundColor: palette.surfaceSubtle,
-                    borderColor: palette.border,
-                    color: palette.text,
-                  },
-                ]}
+                icon={<FolderOpen size={16} color={palette.muted} />}
               />
-              <TouchableOpacity
+
+              <Text style={[styles.blockLabel, { color: palette.muted }]}>SİMGE</Text>
+              <View style={styles.emojiRow}>
+                {FOLDER_ICONS.map((ic) => {
+                  const selected = subSectionForm.icon === ic;
+                  return (
+                    <TouchableOpacity
+                      key={ic}
+                      onPress={() => setSubSectionForm((p) => ({ ...p, icon: ic }))}
+                      style={[
+                        styles.emojiBtn,
+                        {
+                          backgroundColor: selected ? palette.accentLight : palette.surfaceSubtle,
+                          borderColor: selected ? palette.accent : palette.border,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 18 }}>{ic}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={[styles.blockLabel, { color: palette.muted }]}>RENK</Text>
+              <View style={styles.colorGrid}>
+                {FOLDER_COLORS.map((col) => {
+                  const selected = subSectionForm.color === col;
+                  return (
+                    <TouchableOpacity
+                      key={col}
+                      onPress={() => setSubSectionForm((p) => ({ ...p, color: col }))}
+                      style={[
+                        styles.colorSwatch,
+                        {
+                          backgroundColor: col,
+                          borderWidth: selected ? 3 : 0,
+                          borderColor: palette.text,
+                        },
+                      ]}
+                    >
+                      {selected ? <Check size={15} color="#FFFFFF" /> : null}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <AppButton
+                title="Oluştur"
                 onPress={handleSaveSubSection}
-                style={[styles.primaryModalBtn, { backgroundColor: palette.accent }]}
-              >
-                <Check size={18} color="#FFFFFF" />
-                <Text style={styles.primaryModalBtnText}>Oluştur</Text>
-              </TouchableOpacity>
+                icon={<Check size={18} color="#FFFFFF" />}
+                style={{ marginTop: 6 }}
+              />
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -3801,30 +4781,49 @@ export default function NotesScreen() {
           style={styles.modalBackdrop}
         >
           <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalGrip, { backgroundColor: palette.border }]} />
             <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
-              <Text style={[styles.modalTitle, { color: palette.text }]}>
-                {editingPasswordId ? 'Şifreyi Düzenle' : 'Yeni Şifre Kaydı'}
-              </Text>
+              <IconTile colors={['#4338ca', '#7c3aed']} size={40} radius={13}>
+                <ShieldCheck size={19} color="#FFFFFF" />
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>
+                  {editingPasswordId ? 'Şifreyi Düzenle' : 'Yeni Şifre Kaydı'}
+                </Text>
+                <Text style={[styles.modalSub, { color: palette.muted }]} numberOfLines={1}>
+                  {editingPasswordId
+                    ? 'Hesap bilgilerini güncelle'
+                    : 'Güvenli kasanıza yeni bir hesap ekleyin'}
+                </Text>
+              </View>
               <TouchableOpacity
                 onPress={() => setIsPasswordModalOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
                 style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
               >
                 <X size={18} color={palette.muted} />
               </TouchableOpacity>
             </View>
+
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.modalBody}
+              contentContainerStyle={[
+                styles.modalBody,
+                { paddingBottom: Math.max(insets.bottom, 20) + 20 },
+              ]}
             >
               {!editingPasswordId ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
+                  contentContainerStyle={{ gap: 8, paddingVertical: 1, paddingRight: 4 }}
                 >
                   {passwordTemplates.map((tpl) => (
-                    <TouchableOpacity
+                    <Chip
                       key={tpl.id}
+                      label={tpl.label}
+                      color={palette.indigo}
                       onPress={() =>
                         setPasswordForm((p) => ({
                           ...p,
@@ -3832,126 +4831,96 @@ export default function NotesScreen() {
                           category: tpl.cat,
                         }))
                       }
-                      style={[
-                        styles.colorFilterChip,
-                        { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-                      ]}
-                    >
-                      <Text style={[styles.colorFilterText, { color: palette.text }]}>
-                        {tpl.label}
-                      </Text>
-                    </TouchableOpacity>
+                    />
                   ))}
                 </ScrollView>
               ) : null}
 
-              <Text style={[styles.blockLabel, { color: palette.muted }]}>HESAP / PLATFORM</Text>
-              <View
-                style={[
-                  styles.vaultInputWrap,
-                  { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-                ]}
-              >
-                <Globe size={16} color={palette.indigo} />
-                <TextInput
-                  value={passwordForm.accountName}
-                  onChangeText={(t) => setPasswordForm((p) => ({ ...p, accountName: t }))}
-                  placeholder="Örn: Ev Wi-Fi, Netflix, Ziraat Bankası..."
-                  placeholderTextColor={palette.subtle}
-                  style={[styles.vaultInputInner, { color: palette.text }]}
-                />
-              </View>
+              <TextField
+                label="HESAP / PLATFORM"
+                value={passwordForm.accountName}
+                onChangeText={(t) => setPasswordForm((p) => ({ ...p, accountName: t }))}
+                placeholder="Örn: Ev Wi-Fi, Netflix, Ziraat Bankası..."
+                icon={<Globe size={16} color={palette.indigo} />}
+              />
 
-              <Text style={[styles.blockLabel, { color: palette.muted }]}>
-                KULLANICI ADI / E-POSTA
-              </Text>
-              <View
-                style={[
-                  styles.vaultInputWrap,
-                  { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-                ]}
-              >
-                <Users size={16} color={palette.muted} />
-                <TextInput
-                  value={passwordForm.username}
-                  onChangeText={(t) => setPasswordForm((p) => ({ ...p, username: t }))}
-                  placeholder="ornek@email.com veya kullanıcı adı"
-                  placeholderTextColor={palette.subtle}
-                  autoCapitalize="none"
-                  style={[styles.vaultInputInner, { color: palette.text }]}
-                />
-              </View>
+              <TextField
+                label="KULLANICI ADI / E-POSTA"
+                value={passwordForm.username}
+                onChangeText={(t) => setPasswordForm((p) => ({ ...p, username: t }))}
+                placeholder="ornek@email.com veya kullanıcı adı"
+                autoCapitalize="none"
+                icon={<Users size={16} color={palette.muted} />}
+              />
 
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={[styles.blockLabel, { color: palette.muted }]}>ŞİFRE</Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    generateStrongPassword();
-                    setShowModalPassword(true);
+              <View style={{ gap: 7 }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
                   }}
-                  style={[styles.generateChip, { backgroundColor: `${palette.indigo}18` }]}
                 >
-                  <Dices size={13} color={palette.indigo} />
-                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: palette.indigo }}>
-                    Güçlü Şifre Üret
+                  <Text style={[styles.blockLabel, { color: palette.muted, marginLeft: 2 }]}>
+                    ŞİFRE
                   </Text>
-                </TouchableOpacity>
-              </View>
+                  <TouchableOpacity
+                    onPress={() => {
+                      generateStrongPassword();
+                      setShowModalPassword(true);
+                    }}
+                    style={[styles.generateChip, { backgroundColor: `${palette.indigo}18` }]}
+                  >
+                    <Dices size={13} color={palette.indigo} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: palette.indigo }}>
+                      Güçlü Şifre Üret
+                    </Text>
+                  </TouchableOpacity>
+                </View>
 
-              <View
-                style={[
-                  styles.vaultInputWrap,
-                  { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
-                ]}
-              >
-                <Lock size={16} color={palette.indigo} />
-                <TextInput
+                <TextField
                   value={passwordForm.password}
                   onChangeText={(t) => setPasswordForm((p) => ({ ...p, password: t }))}
                   placeholder="Şifrenizi yazın veya üretin"
-                  placeholderTextColor={palette.subtle}
                   autoCapitalize="none"
                   secureTextEntry={!showModalPassword}
-                  style={[styles.vaultInputInner, { color: palette.text }]}
+                  icon={<Lock size={16} color={palette.indigo} />}
+                  right={
+                    <TouchableOpacity
+                      onPress={() => setShowModalPassword((v) => !v)}
+                      hitSlop={8}
+                      accessibilityLabel={showModalPassword ? 'Şifreyi gizle' : 'Şifreyi göster'}
+                    >
+                      {showModalPassword ? (
+                        <EyeOff size={17} color={palette.muted} />
+                      ) : (
+                        <Eye size={17} color={palette.muted} />
+                      )}
+                    </TouchableOpacity>
+                  }
                 />
-                <TouchableOpacity
-                  onPress={() => setShowModalPassword((v) => !v)}
-                  hitSlop={8}
-                >
-                  {showModalPassword ? (
-                    <EyeOff size={17} color={palette.muted} />
-                  ) : (
-                    <Eye size={17} color={palette.muted} />
-                  )}
-                </TouchableOpacity>
               </View>
 
-              {passwordForm.password.length > 0 ? (() => {
-                const st = getPasswordStrength(passwordForm.password);
-                return (
-                  <View style={styles.strengthRow}>
-                    <View
-                      style={[
-                        styles.strengthTrack,
-                        { backgroundColor: palette.surfaceSubtle },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.strengthFill,
-                          {
-                            backgroundColor: st.color,
-                            width: `${Math.round(st.ratio * 100)}%`,
-                          },
-                        ]}
-                      />
-                    </View>
-                    <Text style={[styles.strengthLabel, { color: st.color }]}>
-                      {st.label}
-                    </Text>
-                  </View>
-                );
-              })() : null}
+              {passwordForm.password.length > 0
+                ? (() => {
+                    const st = getPasswordStrength(passwordForm.password);
+                    return (
+                      <View style={styles.strengthRow}>
+                        <View style={{ flex: 1 }}>
+                          <ProgressBar
+                            value={Math.round(st.ratio * 100)}
+                            color={st.color}
+                            height={7}
+                          />
+                        </View>
+                        <Text style={[styles.strengthLabel, { color: st.color }]}>
+                          {st.label}
+                        </Text>
+                      </View>
+                    );
+                  })()
+                : null}
 
               <Text style={[styles.blockLabel, { color: palette.muted }]}>KATEGORİ</Text>
               <View style={styles.emojiRow}>
@@ -3990,34 +4959,32 @@ export default function NotesScreen() {
                 )}
               </View>
 
-              <Text style={[styles.blockLabel, { color: palette.muted }]}>NOT (İSTEĞE BAĞLI)</Text>
+              <Text style={[styles.blockLabel, { color: palette.muted }]}>
+                NOT (İSTEĞE BAĞLI)
+              </Text>
               <TextInput
                 value={passwordForm.notes}
                 onChangeText={(t) => setPasswordForm((p) => ({ ...p, notes: t }))}
                 placeholder="Ek bilgi veya kurtarma kodu..."
                 placeholderTextColor={palette.subtle}
                 multiline
+                textAlignVertical="top"
                 style={[
-                  styles.inputBox,
+                  styles.textArea,
                   {
-                    height: 80,
-                    paddingTop: 12,
-                    backgroundColor: palette.surfaceSubtle,
-                    borderColor: palette.border,
+                    backgroundColor: palette.inputBg,
+                    borderColor: palette.inputBorder,
                     color: palette.text,
                   },
                 ]}
               />
 
-              <TouchableOpacity
+              <AppButton
+                title={editingPasswordId ? 'Şifreyi Güncelle' : 'Kasaya Kaydet'}
                 onPress={handleSavePassword}
-                style={[styles.primaryModalBtn, { backgroundColor: palette.indigo }]}
-              >
-                <Check size={18} color="#FFFFFF" />
-                <Text style={styles.primaryModalBtnText}>
-                  {editingPasswordId ? 'Şifreyi Güncelle' : 'Kasaya Kaydet'}
-                </Text>
-              </TouchableOpacity>
+                icon={<Check size={18} color="#FFFFFF" />}
+                style={{ marginTop: 6 }}
+              />
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -4035,49 +5002,55 @@ export default function NotesScreen() {
           style={styles.modalBackdrop}
         >
           <View style={[styles.modalSheet, { backgroundColor: palette.surface }]}>
+            <View style={[styles.modalGrip, { backgroundColor: palette.border }]} />
             <View style={[styles.modalHeader, { borderBottomColor: palette.border }]}>
-              <Text style={[styles.modalTitle, { color: palette.text }]}>Hızlı Şablonlar</Text>
+              <IconTile colors={['#0ea5e9', '#4f46e5']} size={40} radius={13}>
+                <Edit3 size={19} color="#FFFFFF" />
+              </IconTile>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>Hızlı Şablonlar</Text>
+                <Text style={[styles.modalSub, { color: palette.muted }]} numberOfLines={1}>
+                  Şifre eklerken kullanılan kısayollar
+                </Text>
+              </View>
               <TouchableOpacity
                 onPress={() => setIsEditTemplatesOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
                 style={[styles.closeCircle, { backgroundColor: palette.surfaceSubtle }]}
               >
                 <X size={18} color={palette.muted} />
               </TouchableOpacity>
             </View>
+
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.modalBody}
+              contentContainerStyle={[
+                styles.modalBody,
+                { paddingBottom: Math.max(insets.bottom, 20) + 20 },
+              ]}
             >
-              <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                 <TextInput
                   value={newTplEmoji}
                   onChangeText={setNewTplEmoji}
                   style={[
-                    styles.inputBox,
+                    styles.emojiInput,
                     {
-                      width: 54,
-                      textAlign: 'center',
-                      backgroundColor: palette.surfaceSubtle,
-                      borderColor: palette.border,
+                      backgroundColor: palette.inputBg,
+                      borderColor: palette.inputBorder,
                       color: palette.text,
                     },
                   ]}
                 />
-                <TextInput
-                  value={newTplName}
-                  onChangeText={setNewTplName}
-                  placeholder="Yeni şablon adı..."
-                  placeholderTextColor={palette.subtle}
-                  style={[
-                    styles.inputBox,
-                    {
-                      flex: 1,
-                      backgroundColor: palette.surfaceSubtle,
-                      borderColor: palette.border,
-                      color: palette.text,
-                    },
-                  ]}
-                />
+                <View style={{ flex: 1 }}>
+                  <TextField
+                    value={newTplName}
+                    onChangeText={setNewTplName}
+                    placeholder="Yeni şablon adı..."
+                    containerStyle={{ marginBottom: 0 }}
+                  />
+                </View>
                 <TouchableOpacity
                   onPress={() => {
                     if (!newTplName.trim()) return;
@@ -4093,9 +5066,17 @@ export default function NotesScreen() {
                     savePasswordTemplates(updated);
                     setNewTplName('');
                   }}
-                  style={[styles.addBtn, { backgroundColor: palette.indigo, height: 46 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Şablon ekle"
+                  style={[
+                    styles.tplAddBtn,
+                    {
+                      backgroundColor: palette.indigo,
+                      shadowColor: palette.indigo,
+                    },
+                  ]}
                 >
-                  <Plus size={18} color="#FFFFFF" />
+                  <Plus size={20} color="#FFFFFF" strokeWidth={2.6} />
                 </TouchableOpacity>
               </View>
 
@@ -4104,19 +5085,33 @@ export default function NotesScreen() {
                   key={t.id}
                   style={[
                     styles.sheetItem,
-                    {
-                      backgroundColor: palette.surfaceSubtle,
-                      justifyContent: 'space-between',
-                    },
+                    { backgroundColor: palette.surfaceSubtle },
                   ]}
                 >
-                  <Text style={[styles.sheetItemText, { color: palette.text }]}>{t.label}</Text>
+                  <View
+                    style={[
+                      styles.sheetItemIcon,
+                      { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' },
+                    ]}
+                  >
+                    <Key size={15} color={palette.indigo} />
+                  </View>
+                  <Text style={[styles.sheetItemText, { color: palette.text, flex: 1 }]}>
+                    {t.label}
+                  </Text>
                   <TouchableOpacity
                     onPress={() =>
                       savePasswordTemplates(passwordTemplates.filter((x) => x.id !== t.id))
                     }
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t.label} şablonunu sil`}
+                    style={[
+                      styles.tplDeleteBtn,
+                      { backgroundColor: isDark ? 'rgba(239,68,68,0.16)' : '#FEE2E2' },
+                    ]}
                   >
-                    <Trash2 size={16} color={palette.danger} />
+                    <Trash2 size={15} color={palette.danger} />
                   </TouchableOpacity>
                 </View>
               ))}
@@ -4125,7 +5120,14 @@ export default function NotesScreen() {
                 onPress={() => savePasswordTemplates(DEFAULT_PASSWORD_TEMPLATES)}
                 style={[styles.sheetItem, { backgroundColor: palette.surfaceSubtle }]}
               >
-                <RotateCcw size={16} color={palette.muted} />
+                <View
+                  style={[
+                    styles.sheetItemIcon,
+                    { backgroundColor: isDark ? 'rgba(148,163,184,0.18)' : '#F1F5F9' },
+                  ]}
+                >
+                  <RotateCcw size={15} color={palette.muted} />
+                </View>
                 <Text style={[styles.sheetItemText, { color: palette.muted }]}>
                   Varsayılana Sıfırla
                 </Text>
@@ -4137,115 +5139,170 @@ export default function NotesScreen() {
 
       {renderColorPickerModal()}
       {renderImageViewerModal()}
-    </SafeAreaView>
+    </View>
   );
 }
 
+
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  centerWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
-  loaderText: { fontSize: 13, fontWeight: '600' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingTop: 8,
-    paddingBottom: 12,
-    gap: 8,
+  bgBlob: {
+    position: 'absolute',
+    width: 240,
+    height: 240,
+    borderRadius: 120,
   },
-  iconBtn: {
-    width: 39,
-    height: 39,
-    borderRadius: 13,
-    borderWidth: 1,
+  centerWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  loaderTile: {
+    width: 74,
+    height: 74,
+    borderRadius: 24,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#4f46e5',
+    shadowOpacity: 0.32,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 8,
+  },
+  loaderText: { fontSize: 13, fontWeight: '600' },
+
+  // ── Hero Summary ───────────────────────────────────────────────
+  heroCard: {
+    borderRadius: 24,
+    padding: 16,
+    overflow: 'hidden',
+  },
+  heroDecorA: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    top: -58,
+    right: -34,
+  },
+  heroDecorB: {
+    position: 'absolute',
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    bottom: -46,
+    left: -24,
+  },
+  heroIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitle: { fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
-  headerSub: { fontSize: 12, fontWeight: '500', marginTop: 1 },
-  addBtn: {
+  heroKicker: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  heroTitle: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    marginTop: 1,
+  },
+  heroPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 12,
-    height: 39,
-    borderRadius: 13,
-  },
-  addBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  searchWrap: { paddingHorizontal: 18, paddingBottom: 10 },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    height: 44,
-  },
-  searchInput: { flex: 1, fontSize: 14, fontWeight: '500' },
-  memberStrip: { paddingHorizontal: 18, gap: 8, alignItems: 'center' },
-  memberPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingLeft: 5,
-    paddingRight: 12,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 99,
-    borderWidth: 1,
   },
-  memberAvatar: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  memberPillText: { fontSize: 12.5, fontWeight: '700', maxWidth: 165 },
-  segmentWrap: {
+  heroPillText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  heroStatsRow: {
     flexDirection: 'row',
-    padding: 4,
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.12)',
     borderRadius: 16,
-    borderWidth: 1,
-    gap: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    marginTop: 14,
   },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
+  heroStat: { flex: 1, alignItems: 'center', gap: 1 },
+  heroStatValue: { color: '#FFFFFF', fontSize: 19, fontWeight: '800', letterSpacing: -0.4 },
+  heroStatLabel: { color: 'rgba(255,255,255,0.78)', fontSize: 10.5, fontWeight: '600' },
+  heroStatDivider: { width: 1, height: 26, backgroundColor: 'rgba(255,255,255,0.2)' },
+
+  // ── Section headers ────────────────────────────────────────────
+  blockHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  blockHeadIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 9,
-    borderRadius: 12,
   },
-  segmentText: { fontSize: 12, fontWeight: '700' },
-  sectionStrip: { paddingHorizontal: 18, gap: 8 },
+  blockLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
+  blockCount: {
+    minWidth: 22,
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: 7,
+    alignItems: 'center',
+  },
+  blockCountText: { fontSize: 10.5, fontWeight: '800' },
+  blockHint: { flex: 1, fontSize: 10.5, fontWeight: '600', textAlign: 'right' },
+
+  // ── Section / Subsection chips in folder view ──────────────────
+  sectionStrip: { paddingHorizontal: 16, gap: 8, paddingVertical: 2 },
   sectionTab: {
-    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 12,
+    paddingRight: 8,
     paddingVertical: 8,
     borderRadius: 99,
     borderWidth: 1,
   },
+  sectionTabDot: { width: 7, height: 7, borderRadius: 3.5 },
   sectionTabText: { fontSize: 12, fontWeight: '700' },
+  sectionTabCount: {
+    minWidth: 20,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 7,
+    alignItems: 'center',
+  },
   sectionAddBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 99,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   subSecChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 12,
     borderWidth: 1,
   },
   subSecText: { fontSize: 11, fontWeight: '700' },
   subAddHint: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   subAddHintText: { fontSize: 11, fontWeight: '600' },
-  mainScroll: { paddingHorizontal: 18, paddingBottom: 42, gap: 14 },
-  blockLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
+
+  // ── Main scroll ────────────────────────────────────────────────
+  mainScroll: { paddingHorizontal: 16, paddingTop: 4, gap: 14 },
+
+  // ── Pinned rail ────────────────────────────────────────────────
   pinnedCard: {
     width: 175,
     borderRadius: 18,
@@ -4254,18 +5311,35 @@ const styles = StyleSheet.create({
     gap: 6,
     overflow: 'hidden',
   },
-  pinnedStripe: {
-    position: 'absolute',
-    left: 0,
-    top: 10,
-    bottom: 10,
-    width: 3.5,
-    borderTopRightRadius: 4,
-    borderBottomRightRadius: 4,
+  pinnedHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pinnedIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  pinnedTitle: { fontSize: 14, fontWeight: '800', flex: 1 },
+  pinnedTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  pinnedTagText: { fontSize: 8.5, fontWeight: '800', letterSpacing: 0.4 },
+  pinnedTitle: { fontSize: 14, fontWeight: '800' },
   pinnedPreview: { fontSize: 12, lineHeight: 17 },
-  filterDotStrip: { gap: 8, paddingVertical: 2, alignItems: 'center' },
+  pinnedFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  pinnedDate: { fontSize: 10, fontWeight: '600' },
+
+  // ── Color filter strip ─────────────────────────────────────────
+  filterDotStrip: { gap: 8, paddingVertical: 2, alignItems: 'center', paddingRight: 4 },
   colorFilterChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4284,6 +5358,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   filterDotCircle: { width: 16, height: 16, borderRadius: 8 },
+
+  // ── Notes grid / list / compact ────────────────────────────────
   notesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -4291,49 +5367,59 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   notesColumn: { gap: 10 },
-  noteCard: {
+
+  noteCardGrid: {
+    width: '48.46%',
     borderRadius: 18,
     borderWidth: 1,
-    padding: 13,
-    gap: 8,
     overflow: 'hidden',
   },
-  noteCardGrid: { width: '48.4%' },
-  noteCardFull: { width: '100%' },
-  noteStripe: {
-    position: 'absolute',
-    left: 0,
-    top: 12,
-    bottom: 12,
-    width: 3.5,
-    borderTopRightRadius: 4,
-    borderBottomRightRadius: 4,
+  noteTopBar: { height: 4, width: '100%' },
+  noteGridBody: { padding: 12, gap: 8, flex: 1 },
+  noteGridHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  noteIconBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  noteCardTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 6,
-    paddingLeft: 4,
+  pinBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  noteColorDot: { width: 8, height: 8, borderRadius: 4, marginTop: 1 },
-  noteTitle: { flex: 1, fontSize: 14, fontWeight: '800' },
+  noteMoreBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noteTitle: { fontSize: 14, fontWeight: '800' },
   noteThumbWrap: {
     width: '100%',
     borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
   },
+  noteGridThumb: { height: 86 },
   noteThumb: { width: '100%', height: '100%', resizeMode: 'cover' },
-  notePreview: { fontSize: 12, lineHeight: 17, paddingLeft: 4 },
-  noteFooter: {
-    flexDirection: 'row',
+  noteThumbZoom: {
+    position: 'absolute',
+    bottom: 6,
+    right: 6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0,0,0,0.55)',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-    paddingLeft: 4,
-    marginTop: 2,
+    justifyContent: 'center',
   },
+  notePreview: { fontSize: 12, lineHeight: 17 },
+  noteGridFooter: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   miniPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4345,13 +5431,69 @@ const styles = StyleSheet.create({
   },
   miniPillText: { fontSize: 10, fontWeight: '700' },
   noteDate: { fontSize: 10, fontWeight: '600' },
+
+  noteCardList: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 13,
+    paddingLeft: 15,
+    paddingRight: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  noteStripe: {
+    position: 'absolute',
+    left: 0,
+    top: 12,
+    bottom: 12,
+    width: 3.5,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+  },
+  noteColorDot: { width: 8, height: 8, borderRadius: 4 },
+  noteListThumbWrap: {
+    width: 62,
+    height: 62,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+  },
+
+  noteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingLeft: 10,
+    paddingRight: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  noteRowIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  noteRowThumb: { width: '100%', height: '100%' },
+  noteRowTitle: { fontSize: 13.5, fontWeight: '800' },
+  noteRowPreview: { fontSize: 11.5, fontWeight: '500', marginTop: 1 },
+  noteRowMeta: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 5 },
+
+  // ── Folders grid ───────────────────────────────────────────────
   folderCard: {
-    width: '48.4%',
+    width: '48.46%',
     borderRadius: 20,
     borderWidth: 1,
     padding: 14,
     gap: 10,
+    overflow: 'hidden',
   },
+  folderTopBar: { position: 'absolute', top: 0, left: 0, right: 0, height: 4 },
   folderCardTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4364,23 +5506,69 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  folderMoreBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   folderTitle: { fontSize: 15, fontWeight: '800' },
   folderBadges: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  folderBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  folderBadgeText: { fontSize: 10, fontWeight: '800' },
   addFolderCard: {
-    width: '48.4%',
-    minHeight: 132,
+    width: '48.46%',
+    minHeight: 142,
     borderRadius: 20,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
   },
-  addFolderLabel: { fontSize: 13, fontWeight: '700' },
+  addFolderIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  addFolderLabel: { fontSize: 13, fontWeight: '800' },
+  addFolderSub: { fontSize: 11, fontWeight: '500' },
+
+  // ── Password vault ─────────────────────────────────────────────
   vaultHero: {
-    borderRadius: 22,
+    borderRadius: 24,
     padding: 16,
     gap: 12,
+    overflow: 'hidden',
+  },
+  vaultHeroGlowA: {
+    position: 'absolute',
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    top: -62,
+    right: -42,
+  },
+  vaultHeroGlowB: {
+    position: 'absolute',
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    bottom: -52,
+    left: -32,
   },
   vaultHeroTop: {
     flexDirection: 'row',
@@ -4411,21 +5599,24 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 99,
   },
-  vaultHeroAddText: {
-    color: '#4338CA',
-    fontSize: 12,
-    fontWeight: '800',
-  },
+  vaultHeroAddText: { color: '#4338CA', fontSize: 12, fontWeight: '800' },
   vaultHeroBottom: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  vaultHeroCount: {
+  vaultHeroNumber: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 30,
     fontWeight: '800',
-    letterSpacing: -0.3,
+    letterSpacing: -1,
+    lineHeight: 34,
+  },
+  vaultHeroCount: {
+    color: 'rgba(255,255,255,0.92)',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   vaultHeroSub: {
     color: 'rgba(255,255,255,0.78)',
@@ -4434,8 +5625,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   vaultHeroShieldCircle: {
-    width: 44,
-    height: 44,
+    width: 46,
+    height: 46,
     borderRadius: 15,
     backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
@@ -4446,9 +5637,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 13,
+    borderRadius: 14,
     paddingHorizontal: 12,
-    height: 40,
+    height: 42,
   },
   vaultInlineSearchInput: {
     flex: 1,
@@ -4511,37 +5702,20 @@ const styles = StyleSheet.create({
   vaultFieldLabel: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   vaultFieldValue: { fontSize: 13.5, fontWeight: '700', marginTop: 2 },
   strengthBadge: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6 },
-  strengthBadgeText: { fontSize: 9.5, fontWeight: '800' },
+  strengthBadgeText: { fontSize: 10, fontWeight: '800' },
   vaultNoteBox: { borderRadius: 11, paddingHorizontal: 12, paddingVertical: 9 },
-  vaultInputWrap: {
+  vaultNoteText: { fontSize: 12, lineHeight: 17 },
+  vaultActionsRow: { flexDirection: 'row', gap: 8 },
+  vaultActionBtn: {
+    flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    height: 46,
-  },
-  vaultInputInner: { flex: 1, fontSize: 14, fontWeight: '600' },
-  generateChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  strengthRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  strengthTrack: { flex: 1, height: 6, borderRadius: 99, overflow: 'hidden' },
-  strengthFill: { height: '100%', borderRadius: 99 },
-  strengthLabel: { fontSize: 11, fontWeight: '800', width: 42, textAlign: 'right' },
-  eyeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
   },
+  vaultActionText: { fontSize: 12, fontWeight: '700' },
   copyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4551,48 +5725,66 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   copyBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
-  vaultNoteText: { fontSize: 12, lineHeight: 17 },
-  vaultActionsRow: { flexDirection: 'row', gap: 8 },
-  vaultActionBtn: {
-    flex: 1,
-    flexDirection: 'row',
+  eyeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 9,
-    borderRadius: 11,
   },
-  vaultActionText: { fontSize: 12, fontWeight: '700' },
-  emptyCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    paddingVertical: 34,
-    paddingHorizontal: 20,
+  generateChip: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
-  emptyTitle: { fontSize: 15, fontWeight: '800', marginTop: 4 },
-  emptySub: { fontSize: 12, fontWeight: '500', textAlign: 'center' },
+  strengthRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  strengthLabel: { fontSize: 11, fontWeight: '800', width: 48, textAlign: 'right' },
+  textArea: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 86,
+    fontSize: 14,
+    fontWeight: '600',
+  },
 
-  // Editor
+  // ── Editor ─────────────────────────────────────────────────────
   editorHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    gap: 8,
+    gap: 7,
   },
+  editorHeaderBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorHeaderTitle: { fontSize: 15.5, fontWeight: '800', letterSpacing: -0.2 },
   saveBadge: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: 99,
+    marginTop: 3,
   },
-  saveBadgeText: { fontSize: 11, fontWeight: '700' },
+  saveDot: { width: 5.5, height: 5.5, borderRadius: 3 },
+  saveBadgeText: { fontSize: 10.5, fontWeight: '700' },
   colorPreviewDot: { width: 18, height: 18, borderRadius: 9 },
-  fmtStripWrap: { borderBottomWidth: 1, paddingVertical: 8 },
-  fmtStrip: { paddingHorizontal: 16, gap: 7, alignItems: 'center' },
+  fmtStripWrap: { borderBottomWidth: 1, paddingVertical: 8, gap: 8, paddingHorizontal: 16 },
+  fmtStrip: { gap: 7, alignItems: 'center', paddingRight: 4 },
   fmtChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4603,7 +5795,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   fmtChipText: { fontSize: 12, fontWeight: '700' },
-  fmtDivider: { width: 1, height: 20, marginHorizontal: 2 },
   checkDrawer: { borderBottomWidth: 1, paddingHorizontal: 16, paddingVertical: 8 },
   checkDrawerRow: {
     flexDirection: 'row',
@@ -4612,12 +5803,28 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   checkDrawerText: { fontSize: 13, fontWeight: '600', flex: 1 },
-  editorScroll: { paddingBottom: 110 },
+  editorScroll: { paddingHorizontal: 14, paddingTop: 10, flexGrow: 1 },
+  paperSheet: {
+    borderRadius: 22,
+    borderWidth: 1,
+    overflow: 'hidden',
+    minHeight: 560,
+  },
+  paperTopBar: { height: 4, width: '100%' },
+  paperMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+  },
+  paperMetaDot: { width: 7, height: 7, borderRadius: 3.5 },
+  paperMetaText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
   editorTitleInput: {
     fontSize: 23,
     fontWeight: '800',
     paddingHorizontal: 18,
-    paddingTop: 18,
+    paddingTop: 10,
     paddingBottom: 8,
     letterSpacing: -0.4,
   },
@@ -4674,71 +5881,52 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
 
-  // Bottom Sheets & Modals
+  // ── Bottom sheets ──────────────────────────────────────────────
   sheetOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(2,6,23,0.55)',
     justifyContent: 'flex-end',
   },
   bottomSheet: {
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderWidth: 1,
-    padding: 20,
-    paddingBottom: 30,
-    gap: 10,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 9,
   },
   sheetHandle: {
-    width: 40,
-    height: 4,
+    width: 42,
+    height: 4.5,
     borderRadius: 99,
-    backgroundColor: 'rgba(148,163,184,0.4)',
+    backgroundColor: 'rgba(148,163,184,0.45)',
     alignSelf: 'center',
     marginBottom: 4,
   },
-  sheetTitle: { fontSize: 16, fontWeight: '800', textAlign: 'center', marginBottom: 4 },
+  sheetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 2,
+  },
+  sheetTitle: { fontSize: 16, fontWeight: '800' },
+  sheetSub: { fontSize: 12, fontWeight: '500', marginTop: 2 },
   sheetItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 15,
-    paddingVertical: 13,
-    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 15,
+  },
+  sheetItemIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheetItemText: { fontSize: 14, fontWeight: '700' },
-  colorGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    justifyContent: 'center',
-    paddingVertical: 6,
-  },
-  colorSwatch: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.52)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    maxHeight: '88%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-  },
-  modalTitle: { fontSize: 18, fontWeight: '800' },
   closeCircle: {
     width: 34,
     height: 34,
@@ -4746,16 +5934,64 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalBody: { padding: 20, paddingBottom: 34, gap: 12 },
-  inputBox: {
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    height: 46,
-    fontSize: 14,
-    fontWeight: '600',
+
+  // ── Color picker ───────────────────────────────────────────────
+  colorPickerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+    paddingVertical: 4,
   },
-  emojiRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  colorPickerItem: { width: 62, alignItems: 'center', gap: 6 },
+  colorPickerLabel: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  colorSwatch: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  colorGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    justifyContent: 'center',
+    paddingVertical: 6,
+  },
+
+  // ── Full size modals ───────────────────────────────────────────
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2,6,23,0.55)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    maxHeight: '90%',
+  },
+  modalGrip: {
+    width: 42,
+    height: 4.5,
+    borderRadius: 99,
+    alignSelf: 'center',
+    marginTop: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+  },
+  modalTitle: { fontSize: 18, fontWeight: '800', letterSpacing: -0.3 },
+  modalSub: { fontSize: 12.5, fontWeight: '500', marginTop: 2 },
+  modalBody: { padding: 20, gap: 12 },
+  emojiRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   emojiBtn: {
     width: 42,
     height: 42,
@@ -4764,16 +6000,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryModalBtn: {
-    height: 50,
-    borderRadius: 15,
-    flexDirection: 'row',
+  emojiInput: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    textAlign: 'center',
+    fontSize: 20,
+  },
+  moveFolderIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    marginTop: 6,
   },
-  primaryModalBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  tplAddBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 5,
+  },
+  tplDeleteBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // ── Image viewer ───────────────────────────────────────────────
   imageModalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.92)',
@@ -4793,4 +6054,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   fullImage: { width: '94%', height: '80%' },
+  imageModalHint: {
+    position: 'absolute',
+    bottom: 40,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  imageModalHintText: { color: 'rgba(255,255,255,0.8)', fontSize: 11.5, fontWeight: '600' },
 });

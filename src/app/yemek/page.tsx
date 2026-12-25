@@ -26,6 +26,7 @@ import { ChartContainer, ChartTooltipContent, type ChartConfig } from "@/compone
 import { Dialog, DialogContent, DialogTitle, DialogHeader } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/page-header";
 
 // --- THEME & CONSTANTS ---
 const mealTypes = ["Kahvaltı", "Akşam Yemeği"];
@@ -374,16 +375,45 @@ export default function YemekPlanlamaPage() {
                     const isBreakfast = meal === "Kahvaltı";
                     
                     if (mealData) {
+                        const mealImage = mealData.imageUrls?.[0];
                         return (
-                            <div key={meal} className="relative group bg-white dark:bg-[#1a1c23] rounded-[2rem] p-5 shadow-sm border border-slate-100 dark:border-white/5 overflow-hidden hover:shadow-md transition-shadow">
-                                <div className={cn("absolute top-0 left-0 w-2 h-full", isBreakfast ? "bg-orange-400" : "bg-indigo-500")} />
-                                <div className="pl-4 flex justify-between items-start">
-                                    <div>
-                                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">{meal}</p>
-                                        <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">{mealData.title}</h4>
-                                        <Badge variant="outline" className="mt-2 text-[10px] rounded-full">{mealData.category}</Badge>
+                            <div key={meal} className="relative group bg-white dark:bg-[#1a1c23] rounded-[2rem] shadow-sm border border-slate-100 dark:border-white/5 overflow-hidden hover:shadow-xl hover:shadow-orange-500/5 hover:-translate-y-0.5 transition-all duration-300">
+                                {mealImage ? (
+                                    <div className="h-36 w-full overflow-hidden bg-slate-100 dark:bg-white/5">
+                                        <img src={mealImage} alt={mealData.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                                     </div>
-                                    <button onClick={() => handleRemoveMeal(meal)} className="p-2 text-slate-300 hover:text-rose-500 transition-colors"><XCircle className="w-5 h-5"/></button>
+                                ) : null}
+                                <div className="p-5">
+                                    <div className="flex justify-between items-start gap-3">
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                                                <span className={cn(
+                                                    "inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full",
+                                                    isBreakfast
+                                                        ? "bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-400"
+                                                        : "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400"
+                                                )}>
+                                                    {isBreakfast ? <Flame className="w-3 h-3" /> : <Utensils className="w-3 h-3" />} {meal}
+                                                </span>
+                                                {(mealData.rating || 0) > 0 && (
+                                                    <span className="text-[10px] font-bold text-amber-500 inline-flex items-center gap-0.5">
+                                                        <Star className="w-2.5 h-2.5 fill-amber-400" /> {mealData.rating}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <h4 className="text-lg font-black text-slate-900 dark:text-slate-100 leading-tight">{mealData.title}</h4>
+                                            {mealData.category && (
+                                                <Badge variant="outline" className="mt-2 text-[10px] rounded-full border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400">{mealData.category}</Badge>
+                                            )}
+                                        </div>
+                                        <button
+                                            onClick={() => handleRemoveMeal(meal)}
+                                            aria-label={`${meal} öğününü kaldır`}
+                                            className="p-2 rounded-full bg-slate-50 dark:bg-white/5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors shrink-0"
+                                        >
+                                            <XCircle className="w-5 h-5" />
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         )
@@ -431,6 +461,13 @@ export default function YemekPlanlamaPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {filteredRecipes.map(recipe => (
                     <div key={recipe.id} onClick={() => setViewingRecipe(recipe)} className="cursor-pointer bg-white dark:bg-[#1a1c23] rounded-2xl p-3.5 shadow-sm border border-slate-100 dark:border-white/5 flex items-center gap-3 relative group hover:border-slate-300 dark:hover:border-white/20 hover:shadow-md transition-all">
+                         {(recipe.imageUrls?.[0]) && (
+                             <img
+                                 src={recipe.imageUrls[0]}
+                                 alt={recipe.title}
+                                 className="w-14 h-14 rounded-xl object-cover shrink-0 border border-slate-100 dark:border-white/10"
+                             />
+                         )}
                          <div className="flex-grow min-w-0">
                              <div className="flex items-center gap-2 mb-1">
                                  <h4 className="font-bold text-sm truncate">{recipe.title}</h4>
@@ -574,46 +611,47 @@ export default function YemekPlanlamaPage() {
     };
 
     return (
-        <div className="min-h-[100dvh] bg-[#f8fafc] dark:bg-[#0f1115] text-slate-900 dark:text-slate-100 font-sans pb-safe">
-            {/* Header */}
-            <div className="sticky top-0 z-40 bg-[#f8fafc]/80 dark:bg-[#0f1115]/80 backdrop-blur-xl border-b border-slate-200/60 dark:border-white/5">
-                <div className="max-w-6xl mx-auto px-4 md:px-6 py-3.5 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-full -ml-2">
-                            <ArrowLeft className="w-5 h-5" />
+        <div className="space-y-6 pb-24 font-sans">
+            <PageHeader title="Yemek Planı">
+                <div className="flex flex-col items-center gap-4">
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <Button onClick={() => router.back()} className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md">
+                            <ArrowLeft className="w-4 h-4 mr-1.5" /> Geri
                         </Button>
-                        <div>
-                            <h1 className="text-xl font-black tracking-tight">Yemek</h1>
-                        </div>
+                        <Button onClick={() => { setEditingRecipe(null); setIsNewRecipeOpen(true); }} className="rounded-xl bg-white text-orange-600 hover:bg-white/90 font-black shadow-lg shadow-orange-900/20">
+                            <PlusCircle className="w-4 h-4 mr-1.5" /> Yeni Tarif
+                        </Button>
+                        <span className="rounded-full bg-white/15 border border-white/20 px-3 py-1.5 text-xs font-bold text-white/90 backdrop-blur">
+                            {recipes.length} tarif • {Object.keys(mealPlan).length} gün planlı
+                        </span>
                     </div>
-                    <button 
-                        onClick={() => { setEditingRecipe(null); setIsNewRecipeOpen(true); }}
-                        className="h-10 px-4 rounded-full bg-slate-900 dark:bg-white flex items-center justify-center gap-2 text-white dark:text-black shadow-lg hover:scale-[1.03] transition-transform font-bold text-sm"
-                    >
-                        <PlusCircle className="w-4 h-4" />
-                        <span className="hidden sm:inline">Yeni Tarif</span>
-                    </button>
-                </div>
-            </div>
 
-            <div className="px-4 md:px-6 pt-4 pb-2">
-                <div className="bg-slate-200/50 dark:bg-white/5 p-1 rounded-2xl flex justify-between max-w-xl mx-auto overflow-x-auto scrollbar-hide">
-                    <button onClick={() => setActiveTab("plan")} className={cn("flex-1 px-2 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all whitespace-nowrap", activeTab === "plan" ? "bg-white dark:bg-[#1a1c23] shadow-sm text-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>
-                        Plan
-                    </button>
-                    <button onClick={() => setActiveTab("recipes")} className={cn("flex-1 px-2 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all whitespace-nowrap", activeTab === "recipes" ? "bg-white dark:bg-[#1a1c23] shadow-sm text-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>
-                        Tarifler
-                    </button>
-                    <button onClick={() => setActiveTab("calorie")} className={cn("flex-1 px-2 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all whitespace-nowrap", activeTab === "calorie" ? "bg-white dark:bg-[#1a1c23] shadow-sm text-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>
-                        Kalori
-                    </button>
-                    <button onClick={() => setActiveTab("stats")} className={cn("flex-1 px-2 py-2.5 text-xs sm:text-sm font-bold rounded-xl transition-all whitespace-nowrap", activeTab === "stats" ? "bg-white dark:bg-[#1a1c23] shadow-sm text-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>
-                        İstatistik
-                    </button>
+                    <div className="inline-flex w-full max-w-xl items-center gap-1 rounded-2xl border border-white/15 bg-white/15 p-1 backdrop-blur-md">
+                        {([
+                            ['plan', 'Plan', CalendarIcon],
+                            ['recipes', 'Tarifler', Utensils],
+                            ['calorie', 'Kalori', Flame],
+                            ['stats', 'İstatistik', BarChart2],
+                        ] as const).map(([key, label, Icon]) => (
+                            <button
+                                key={key}
+                                onClick={() => setActiveTab(key as "plan" | "recipes" | "calorie" | "stats")}
+                                className={cn(
+                                    "flex flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm font-bold transition-all whitespace-nowrap",
+                                    activeTab === key
+                                        ? "bg-white text-orange-600 shadow-md"
+                                        : "text-white/80 hover:bg-white/10 hover:text-white"
+                                )}
+                            >
+                                <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                                {label}
+                            </button>
+                        ))}
+                    </div>
                 </div>
-            </div>
+            </PageHeader>
 
-            <div className="px-4 md:px-6 py-4 max-w-6xl mx-auto">
+            <div className="py-2 max-w-6xl mx-auto">
                 {activeTab === "plan" && renderPlanner()}
                 {activeTab === "recipes" && renderRecipes()}
                 {activeTab === "calorie" && <CalorieTracker />}
@@ -662,13 +700,16 @@ export default function YemekPlanlamaPage() {
                         <DialogTitle className="text-xl font-bold">{editingRecipe ? "Tarifi Düzenle" : "Yeni Tarif Ekle"}</DialogTitle>
                     </DialogHeader>
                     <NewRecipeForm 
-                        onSave={handleSaveRecipe} 
+                        onSubmit={handleSaveRecipe} 
                         initialData={editingRecipe ? {
+                            id: editingRecipe.id,
+                            familyId: editingRecipe.familyId,
                             title: editingRecipe.title,
                             category: editingRecipe.category,
                             rating: editingRecipe.rating,
                             instructions: editingRecipe.instructions || '',
-                            sourceUrl: editingRecipe.sourceUrl || ''
+                            sourceUrl: editingRecipe.sourceUrl || '',
+                            imageUrls: editingRecipe.imageUrls || [],
                         } : undefined} 
                     />
                 </DialogContent>
@@ -694,6 +735,18 @@ export default function YemekPlanlamaPage() {
                                         {Array.from({length: 5}).map((_, i) => <Star key={i} className={cn("w-4 h-4", i < viewingRecipe.rating ? "fill-amber-400 text-amber-400" : "text-slate-200 dark:text-slate-700")}/>)}
                                     </div>
                                 </div>
+                                {viewingRecipe.imageUrls && viewingRecipe.imageUrls.length > 0 && (
+                                    <div className="flex gap-2 overflow-x-auto pb-1">
+                                        {viewingRecipe.imageUrls.map((url, idx) => (
+                                            <img
+                                                key={`${url}-${idx}`}
+                                                src={url}
+                                                alt={`${viewingRecipe.title} görseli ${idx + 1}`}
+                                                className="h-36 w-full rounded-2xl object-cover border border-slate-200 dark:border-white/10 shrink-0"
+                                            />
+                                        ))}
+                                    </div>
+                                )}
                                 {viewingRecipe.instructions && (
                                     <div className="p-4 bg-slate-50 dark:bg-white/5 rounded-2xl">
                                         <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">{viewingRecipe.instructions}</p>

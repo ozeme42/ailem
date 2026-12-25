@@ -1,3 +1,4 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Check,
   Globe,
@@ -18,11 +19,11 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
+import { cardShadow, useAppTheme } from '../constants/theme';
 import BookCoverImage, { normalizeBookCoverUri } from './BookCoverImage';
 
 interface CoverSearchModalProps {
@@ -130,28 +131,17 @@ export default function CoverSearchModal({
   onSelectCover,
   onClose,
 }: CoverSearchModalProps) {
-  const isDark = useColorScheme() === 'dark';
+  const { theme, isDark } = useAppTheme();
   const webViewRef = useRef<any>(null);
 
-  const palette = useMemo(
-    () => ({
-      bg: isDark ? '#090B12' : '#F4F5F9',
-      surface: isDark ? '#131624' : '#FFFFFF',
-      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
-      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
-      text: isDark ? '#F8FAFC' : '#0F172A',
-      muted: isDark ? '#94A3B8' : '#64748B',
-      subtle: isDark ? '#64748B' : '#94A3B8',
-      emerald: '#059669',
-      emeraldLight: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-      emeraldText: isDark ? '#6EE7B7' : '#047857',
-      violet: '#6D28D9',
-    }),
-    [isDark]
-  );
+  const emerald = '#10b981';
+  const violet = '#6366f1';
+  const violetLight = isDark ? '#c7d2fe' : '#4f46e5';
+  const emeraldSoft = isDark ? 'rgba(16,185,129,0.16)' : 'rgba(16,185,129,0.1)';
 
   const [tab, setTab] = useState<SearchTab>('grid');
   const [queryInput, setQueryInput] = useState('');
+  const [queryFocused, setQueryFocused] = useState(false);
   const [activeQuery, setActiveQuery] = useState('');
   const [loadingGrid, setLoadingGrid] = useState(false);
   const [candidates, setCandidates] = useState<CandidateCover[]>([]);
@@ -270,76 +260,113 @@ export default function CoverSearchModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top', 'bottom']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
         {/* Header */}
         <View
           style={[
             styles.header,
-            { backgroundColor: palette.surface, borderBottomColor: palette.border },
+            { backgroundColor: theme.headerBg, borderBottomColor: theme.headerBorder },
           ]}
         >
+          <LinearGradient
+            colors={['#6366f1', '#8b5cf6']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.headerIcon}
+          >
+            <Sparkles size={18} color="#ffffff" />
+          </LinearGradient>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.headerTitle, { color: palette.text }]}>Kapak Görseli Bul</Text>
-            <Text style={[styles.headerSub, { color: palette.muted }]} numberOfLines={1}>
+            <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
+              Kapak Görseli Bul
+            </Text>
+            <Text style={[styles.headerSub, { color: theme.textMuted }]} numberOfLines={1}>
               {bookTitle || 'Doğru kapağı tek dokunuşla seçin'}
             </Text>
           </View>
           <TouchableOpacity
             onPress={onClose}
-            style={[styles.closeBtn, { backgroundColor: palette.surfaceSubtle }]}
+            activeOpacity={0.8}
+            style={[styles.closeBtn, { backgroundColor: theme.cardSubtle }]}
           >
-            <X size={19} color={palette.text} />
+            <X size={19} color={theme.textSecondary} />
           </TouchableOpacity>
         </View>
 
         {/* Editable Search Bar */}
-        <View style={[styles.searchBarWrap, { backgroundColor: palette.surface }]}>
+        <View style={[styles.searchBarWrap, { backgroundColor: theme.card }]}>
           <View
             style={[
               styles.searchBox,
-              { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+              {
+                backgroundColor: theme.inputBg,
+                borderColor: queryFocused ? violet : theme.inputBorder,
+                borderWidth: queryFocused ? 1.5 : 1,
+              },
             ]}
           >
-            <Search size={16} color={palette.muted} />
+            <Search size={16} color={queryFocused ? violet : theme.textMuted} />
             <TextInput
               value={queryInput}
               onChangeText={setQueryInput}
+              onFocus={() => setQueryFocused(true)}
+              onBlur={() => setQueryFocused(false)}
               onSubmitEditing={handleSubmitSearch}
               returnKeyType="search"
               placeholder="Kitap adı veya yazar yazın..."
-              placeholderTextColor={palette.subtle}
-              style={[styles.searchInput, { color: palette.text }]}
+              placeholderTextColor={theme.textMuted}
+              style={[styles.searchInput, { color: theme.textPrimary }]}
             />
             {queryInput ? (
-              <TouchableOpacity onPress={() => setQueryInput('')}>
-                <X size={15} color={palette.muted} />
+              <TouchableOpacity onPress={() => setQueryInput('')} hitSlop={8}>
+                <X size={15} color={theme.textMuted} />
               </TouchableOpacity>
             ) : null}
           </View>
           <TouchableOpacity
             onPress={handleSubmitSearch}
-            style={[styles.searchGoBtn, { backgroundColor: palette.emerald }]}
+            activeOpacity={0.85}
+            style={styles.searchGoWrap}
           >
-            <Text style={styles.searchGoText}>Ara</Text>
+            <LinearGradient
+              colors={['#6366f1', '#7c3aed']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.searchGoBtn}
+            >
+              <Text style={styles.searchGoText}>Ara</Text>
+            </LinearGradient>
           </TouchableOpacity>
         </View>
 
         {/* Source Switcher Tabs */}
-        <View style={[styles.tabRowWrap, { backgroundColor: palette.surface, borderBottomColor: palette.border }]}>
-          <View style={[styles.segmentWrap, { backgroundColor: palette.surfaceSubtle }]}>
+        <View
+          style={[
+            styles.tabRowWrap,
+            { backgroundColor: theme.card, borderBottomColor: theme.headerBorder },
+          ]}
+        >
+          <View
+            style={[
+              styles.segmentWrap,
+              { backgroundColor: theme.cardSubtle, borderColor: theme.cardBorder },
+            ]}
+          >
             <TouchableOpacity
               onPress={() => setTab('grid')}
+              activeOpacity={0.85}
               style={[
                 styles.segmentBtn,
-                tab === 'grid' && { backgroundColor: palette.emerald },
+                tab === 'grid' && { backgroundColor: emerald },
               ]}
             >
-              <Grid size={14} color={tab === 'grid' ? '#FFFFFF' : palette.muted} />
+              <Grid size={14} color={tab === 'grid' ? '#ffffff' : theme.textSecondary} />
               <Text
                 style={[
                   styles.segmentText,
-                  { color: tab === 'grid' ? '#FFFFFF' : palette.muted },
+                  { color: tab === 'grid' ? '#ffffff' : theme.textSecondary },
                 ]}
+                numberOfLines={1}
               >
                 Hazır Kapaklar ({candidates.length})
               </Text>
@@ -347,17 +374,19 @@ export default function CoverSearchModal({
 
             <TouchableOpacity
               onPress={() => setTab('google')}
+              activeOpacity={0.85}
               style={[
                 styles.segmentBtn,
-                tab === 'google' && { backgroundColor: palette.violet },
+                tab === 'google' && { backgroundColor: violet },
               ]}
             >
-              <Globe size={14} color={tab === 'google' ? '#FFFFFF' : palette.muted} />
+              <Globe size={14} color={tab === 'google' ? '#ffffff' : theme.textSecondary} />
               <Text
                 style={[
                   styles.segmentText,
-                  { color: tab === 'google' ? '#FFFFFF' : palette.muted },
+                  { color: tab === 'google' ? '#ffffff' : theme.textSecondary },
                 ]}
+                numberOfLines={1}
               >
                 Google Görseller
               </Text>
@@ -370,8 +399,10 @@ export default function CoverSearchModal({
           <ScrollView contentContainerStyle={styles.gridScroll} showsVerticalScrollIndicator={false}>
             {loadingGrid ? (
               <View style={styles.centerState}>
-                <ActivityIndicator size="large" color={palette.emerald} />
-                <Text style={[styles.stateText, { color: palette.muted }]}>
+                <View style={[styles.loadingOrb, { backgroundColor: emeraldSoft }]}>
+                  <ActivityIndicator size="large" color={emerald} />
+                </View>
+                <Text style={[styles.stateText, { color: theme.textMuted }]}>
                   Kapak seçenekleri aranıyor...
                 </Text>
               </View>
@@ -379,22 +410,34 @@ export default function CoverSearchModal({
               <View
                 style={[
                   styles.emptyBox,
-                  { backgroundColor: palette.surface, borderColor: palette.border },
+                  {
+                    backgroundColor: theme.card,
+                    borderColor: theme.cardBorder,
+                    ...cardShadow(isDark),
+                  },
                 ]}
               >
-                <Sparkles size={26} color={palette.violet} />
-                <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                <LinearGradient
+                  colors={['#6366f1', '#8b5cf6']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.emptyIcon}
+                >
+                  <Sparkles size={24} color="#ffffff" />
+                </LinearGradient>
+                <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
                   Katalogda kapak bulunamadı
                 </Text>
-                <Text style={[styles.emptySub, { color: palette.muted }]}>
+                <Text style={[styles.emptySub, { color: theme.textMuted }]}>
                   Google Görseller sekmesinden anında arayıp beğendiğiniz görsele dokunarak
                   seçebilirsiniz.
                 </Text>
                 <TouchableOpacity
                   onPress={() => setTab('google')}
-                  style={[styles.switchGoogleBtn, { backgroundColor: palette.violet }]}
+                  activeOpacity={0.85}
+                  style={[styles.switchGoogleBtn, { backgroundColor: violet }]}
                 >
-                  <Globe size={16} color="#FFFFFF" />
+                  <Globe size={16} color="#ffffff" />
                   <Text style={styles.switchGoogleText}>Google Görsellerde Ara</Text>
                 </TouchableOpacity>
               </View>
@@ -411,19 +454,28 @@ export default function CoverSearchModal({
                       }}
                       style={[
                         styles.gridCard,
-                        { backgroundColor: palette.surface, borderColor: palette.border },
+                        {
+                          backgroundColor: theme.card,
+                          borderColor: theme.cardBorder,
+                          ...cardShadow(isDark),
+                        },
                       ]}
                     >
-                      <BookCoverImage
-                        uri={item.uri}
-                        title={item.label || bookTitle}
-                        style={styles.gridCover}
-                        compact
-                      />
-                      <Text style={[styles.gridLabel, { color: palette.text }]} numberOfLines={1}>
+                      <View style={styles.gridCoverWrap}>
+                        <BookCoverImage
+                          uri={item.uri}
+                          title={item.label || bookTitle}
+                          style={styles.gridCover}
+                          compact
+                        />
+                        <View style={styles.gridPickBadge}>
+                          <Check size={10} color="#ffffff" />
+                        </View>
+                      </View>
+                      <Text style={[styles.gridLabel, { color: theme.textPrimary }]} numberOfLines={1}>
                         {item.label || bookTitle}
                       </Text>
-                      <Text style={[styles.gridSource, { color: palette.muted }]} numberOfLines={1}>
+                      <Text style={[styles.gridSource, { color: theme.textMuted }]} numberOfLines={1}>
                         {item.source}
                       </Text>
                     </TouchableOpacity>
@@ -432,13 +484,16 @@ export default function CoverSearchModal({
 
                 <TouchableOpacity
                   onPress={() => setTab('google')}
+                  activeOpacity={0.85}
                   style={[
                     styles.moreInGoogleBtn,
-                    { backgroundColor: palette.surface, borderColor: palette.border },
+                    { backgroundColor: theme.card, borderColor: theme.cardBorder },
                   ]}
                 >
-                  <Globe size={16} color={palette.violet} />
-                  <Text style={[styles.moreInGoogleText, { color: palette.text }]}>
+                  <View style={[styles.moreIcon, { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)' }]}>
+                    <Globe size={15} color={violetLight} />
+                  </View>
+                  <Text style={[styles.moreInGoogleText, { color: theme.textPrimary }]}>
                     Doğru kapağı göremedin mi? Google Görsellerden seç
                   </Text>
                 </TouchableOpacity>
@@ -451,24 +506,27 @@ export default function CoverSearchModal({
             <View
               style={[
                 styles.webHintBar,
-                { backgroundColor: palette.surfaceSubtle, borderBottomColor: palette.border },
+                { backgroundColor: theme.cardSubtle, borderBottomColor: theme.headerBorder },
               ]}
             >
-              <Text style={[styles.webHintText, { color: palette.muted }]}>
+              <Text style={[styles.webHintText, { color: theme.textSecondary }]}>
                 Beğendiğiniz görsele dokunun, altta çıkan butonla doğrudan kapak yapın.
               </Text>
               {webLoading ? (
-                <ActivityIndicator size="small" color={palette.violet} />
+                <ActivityIndicator size="small" color={violet} />
               ) : (
-                <TouchableOpacity onPress={() => webViewRef.current?.reload()}>
-                  <RefreshCw size={15} color={palette.muted} />
+                <TouchableOpacity onPress={() => webViewRef.current?.reload()} hitSlop={8}>
+                  <RefreshCw size={15} color={theme.textMuted} />
                 </TouchableOpacity>
               )}
             </View>
 
             {Platform.OS === 'web' ? (
               <View style={styles.centerState}>
-                <Text style={[styles.stateText, { color: palette.muted }]}>
+                <View style={[styles.loadingOrb, { backgroundColor: isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)' }]}>
+                  <Globe size={26} color={violet} />
+                </View>
+                <Text style={[styles.stateText, { color: theme.textMuted }]}>
                   Google Görsel seçici mobil cihazlarda çalışır.
                 </Text>
               </View>
@@ -494,33 +552,41 @@ export default function CoverSearchModal({
               <View
                 style={[
                   styles.pickedBar,
-                  { backgroundColor: palette.surface, borderTopColor: palette.border },
+                  {
+                    backgroundColor: theme.card,
+                    borderTopColor: theme.headerBorder,
+                    ...cardShadow(isDark),
+                  },
                 ]}
               >
                 <Image
                   source={{ uri: pickedWebCover.preview }}
-                  style={[styles.pickedThumb, { backgroundColor: palette.surfaceSubtle }]}
+                  style={[styles.pickedThumb, { backgroundColor: theme.cardSubtle }]}
                 />
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.pickedTitle, { color: palette.text }]}>Görsel Seçildi</Text>
-                  <Text style={[styles.pickedSub, { color: palette.muted }]} numberOfLines={1}>
+                  <Text style={[styles.pickedTitle, { color: theme.textPrimary }]}>
+                    Görsel Seçildi
+                  </Text>
+                  <Text style={[styles.pickedSub, { color: theme.textMuted }]} numberOfLines={1}>
                     Kitap kapağı olarak kaydedilsin mi?
                   </Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => setPickedWebCover(null)}
-                  style={[styles.pickedCancel, { backgroundColor: palette.surfaceSubtle }]}
+                  activeOpacity={0.8}
+                  style={[styles.pickedCancel, { backgroundColor: theme.cardSubtle }]}
                 >
-                  <X size={16} color={palette.muted} />
+                  <X size={16} color={theme.textSecondary} />
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => {
                     onSelectCover(pickedWebCover.url);
                     onClose();
                   }}
-                  style={[styles.pickedConfirm, { backgroundColor: palette.emerald }]}
+                  activeOpacity={0.85}
+                  style={[styles.pickedConfirm, { backgroundColor: emerald }]}
                 >
-                  <Check size={16} color="#FFFFFF" />
+                  <Check size={16} color="#ffffff" />
                   <Text style={styles.pickedConfirmText}>Kullan</Text>
                 </TouchableOpacity>
               </View>
@@ -540,10 +606,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    gap: 10,
+    gap: 11,
   },
-  headerTitle: { fontSize: 17, fontWeight: '800' },
-  headerSub: { fontSize: 12, fontWeight: '500', marginTop: 1 },
+  headerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: { fontSize: 17.5, fontWeight: '800', letterSpacing: -0.3 },
+  headerSub: { fontSize: 12, fontWeight: '600', marginTop: 1 },
   closeBtn: {
     width: 36,
     height: 36,
@@ -554,8 +627,8 @@ const styles = StyleSheet.create({
   searchBarWrap: {
     flexDirection: 'row',
     paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 8,
+    paddingTop: 12,
+    paddingBottom: 10,
     gap: 8,
     alignItems: 'center',
   },
@@ -564,30 +637,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderWidth: 1,
-    borderRadius: 13,
-    paddingHorizontal: 12,
-    height: 42,
+    borderRadius: 15,
+    paddingHorizontal: 13,
+    height: 46,
   },
-  searchInput: { flex: 1, fontSize: 13.5, fontWeight: '600' },
+  searchInput: { flex: 1, fontSize: 13.5, fontWeight: '600', paddingVertical: 0 },
+  searchGoWrap: {
+    borderRadius: 15,
+    overflow: 'hidden',
+    shadowColor: '#6366f1',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 7,
+    elevation: 3,
+  },
   searchGoBtn: {
-    paddingHorizontal: 15,
-    height: 42,
-    borderRadius: 13,
+    paddingHorizontal: 17,
+    height: 46,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchGoText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  searchGoText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
   tabRowWrap: {
     paddingHorizontal: 16,
-    paddingBottom: 10,
+    paddingBottom: 11,
     borderBottomWidth: 1,
   },
   segmentWrap: {
     flexDirection: 'row',
     padding: 4,
-    borderRadius: 14,
+    borderRadius: 16,
     gap: 4,
+    borderWidth: 1,
   },
   segmentBtn: {
     flex: 1,
@@ -595,24 +677,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 8,
-    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    borderRadius: 12,
   },
-  segmentText: { fontSize: 12, fontWeight: '700' },
-  gridScroll: { padding: 16, paddingBottom: 32, gap: 14 },
+  segmentText: { fontSize: 12, fontWeight: '800' },
+  gridScroll: { padding: 16, paddingBottom: 36, gap: 14 },
   centerState: {
-    paddingVertical: 60,
+    paddingVertical: 64,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: 12,
   },
-  stateText: { fontSize: 13, fontWeight: '600' },
+  loadingOrb: {
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stateText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
   emptyBox: {
-    borderRadius: 20,
+    borderRadius: 24,
     borderWidth: 1,
     padding: 24,
     alignItems: 'center',
     gap: 8,
+  },
+  emptyIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
   },
   emptyTitle: { fontSize: 15.5, fontWeight: '800', marginTop: 4 },
   emptySub: { fontSize: 12.5, fontWeight: '500', textAlign: 'center', lineHeight: 18 },
@@ -620,12 +718,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: 13,
-    marginTop: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 14,
+    marginTop: 8,
   },
-  switchGoogleText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  switchGoogleText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
   gridWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -633,59 +731,83 @@ const styles = StyleSheet.create({
   },
   gridCard: {
     width: '31.3%',
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 6,
+    padding: 7,
     gap: 5,
+  },
+  gridCoverWrap: {
+    position: 'relative',
+    width: '100%',
+    aspectRatio: 2 / 3,
+    borderRadius: 11,
+    overflow: 'hidden',
   },
   gridCover: {
     width: '100%',
-    aspectRatio: 2 / 3,
-    borderRadius: 10,
+    height: '100%',
+    borderRadius: 11,
   },
-  gridLabel: { fontSize: 11, fontWeight: '700' },
-  gridSource: { fontSize: 9.5, fontWeight: '600' },
+  gridPickBadge: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    width: 20,
+    height: 20,
+    borderRadius: 7,
+    backgroundColor: 'rgba(16,185,129,0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridLabel: { fontSize: 11, fontWeight: '800', marginTop: 2 },
+  gridSource: { fontSize: 10, fontWeight: '600' },
   moreInGoogleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 13,
-    paddingHorizontal: 14,
-    borderRadius: 14,
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 13,
+    borderRadius: 16,
     borderWidth: 1,
   },
-  moreInGoogleText: { fontSize: 12.5, fontWeight: '700' },
+  moreIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreInGoogleText: { flex: 1, fontSize: 12.5, fontWeight: '700', lineHeight: 17 },
   webHintBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
     borderBottomWidth: 1,
     gap: 10,
   },
-  webHintText: { flex: 1, fontSize: 11.5, fontWeight: '600' },
+  webHintText: { flex: 1, fontSize: 11.5, fontWeight: '600', lineHeight: 16 },
   pickedBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderTopWidth: 1,
   },
   pickedThumb: {
-    width: 44,
-    height: 60,
-    borderRadius: 8,
+    width: 46,
+    height: 62,
+    borderRadius: 10,
     resizeMode: 'cover',
   },
   pickedTitle: { fontSize: 13.5, fontWeight: '800' },
-  pickedSub: { fontSize: 11.5, fontWeight: '500' },
+  pickedSub: { fontSize: 11.5, fontWeight: '500', marginTop: 2 },
   pickedCancel: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -693,9 +815,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 14,
-    height: 38,
-    borderRadius: 12,
+    paddingHorizontal: 15,
+    height: 40,
+    borderRadius: 13,
   },
-  pickedConfirmText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  pickedConfirmText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
 });

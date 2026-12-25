@@ -513,6 +513,21 @@ export function NotesClient() {
     try { await deleteNoteFromSection(id); } catch (error) {}
   };
 
+  const handleDuplicateNote = async (note: Note) => {
+    if (!familyId) return;
+    try {
+      const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = note;
+      await addNoteToSection(familyId, note.notebookId || 'root', note.sectionId || 'default', {
+        ...rest,
+        title: `${note.title || 'Not'} (Kopya)`,
+        pinned: false,
+      });
+      toast({ title: 'Not çoğaltıldı ✅' });
+    } catch {
+      toast({ title: 'Not çoğaltılamadı', variant: 'destructive' });
+    }
+  };
+
   const handleTogglePin = async (note: Note) => {
     if (!note.notebookId) return;
     try {
@@ -606,40 +621,50 @@ export function NotesClient() {
   // --- RENDERERS ---
   const renderFoldersScreen = () => (
     <div className="flex-1 overflow-y-auto w-full relative z-10 pb-32 [scrollbar-width:none]">
-      {/* Hero Header */}
-      <div className="bg-gradient-to-br from-indigo-600 via-purple-600 to-fuchsia-600 rounded-b-[36px] pt-12 pb-8 px-6 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
-        <div className="relative z-10 max-w-7xl mx-auto flex flex-col items-center">
-          <h1 className="text-3xl font-black mb-1">Notlarım</h1>
-          <div className="flex items-center gap-2 mb-6">
-            <div className="w-1.5 h-1.5 rounded-full bg-emerald-400"></div>
-            <span className="text-[10px] font-bold tracking-widest uppercase text-white/80">Kişisel Not Deposu</span>
-          </div>
-          
-          <div className="w-full max-w-2xl relative mb-6">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-indigo-200" />
-            <Input 
-              placeholder="Ara..." 
-              value={searchTerm} 
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-12 h-12 bg-white/20 border-white/30 backdrop-blur-md rounded-full text-white placeholder:text-indigo-200 focus:bg-white focus:text-indigo-900 text-base"
-            />
-          </div>
+      {/* Unified Rounded Hero Header */}
+      <div className="max-w-7xl mx-auto px-4 pt-4 md:pt-6">
+        <div className="bg-gradient-to-br from-[#4f46e5] via-[#6366f1] to-[#7c3aed] rounded-[2rem] p-6 sm:p-8 text-white shadow-xl shadow-indigo-500/20 relative overflow-hidden">
+          <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 bg-white/15 rounded-full blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -left-16 w-56 h-56 bg-violet-300/20 rounded-full blur-3xl" />
 
-          <div className="flex items-center justify-around w-full max-w-2xl bg-black/20 rounded-[20px] py-3 px-4 border border-white/10">
-            <div className="text-center">
-              <div className="text-xl font-black text-white">{stats.totalFolders}</div>
-              <div className="text-[10px] font-bold text-white/70">📁 Klasör</div>
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 border border-white/20 backdrop-blur-md text-[11px] font-bold uppercase tracking-widest mb-2.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                Kişisel &amp; Ortak Kasa
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-black tracking-tight">Notlarım &amp; Kasa</h1>
+              <p className="text-xs sm:text-sm text-indigo-100/85 font-medium mt-1">
+                Klasörler, renkli notlar ve şifreli hesap bilgileri tek yerde.
+              </p>
             </div>
-            <div className="w-px h-8 bg-white/20"></div>
-            <div className="text-center">
-              <div className="text-xl font-black text-white">{stats.totalNotes}</div>
-              <div className="text-[10px] font-bold text-white/70">📝 Toplam Not</div>
-            </div>
-            <div className="w-px h-8 bg-white/20"></div>
-            <div className="text-center">
-              <div className="text-xl font-black text-yellow-400">{stats.passwords}</div>
-              <div className="text-[10px] font-bold text-white/70">🔐 Şifreler</div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
+              <div className="relative flex-1 lg:w-72">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-indigo-100" />
+                <Input
+                  placeholder="Not veya şifre ara..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-10 h-11 bg-white/15 border-white/25 backdrop-blur-md rounded-2xl text-white placeholder:text-indigo-100/80 focus:bg-white focus:text-slate-900"
+                />
+              </div>
+              <div className="flex items-center justify-around bg-white/12 border border-white/20 backdrop-blur-md rounded-2xl px-3 py-2 shrink-0 gap-4">
+                <div className="text-center">
+                  <div className="text-lg font-black leading-none">{stats.totalFolders}</div>
+                  <div className="text-[10px] font-bold text-indigo-100/80 mt-0.5">Klasör</div>
+                </div>
+                <div className="w-px h-7 bg-white/20" />
+                <div className="text-center">
+                  <div className="text-lg font-black leading-none">{stats.totalNotes}</div>
+                  <div className="text-[10px] font-bold text-indigo-100/80 mt-0.5">Not</div>
+                </div>
+                <div className="w-px h-7 bg-white/20" />
+                <div className="text-center">
+                  <div className="text-lg font-black leading-none text-amber-200">{stats.passwords}</div>
+                  <div className="text-[10px] font-bold text-indigo-100/80 mt-0.5">Şifre</div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -814,6 +839,7 @@ export function NotesClient() {
                               <DropdownMenuItem onClick={(e) => { e.stopPropagation(); openEditor(note); }} className="gap-2"><Edit className="w-4 h-4" /> Düzenle</DropdownMenuItem>
                               <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleTogglePin(note); }} className="gap-2">{note.pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />} {note.pinned ? 'Sabitlemeyi Kaldır' : 'Sabitle'}</DropdownMenuItem>
                               <DropdownMenuItem onClick={(e) => { e.stopPropagation(); openMoveNoteModal(note); }} className="gap-2"><Folder className="w-4 h-4" /> Taşı</DropdownMenuItem>
+                              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleDuplicateNote(note); }} className="gap-2"><Copy className="w-4 h-4" /> Çoğalt</DropdownMenuItem>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleDeleteNote(note.id); }} className="text-rose-600 gap-2"><Trash2 className="w-4 h-4" /> Sil</DropdownMenuItem>
                             </DropdownMenuContent>
@@ -1129,6 +1155,7 @@ export function NotesClient() {
                             <DropdownMenuItem onClick={(e) => { e.stopPropagation(); openEditor(note); }} className="gap-2"><Edit className="w-4 h-4"/> Düzenle</DropdownMenuItem>
                             <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleTogglePin(note); }} className="gap-2">{note.pinned ? <PinOff className="w-4 h-4"/> : <Pin className="w-4 h-4"/>} {note.pinned ? 'Sabitlemeyi Kaldır' : 'Sabitle'}</DropdownMenuItem>
                             <DropdownMenuItem onClick={(e) => { e.stopPropagation(); openMoveNoteModal(note); }} className="gap-2"><Folder className="w-4 h-4"/> Taşı</DropdownMenuItem>
+                            <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleDuplicateNote(note); }} className="gap-2"><Copy className="w-4 h-4"/> Çoğalt</DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleDeleteNote(note.id); }} className="text-rose-600 gap-2"><Trash2 className="w-4 h-4"/> Sil</DropdownMenuItem>
                           </DropdownMenuContent>

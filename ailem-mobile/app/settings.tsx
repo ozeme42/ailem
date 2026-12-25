@@ -1,4 +1,4 @@
-import { Stack, useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -6,43 +6,74 @@ import {
   Modal,
   Platform,
   ScrollView,
+  StyleSheet,
   Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
+import { useRouter } from 'expo-router';
 import {
   Bell,
   BookPlus,
-  ChevronLeft,
   ChevronRight,
   Globe,
   Layers,
   Library,
+  LogOut,
+  Monitor,
   Moon,
   Plus,
-  Shield,
-  Smartphone,
+  Settings,
   Sparkles,
   Sun,
+  Trash2,
+  User as UserIcon,
   X,
 } from 'lucide-react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeBookCoverUri } from '../components/BookCoverImage';
 import LibraryCategoryManagerModal from '../components/LibraryCategoryManagerModal';
 import NewBookForm, { NewBookData } from '../components/NewBookForm';
 import { BatchCoverProgress, runBatchCoverRepair } from '../lib/bookCoverTools';
 import { Book } from '../lib/data';
 import { addBook, onBooksUpdate, onTagsUpdate, updateTags } from '../lib/dataService';
+import { getNotificationsEnabled, setNotificationsEnabled } from '../lib/notificationService';
+import { getThemePreference, setThemePreference, ThemePreference } from '../lib/themePreference';
+import { useAuth } from '../context/auth-context';
+import { useAppTheme } from '../constants/theme';
+import {
+  AppButton,
+  Badge,
+  Card,
+  Chip,
+  IconTile,
+  ScreenHeader,
+  SectionHeader,
+  SegmentedControl,
+} from '../components/ui';
 
 export default function SettingsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colorScheme, setColorScheme } = useColorScheme();
   const isDarkMode = colorScheme === 'dark';
+  const { user, userName, userRole, familyName, logout } = useAuth();
+  const { theme, isDark, colors } = useAppTheme();
 
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
+  const [themePreference, setThemePreferenceState] = useState<ThemePreference>('system');
+  const [notificationsEnabled, setNotificationsEnabledState] = useState(true);
+  const [notificationsLoaded, setNotificationsLoaded] = useState(false);
+  const [notificationsSaving, setNotificationsSaving] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -55,6 +86,31 @@ export default function SettingsScreen() {
     failed: 0,
   });
   const cancelRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    getThemePreference().then((preference) => {
+      if (active) setThemePreferenceState(preference);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getNotificationsEnabled()
+      .then((enabled) => {
+        if (active) {
+          setNotificationsEnabledState(enabled);
+          setNotificationsLoaded(true);
+        }
+      })
+      .catch(() => setNotificationsLoaded(true));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const unsubBooks = onBooksUpdate(setBooks);
@@ -93,9 +149,9 @@ export default function SettingsScreen() {
         await updateTags('libraryTags', merged);
       }
       setIsAddBookModalOpen(false);
-      Alert.alert('Başarılı', `"${formData.title}" kütüphaneye eklendi.`);
+      notify('Başarılı', `"${formData.title}" kütüphaneye eklendi.`);
     } catch {
-      Alert.alert('Hata', 'Kitap eklenirken bir sorun oluştu.');
+      notify('Hata', 'Kitap eklenirken bir sorun oluştu.');
     }
   };
 
@@ -103,6 +159,38 @@ export default function SettingsScreen() {
     () => books.filter((b) => !normalizeBookCoverUri(b.image)).length,
     [books]
   );
+
+  const handleThemeChange = async (next: ThemePreference) => {
+    setThemePreferenceState(next);
+    try {
+      setColorScheme(next);
+      await setThemePreference(next);
+    } catch {
+      notify('Hata', 'Tema tercihi kaydedilemedi.');
+    }
+  };
+
+  const themeDescription =
+    themePreference === 'system'
+      ? `Sistem teması (şu an ${isDarkMode ? 'koyu' : 'açık'})`
+      : themePreference === 'dark'
+        ? 'Koyu tema etkin'
+        : 'Açık tema etkin';
+
+  const handleToggleNotifications = async (value: boolean) => {
+    if (notificationsSaving) return;
+    const previous = notificationsEnabled;
+    setNotificationsEnabledState(value);
+    setNotificationsSaving(true);
+    try {
+      await setNotificationsEnabled(value);
+    } catch {
+      setNotificationsEnabledState(previous);
+      notify('Hata', 'Bildirim tercihi kaydedilemedi.');
+    } finally {
+      setNotificationsSaving(false);
+    }
+  };
 
   const handleBatchAutoFill = async () => {
     if (batchRunning) {
@@ -120,242 +208,322 @@ export default function SettingsScreen() {
     setBatchRunning(false);
 
     if (res.total === 0) {
-      Alert.alert('Tamam', 'Arşivdeki tüm kitapların kapak görseli mevcut.');
+      notify('Tamam', 'Arşivdeki tüm kitapların kapak görseli mevcut.');
       return;
     }
 
-    Alert.alert(
+    notify(
       res.cancelled ? 'Durduruldu' : 'Tamamlandı ✨',
       `${res.scanned} kitap tarandı.\n• ${res.updated} kapak eklendi / onarıldı.\n• ${res.failed} kitap bulunamadı ("Görselsiz Kitapları Gör" üzerinden elle seçebilirsiniz).`
     );
   };
 
+  const handleSignOut = () => {
+    const doLogout = async () => {
+      try {
+        await logout();
+        router.replace('/login');
+      } catch {
+        notify('Hata', 'Çıkış yapılamadı. Lütfen tekrar deneyin.');
+      }
+    };
+    const message = 'Hesabınızdan çıkmak istediğinize emin misiniz?';
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void doLogout();
+      return;
+    }
+    Alert.alert('Çıkış Yap', message, [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Çıkış Yap', style: 'destructive', onPress: () => { void doLogout(); } },
+    ]);
+  };
+
+  const displayName = userName || user?.displayName || user?.email?.split('@')[0] || 'Aile Üyesi';
+  const displayEmail = user?.email || '';
+
   return (
-    <SafeAreaView className="flex-1 bg-slate-50 dark:bg-slate-950">
-      <Stack.Screen options={{ headerShown: false }} />
-      <View className="p-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex-row justify-between items-center shadow-sm z-10">
-        <TouchableOpacity
-          onPress={() => router.back()}
-          className="w-10 h-10 items-center justify-center bg-slate-100 dark:bg-slate-800 rounded-full"
-        >
-          <ChevronLeft size={24} color="#64748b" />
-        </TouchableOpacity>
-        <Text className="text-xl font-bold text-slate-900 dark:text-white">Ayarlar</Text>
-        <View className="w-10 h-10" />
-      </View>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
+      <ScreenHeader
+        title="Ayarlar"
+        subtitle="Tercihler, hesap ve kitaplık bakımı"
+        icon={<Settings size={19} color="#fff" />}
+        iconColors={['#6366f1', '#4f46e5']}
+      />
 
-      <ScrollView contentContainerClassName="p-4" showsVerticalScrollIndicator={false}>
-        <Text className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-3 ml-2 mt-2">
-          Tercihler
-        </Text>
-        <View className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 overflow-hidden mb-6">
-          <View className="flex-row items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800">
-            <View className="flex-row items-center">
-              <View
-                className={`w-10 h-10 ${
-                  isDarkMode ? 'bg-indigo-900/30' : 'bg-indigo-50'
-                } rounded-xl items-center justify-center mr-4`}
-              >
-                {isDarkMode ? (
-                  <Moon size={20} color="#6366f1" />
-                ) : (
-                  <Sun size={20} color="#6366f1" />
-                )}
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: Math.max(insets.bottom, 18) + 24 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* ─── Tercihler ─── */}
+        <SectionHeader
+          title="Tercihler"
+          icon={<Sun size={17} color="#6366f1" />}
+          iconColors={['#6366f1', '#4f46e5']}
+          style={{ marginTop: 4 }}
+        />
+        <Card padded={false} style={{ marginBottom: 20 }}>
+          <View style={{ borderBottomWidth: 1, borderBottomColor: theme.divider }}>
+            <View style={styles.row}>
+              <IconTile colors={isDarkMode ? ['#4f46e5', '#4338ca'] : ['#fbbf24', '#f59e0b']} size={40} radius={13}>
+                {isDarkMode ? <Moon size={19} color="#fff" /> : <Sun size={19} color="#fff" />}
+              </IconTile>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Görünüm</Text>
+                <Text style={[styles.rowDesc, { color: theme.textMuted }]}>{themeDescription}</Text>
               </View>
-              <Text className="text-lg font-semibold text-slate-800 dark:text-slate-100">
-                Karanlık Mod
+            </View>
+            <View style={{ paddingHorizontal: 14, paddingBottom: 14 }}>
+              <SegmentedControl
+                value={themePreference}
+                onChange={(value) => { void handleThemeChange(value); }}
+                options={[
+                  {
+                    key: 'light',
+                    label: 'Açık',
+                    icon: <Sun size={14} color={themePreference === 'light' ? colors.primary : theme.textMuted} />,
+                  },
+                  {
+                    key: 'dark',
+                    label: 'Koyu',
+                    icon: <Moon size={14} color={themePreference === 'dark' ? colors.primary : theme.textMuted} />,
+                  },
+                  {
+                    key: 'system',
+                    label: 'Sistem',
+                    icon: <Monitor size={14} color={themePreference === 'system' ? colors.primary : theme.textMuted} />,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          <View style={[styles.row, { borderBottomWidth: 1, borderBottomColor: theme.divider }]}>
+            <IconTile colors={['#f59e0b', '#d97706']} size={40} radius={13}>
+              <Bell size={19} color="#fff" />
+            </IconTile>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Bildirimler</Text>
+              <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
+                Etkinlik ve fatura son gün hatırlatıcıları
               </Text>
             </View>
-            <Switch
-              value={isDarkMode}
-              onValueChange={(val) => setColorScheme(val ? 'dark' : 'light')}
-              trackColor={{ false: '#cbd5e1', true: '#818cf8' }}
-              thumbColor={isDarkMode ? '#4f46e5' : '#f8fafc'}
-            />
+            {!notificationsLoaded || notificationsSaving ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Switch
+                value={notificationsEnabled}
+                onValueChange={handleToggleNotifications}
+                trackColor={{ false: isDark ? '#334155' : '#cbd5e1', true: '#fcd34d' }}
+                thumbColor={notificationsEnabled ? '#f59e0b' : '#f8fafc'}
+                accessibilityLabel="Bildirimler"
+              />
+            )}
           </View>
-          <View className="flex-row items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800">
-            <View className="flex-row items-center">
-              <View className="w-10 h-10 bg-amber-50 dark:bg-amber-900/30 rounded-xl items-center justify-center mr-4">
-                <Bell size={20} color="#f59e0b" />
-              </View>
-              <Text className="text-lg font-semibold text-slate-800 dark:text-slate-100">
-                Bildirimler
+
+          <View style={styles.row}>
+            <IconTile colors={['#10b981', '#059669']} size={40} radius={13}>
+              <Globe size={19} color="#fff" />
+            </IconTile>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Dil</Text>
+              <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
+                Uygulama arayüzü varsayılan dili
               </Text>
             </View>
-            <Switch
-              value={notificationsEnabled}
-              onValueChange={setNotificationsEnabled}
-              trackColor={{ false: '#cbd5e1', true: '#fcd34d' }}
-              thumbColor={notificationsEnabled ? '#f59e0b' : '#f8fafc'}
-            />
+            <Badge label="Türkçe" color={colors.primary} />
           </View>
-          <TouchableOpacity className="flex-row items-center p-4">
-            <View className="w-10 h-10 bg-emerald-50 dark:bg-emerald-900/30 rounded-xl items-center justify-center mr-4">
-              <Globe size={20} color="#10b981" />
-            </View>
-            <Text className="flex-1 text-lg font-semibold text-slate-800 dark:text-slate-100">
-              Dil Seçenekleri
-            </Text>
-            <Text className="text-slate-400 mr-2">Türkçe</Text>
-            <ChevronRight size={20} color="#cbd5e1" />
-          </TouchableOpacity>
-        </View>
+        </Card>
 
-        <Text className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-3 ml-2">
-          Kitaplık & Arşiv Bakımı
-        </Text>
-        <View className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 overflow-hidden mb-6">
+        {/* ─── Hesap ─── */}
+        <SectionHeader
+          title="Hesap"
+          icon={<UserIcon size={17} color="#0ea5e9" />}
+          iconColors={['#0ea5e9', '#0284c7']}
+        />
+        <Card style={{ marginBottom: 20 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <IconTile colors={['#0ea5e9', '#6366f1']} size={46} radius={15}>
+              <UserIcon size={22} color="#fff" />
+            </IconTile>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text numberOfLines={1} style={{ fontSize: 15.5, fontWeight: '800', color: theme.textPrimary }}>
+                {displayName}
+              </Text>
+              {displayEmail ? (
+                <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: theme.textMuted, marginTop: 2 }}>
+                  {displayEmail}
+                </Text>
+              ) : null}
+              {userRole || familyName ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>
+                  {userRole ? <Badge label={userRole} color="#6366f1" /> : null}
+                  {familyName ? <Badge label={familyName} color="#0d9488" /> : null}
+                </View>
+              ) : null}
+            </View>
+          </View>
+          <AppButton
+            title="Çıkış Yap"
+            variant="danger"
+            size="sm"
+            icon={<LogOut size={15} color="#fff" />}
+            onPress={handleSignOut}
+            style={{ marginTop: 14 }}
+          />
+        </Card>
+
+        {/* ─── Kitaplık & Arşiv Bakımı ─── */}
+        <SectionHeader
+          title="Kitaplık & Arşiv Bakımı"
+          subtitle={`${books.length} kitap • ${missingCoverCount} görselsiz kayıt`}
+          icon={<Library size={17} color="#10b981" />}
+          iconColors={['#10b981', '#059669']}
+        />
+        <Card padded={false} style={{ marginBottom: 20 }}>
           <TouchableOpacity
             onPress={handleBatchAutoFill}
             activeOpacity={0.8}
-            className="flex-row items-center p-4 border-b border-slate-100 dark:border-slate-800"
+            accessibilityRole="button"
+            accessibilityLabel={batchRunning ? 'Taramayı durdur' : 'Eksik kitap kapaklarını otomatik bul'}
+            style={[styles.row, { borderBottomWidth: 1, borderBottomColor: theme.divider }]}
           >
-            <View
-              className={`w-10 h-10 ${
-                batchRunning ? 'bg-rose-50 dark:bg-rose-900/30' : 'bg-emerald-50 dark:bg-emerald-900/30'
-              } rounded-xl items-center justify-center mr-4`}
+            <IconTile
+              colors={batchRunning ? ['#f43f5e', '#e11d48'] : ['#10b981', '#059669']}
+              size={40}
+              radius={13}
             >
               {batchRunning ? (
-                <ActivityIndicator size="small" color="#e11d48" />
+                <ActivityIndicator size="small" color="#fff" />
               ) : (
-                <Sparkles size={20} color="#10b981" />
+                <Sparkles size={19} color="#fff" />
               )}
-            </View>
-            <View className="flex-1 mr-2">
-              <Text className="text-base font-semibold text-slate-800 dark:text-slate-100">
+            </IconTile>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>
                 {batchRunning ? 'Taramayı Durdur' : 'Eksik Kitap Kapaklarını Otomatik Bul'}
               </Text>
-              <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
                 {batchRunning
                   ? `${batchProgress.scanned}/${batchProgress.total} tarandı • +${batchProgress.updated} güncellendi`
                   : `${books.length} kitaplık arşivde ${missingCoverCount} görselsiz kayıt`}
               </Text>
             </View>
-            <ChevronRight size={20} color="#cbd5e1" />
+            <ChevronRight size={19} color={theme.textMuted} />
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={() =>
-              router.push({ pathname: '/library-archive', params: { missingOnly: '1' } })
-            }
+            onPress={() => router.push({ pathname: '/library-archive', params: { missingOnly: '1' } })}
             activeOpacity={0.8}
-            className="flex-row items-center p-4 border-b border-slate-100 dark:border-slate-800"
+            accessibilityRole="button"
+            accessibilityLabel={`Görselsiz kitapları gör, ${missingCoverCount} kayıt`}
+            style={[styles.row, { borderBottomWidth: 1, borderBottomColor: theme.divider }]}
           >
-            <View className="w-10 h-10 bg-violet-50 dark:bg-violet-900/30 rounded-xl items-center justify-center mr-4">
-              <Library size={20} color="#7c3aed" />
-            </View>
-            <View className="flex-1 mr-2">
-              <Text className="text-base font-semibold text-slate-800 dark:text-slate-100">
-                Görselsiz Kitapları Gör ({missingCoverCount})
+            <IconTile colors={['#8b5cf6', '#7c3aed']} size={40} radius={13}>
+              <Library size={19} color="#fff" />
+            </IconTile>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>
+                Görselsiz Kitapları Gör
               </Text>
-              <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
                 Kapağı bulunamayanları Google Görseller ile elle seçin
               </Text>
             </View>
-            <ChevronRight size={20} color="#cbd5e1" />
+            <Badge label={missingCoverCount} color="#8b5cf6" />
+            <ChevronRight size={19} color={theme.textMuted} style={{ marginLeft: 4 }} />
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => setIsAddBookModalOpen(true)}
             activeOpacity={0.8}
-            className="flex-row items-center p-4 border-b border-slate-100 dark:border-slate-800"
+            accessibilityRole="button"
+            accessibilityLabel="Hızlı kitap ekle"
+            style={[styles.row, { borderBottomWidth: 1, borderBottomColor: theme.divider }]}
           >
-            <View className="w-10 h-10 bg-teal-50 dark:bg-teal-900/30 rounded-xl items-center justify-center mr-4">
-              <BookPlus size={20} color="#0d9488" />
-            </View>
-            <View className="flex-1 mr-2">
-              <Text className="text-base font-semibold text-slate-800 dark:text-slate-100">
-                Hızlı Kitap Ekle
-              </Text>
-              <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <IconTile colors={['#14b8a6', '#0d9488']} size={40} radius={13}>
+              <BookPlus size={19} color="#fff" />
+            </IconTile>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>Hızlı Kitap Ekle</Text>
+              <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
                 Arama ile otomatik bilgi doldurup arşive kaydedin
               </Text>
             </View>
-            <ChevronRight size={20} color="#cbd5e1" />
+            <ChevronRight size={19} color={theme.textMuted} />
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => setIsCategoryModalOpen(true)}
             activeOpacity={0.8}
-            className="p-4"
+            accessibilityRole="button"
+            accessibilityLabel={`Kategorileri yönet, ${allTags.length} kategori`}
+            style={{ padding: 14 }}
           >
-            <View className="flex-row items-center">
-              <View className="w-10 h-10 bg-amber-50 dark:bg-amber-900/30 rounded-xl items-center justify-center mr-4">
-                <Layers size={20} color="#d97706" />
-              </View>
-              <View className="flex-1 mr-2">
-                <Text className="text-base font-semibold text-slate-800 dark:text-slate-100">
-                  Kategorileri Yönet & Düzenle ({allTags.length})
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <IconTile colors={['#f59e0b', '#d97706']} size={40} radius={13}>
+                <Layers size={19} color="#fff" />
+              </IconTile>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={[styles.rowTitle, { color: theme.textPrimary }]}>
+                  Kategorileri Yönet & Düzenle
                 </Text>
-                <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
                   Kategori ekleyin, adını değiştirin veya kaldırın
                 </Text>
               </View>
-              <ChevronRight size={20} color="#cbd5e1" />
+              <Badge label={allTags.length} color="#f59e0b" />
+              <ChevronRight size={19} color={theme.textMuted} style={{ marginLeft: 4 }} />
             </View>
 
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              className="mt-3"
+              style={{ marginTop: 12 }}
               contentContainerStyle={{ gap: 7 }}
             >
               <TouchableOpacity
                 onPress={() => setIsCategoryModalOpen(true)}
-                className="flex-row items-center px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800"
+                activeOpacity={0.8}
+                style={[
+                  styles.tagAdd,
+                  {
+                    backgroundColor: isDark ? 'rgba(16,185,129,0.16)' : '#ecfdf5',
+                    borderColor: isDark ? 'rgba(16,185,129,0.32)' : '#a7f3d0',
+                  },
+                ]}
               >
-                <Plus size={12} color="#059669" />
-                <Text className="text-xs font-bold text-emerald-700 dark:text-emerald-300 ml-1">
+                <Plus size={13} color={isDark ? '#6ee7b7' : '#059669'} />
+                <Text style={{ fontSize: 12, fontWeight: '800', color: isDark ? '#6ee7b7' : '#047857', marginLeft: 4 }}>
                   Yeni Ekle / Düzenle
                 </Text>
               </TouchableOpacity>
 
               {allTags.slice(0, 12).map((tag) => (
-                <TouchableOpacity
+                <Chip
                   key={tag}
+                  label={`${tag} · ${categoryCounts.get(tag) || 0}`}
+                  color="#f59e0b"
                   onPress={() => setIsCategoryModalOpen(true)}
-                  className="flex-row items-center px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-                >
-                  <Text className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    {tag}
-                  </Text>
-                  <Text className="text-[10px] font-bold text-slate-400 ml-1.5">
-                    {categoryCounts.get(tag) || 0}
-                  </Text>
-                </TouchableOpacity>
+                  style={{ paddingVertical: 7, paddingHorizontal: 11 }}
+                />
               ))}
             </ScrollView>
           </TouchableOpacity>
-        </View>
+        </Card>
 
-        <Text className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-3 ml-2">
-          Hesap ve Güvenlik
-        </Text>
-        <View className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 overflow-hidden mb-6">
-          <TouchableOpacity className="flex-row items-center p-4 border-b border-slate-100 dark:border-slate-800">
-            <View className="w-10 h-10 bg-blue-50 dark:bg-blue-900/30 rounded-xl items-center justify-center mr-4">
-              <Shield size={20} color="#3b82f6" />
+        <Card style={{ marginBottom: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <IconTile colors={['#64748b', '#475569']} size={34} radius={11}>
+              <Trash2 size={16} color="#fff" />
+            </IconTile>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: theme.textPrimary }}>Ailem</Text>
+              <Text style={{ fontSize: 11.5, fontWeight: '500', color: theme.textMuted, marginTop: 1 }}>
+                Aile yaşam ve öğrenme uygulaması • v1.0.0
+              </Text>
             </View>
-            <Text className="flex-1 text-lg font-semibold text-slate-800 dark:text-slate-100">
-              Güvenlik ve Gizlilik
-            </Text>
-            <ChevronRight size={20} color="#cbd5e1" />
-          </TouchableOpacity>
-          <TouchableOpacity className="flex-row items-center p-4">
-            <View className="w-10 h-10 bg-pink-50 dark:bg-pink-900/30 rounded-xl items-center justify-center mr-4">
-              <Smartphone size={20} color="#ec4899" />
-            </View>
-            <Text className="flex-1 text-lg font-semibold text-slate-800 dark:text-slate-100">
-              Bağlı Cihazlar
-            </Text>
-            <ChevronRight size={20} color="#cbd5e1" />
-          </TouchableOpacity>
-        </View>
-
-        <View className="items-center mt-4">
-          <Text className="text-slate-400 font-medium">Ailem Uygulaması v1.0.0</Text>
-        </View>
-        <View className="h-10" />
+          </View>
+        </Card>
       </ScrollView>
 
       <LibraryCategoryManagerModal
@@ -375,42 +543,95 @@ export default function SettingsScreen() {
           style={{ flex: 1, justifyContent: 'flex-end' }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <View className="flex-1 bg-black/50 justify-end">
+          <View style={[styles.modalBackdrop, { backgroundColor: theme.overlay }]}>
             <TouchableOpacity
-              className="absolute inset-0"
+              style={StyleSheet.absoluteFill}
               activeOpacity={1}
               onPress={() => setIsAddBookModalOpen(false)}
             />
-            <View
-              className="bg-white dark:bg-[#131624] rounded-t-[28px] overflow-hidden"
-              style={{ height: '90%' }}
-            >
-              <View className="flex-row justify-between items-center px-5 py-4 border-b border-slate-100 dark:border-white/10">
-                <View>
-                  <Text className="text-lg font-bold text-slate-900 dark:text-white">
+            <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
+              <View style={[styles.modalHeader, { borderBottomColor: theme.divider }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 17, fontWeight: '800', color: theme.textPrimary }}>
                     Yeni Kitap Ekle
                   </Text>
-                  <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <Text style={{ fontSize: 11.5, fontWeight: '500', color: theme.textMuted, marginTop: 2 }}>
                     Arşiv ve aile kütüphanesine yeni kitap ekleyin
                   </Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => setIsAddBookModalOpen(false)}
-                  className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 items-center justify-center"
+                  accessibilityRole="button"
+                  accessibilityLabel="Kapat"
+                  style={[styles.closeBtn, { backgroundColor: theme.cardSubtle }]}
                 >
-                  <X size={18} color="#64748b" />
+                  <X size={18} color={theme.textSecondary} />
                 </TouchableOpacity>
               </View>
+              {isAddBookModalOpen && (
               <NewBookForm
                 onSubmit={handleAddNewBook}
                 onCancel={() => setIsAddBookModalOpen(false)}
                 allTags={allTags}
                 books={books}
               />
+              )}
             </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  rowTitle: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  rowDesc: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  tagAdd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    height: '90%',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: 'hidden',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

@@ -421,7 +421,7 @@ export default function LibraryPage() {
         uniqueBooks.set(libBook.bookId, { ...bookDetail, ...libBook });
       }
     });
-    const myBookDetails = Array.from(uniqueBooks.values()) as (BookType & { status: 'to-read' | 'reading' | 'finished', progress?: number, startedAt?: string, finishedAt?: string })[];
+    const myBookDetails = Array.from(uniqueBooks.values()) as (BookType & { status: 'to-read' | 'reading' | 'finished', progress?: number, addedAt?: string, startedAt?: string, finishedAt?: string })[];
 
     const reading = myBookDetails.filter(b => b.status === 'reading')
         .sort((a, b) => new Date(b.addedAt || 0).getTime() - new Date(a.addedAt || 0).getTime());
@@ -563,74 +563,63 @@ export default function LibraryPage() {
 
   return (
     <div className={cn("min-h-[100dvh] font-sans pb-24 relative overflow-hidden", themeColors.PAGE_BG, themeColors.TEXT_MAIN)}>
-         {/* Dinamik Renkli Premium Açık Background */}
-         <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-slate-50">
+        {/* Dinamik Renkli Premium Açık Background */}
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-slate-50 dark:bg-slate-950">
             {/* Animated Vibrant Light Orbs */}
-            <div className="absolute top-[-10%] right-[-10%] w-[600px] h-[600px] bg-violet-400/30 rounded-full blur-[100px] animate-[pulse_10s_ease-in-out_infinite]" />
-            <div className="absolute bottom-[-10%] left-[-10%] w-[500px] h-[500px] bg-cyan-400/30 rounded-full blur-[100px] animate-[pulse_12s_ease-in-out_infinite_1s]" />
-            <div className="absolute top-[40%] left-[20%] w-[300px] h-[300px] bg-amber-400/20 rounded-full blur-[80px]" />
+            <div className="absolute top-[-10%] right-[-10%] w-[600px] h-[600px] bg-violet-400/30 dark:bg-violet-700/20 rounded-full blur-[100px] animate-[pulse_10s_ease-in-out_infinite]" />
+            <div className="absolute bottom-[-10%] left-[-10%] w-[500px] h-[500px] bg-cyan-400/30 dark:bg-cyan-700/20 rounded-full blur-[100px] animate-[pulse_12s_ease-in-out_infinite_1s]" />
+            <div className="absolute top-[40%] left-[20%] w-[300px] h-[300px] bg-amber-400/20 dark:bg-amber-700/10 rounded-full blur-[80px]" />
         </div>
 
         {/* HEADER */}
-        <div className={cn("sticky top-0 z-40 py-4 sm:px-6 transition-all duration-300", themeColors.HEADER_BG)}>
-            <div className="max-w-7xl mx-auto px-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div className="flex items-center gap-3">
-                    <Button variant="ghost" size="icon" onClick={() => router.back()} className={cn("rounded-full mr-1", themeColors.BUTTON_Ghost)}>
-                        <ArrowLeft className="w-5 h-5" />
-                    </Button>
-                    <div className={themeColors.ICON_BOX}>
-                        <Library className="w-6 h-6" />
+        <div className="relative z-40">
+          <PageHeader title="Kişisel Kütüphane">
+            <div className="flex flex-col items-center gap-4">
+              <p className="text-xs font-bold uppercase tracking-widest text-indigo-100">Kitaplık & Okuma</p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <Button onClick={() => router.back()} className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md">
+                  <ArrowLeft className="w-4 h-4 mr-1.5" /> Geri
+                </Button>
+                <Button className="rounded-xl bg-white text-emerald-700 hover:bg-white/90 font-black shadow-lg shadow-emerald-900/20" onClick={() => handleOpenBookForm(null)}>
+                  <Plus className="mr-1.5 h-4 w-4"/> Kitap Ekle
+                </Button>
+                <Button variant="ghost" className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md" onClick={() => setIsHistoryDialogOpen(true)}>
+                  <History className="mr-2 h-4 w-4"/> Geçmiş
+                </Button>
+                <Link href="/library/archive">
+                  <Button variant="ghost" className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md">
+                    <Library className="mr-2 h-4 w-4"/> Arşiv
+                  </Button>
+                </Link>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {familyMembers.map((member) => (
+                  <button
+                    key={member.id}
+                    onClick={() => setSelectedMember(member)}
+                    className={cn(
+                      "flex items-center gap-2 pl-2 pr-4 py-1.5 rounded-full transition-all duration-300 border font-bold text-xs backdrop-blur-md",
+                      selectedMember?.id === member.id
+                        ? "bg-white text-indigo-700 border-white shadow-md scale-105"
+                        : "bg-white/15 text-white border-white/20 hover:bg-white/25"
+                    )}
+                  >
+                    <div
+                      className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shadow-sm"
+                      style={{ backgroundColor: member.color }}
+                    >
+                      {member.name.charAt(0)}
                     </div>
-                    <div>
-                        <p className={cn("text-xs font-semibold uppercase tracking-wider", themeColors.TEXT_MUTED)}>Kitaplık & Okuma</p>
-                        <h1 className={cn("text-lg font-bold leading-none text-slate-800")}>Kişisel Kütüphane</h1>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-2 sm:gap-3 w-full md:w-auto justify-between md:justify-end flex-wrap">
-                    <Button className="rounded-full px-5 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md" onClick={() => handleOpenBookForm(null)}>
-                        <Plus className="mr-1.5 h-4 w-4"/> Kitap Ekle
-                    </Button>
-                    <Button variant="outline" className="rounded-full px-5 font-bold border-slate-200 text-slate-600 hover:bg-slate-50" onClick={() => setIsHistoryDialogOpen(true)}>
-                        <History className="mr-2 h-4 w-4"/> Geçmiş
-                    </Button>
-                    <Link href="/library/archive">
-                        <Button variant="outline" className="rounded-full px-5 font-bold border-slate-200 text-slate-600 hover:bg-slate-50">
-                            <Library className="mr-2 h-4 w-4"/> Arşiv
-                        </Button>
-                    </Link>
-                </div>
+                    {member.name}
+                  </button>
+                ))}
+              </div>
             </div>
+          </PageHeader>
         </div>
 
-        <div className="max-w-7xl mx-auto md:p-6 p-4 relative z-10 space-y-8">
+        <div className="max-w-7xl mx-auto w-full relative z-10 space-y-8">
             
-            {/* Member Selection */}
-             <div className="overflow-x-auto pb-2 scrollbar-hide">
-                <div className="flex gap-3 min-w-max">
-                  {familyMembers.map((member) => (
-                    <button
-                      key={member.id}
-                      onClick={() => setSelectedMember(member)}
-                      className={cn(
-                        "flex items-center gap-2 pl-2 pr-4 py-2 rounded-full transition-all duration-300 border font-bold text-sm",
-                        selectedMember?.id === member.id
-                          ? "bg-slate-900 text-white border-slate-900 shadow-md scale-105"
-                          : "bg-white text-slate-500 border-slate-200 hover:border-slate-300 hover:text-slate-700 hover:bg-slate-50"
-                      )}
-                    >
-                          <div 
-                            className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shadow-sm" 
-                            style={{ backgroundColor: member.color }}
-                        >
-                            {member.name.charAt(0)}
-                        </div>
-                      {member.name}
-                    </button>
-                  ))}
-                </div>
-            </div>
-
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Sol Kolon: İstatistikler ve Hedefler */}
                 <div className="lg:col-span-1 space-y-6">
@@ -1114,6 +1103,9 @@ function ReadingBookCard({ book, memberId, onUpdateStatus, onRemove, onViewDetai
 function FinishedBookCard({ book, onUpdateStatus, onRemove, onUploadSummary }: { book: any, onUpdateStatus: (bookId: string, status: 'reading' | 'finished', progress?: number) => void, onRemove: (bookId: string) => void, onUploadSummary: (book: any) => void }) {
     const [isOpen, setIsOpen] = React.useState(false);
     const finishedDate = book.finishedAt ? format(parseISO(book.finishedAt), 'd MMM yyyy', { locale: tr }) : '';
+    const summaryImages: string[] = book.summaryImageUrls?.length
+        ? book.summaryImageUrls
+        : (book.summaryImageUrl ? [book.summaryImageUrl] : []);
 
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -1151,22 +1143,26 @@ function FinishedBookCard({ book, onUpdateStatus, onRemove, onUploadSummary }: {
                      <div className="relative w-32 aspect-[2/3] rounded-lg overflow-hidden shadow-lg rotate-3 transition-transform hover:rotate-0">
                         <BookCoverImage uri={book.image} title={book.title} author={book.author} />
                      </div>
-                     {book.summaryImageUrl && (
+                     {summaryImages.length > 0 && (
                          <div className="w-full px-4 flex flex-col items-center mt-2">
-                             <h4 className="text-sm font-bold text-slate-700 mb-2 flex items-center gap-1"><Sparkles className="w-4 h-4 text-indigo-500"/> Kitap Özeti</h4>
-                             <a href={book.summaryImageUrl} target="_blank" rel="noopener noreferrer" className="block relative w-full aspect-video rounded-xl overflow-hidden border-2 border-indigo-100 shadow-sm group">
-                                 <Image src={book.summaryImageUrl} alt="Kitap Özeti" fill className="object-cover group-hover:scale-105 transition-transform duration-300" />
-                                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                     <span className="text-white font-medium text-sm">Büyütmek için tıkla</span>
-                                 </div>
-                             </a>
+                             <h4 className="text-sm font-bold text-slate-700 mb-2 flex items-center gap-1"><Sparkles className="w-4 h-4 text-indigo-500"/> Kitap Özeti{summaryImages.length > 1 ? ` (${summaryImages.length})` : ''}</h4>
+                             <div className="w-full flex flex-col gap-2">
+                                 {summaryImages.map((url, idx) => (
+                                     <a key={idx} href={url} target="_blank" rel="noopener noreferrer" className="block relative w-full aspect-video rounded-xl overflow-hidden border-2 border-indigo-100 shadow-sm group">
+                                         <Image src={url} alt={`Kitap Özeti ${idx + 1}`} fill className="object-cover group-hover:scale-105 transition-transform duration-300" />
+                                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                             <span className="text-white font-medium text-sm">Büyütmek için tıkla</span>
+                                         </div>
+                                     </a>
+                                 ))}
+                             </div>
                          </div>
                      )}
                      {book.isForChildren && (
                          <div className="w-full px-4 mt-2">
                              <Button onClick={() => { setIsOpen(false); onUploadSummary(book); }} className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-0 shadow-sm rounded-xl h-10 font-bold">
                                  <Camera className="w-4 h-4 mr-2" />
-                                 {book.summaryImageUrl ? "Özeti Güncelle" : "Özet Ekle"}
+                                 {summaryImages.length > 0 ? "Özeti Güncelle" : "Özet Ekle"}
                              </Button>
                          </div>
                      )}

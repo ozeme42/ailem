@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { 
   ArrowLeft, Star, Plus, Minus, Settings, Gift, Printer, 
   Trash2, Edit3, RotateCcw, Target, Award, Sparkles, CheckCircle2, 
-  AlertCircle, History, ShoppingBag, ChevronRight, X, Store, Search
+  AlertCircle, History, ShoppingBag, ChevronRight, X, Store, Search, ArrowUp, ArrowDown
 } from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,7 @@ import {
   onStickerRecordsUpdate, addOrUpdateCustomShopSticker, deleteCustomShopSticker
 } from '@/lib/dataService';
 import { printRewardChartOnWeb } from '@/lib/printRewardChart';
+import { PageHeader } from '@/components/page-header';
 import { cn } from '@/lib/utils';
 
 const MEMBER_GRADIENTS = [
@@ -118,6 +119,7 @@ export default function RewardsPage() {
   const [rewardCostInput, setRewardCostInput] = useState('10');
   const [rewardEmojiInput, setRewardEmojiInput] = useState('🎁');
   const [rewardDescInput, setRewardDescInput] = useState('');
+  const [rewardActiveInput, setRewardActiveInput] = useState(true);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [claimingReward, setClaimingReward] = useState<RewardItem | null>(null);
   const [claimingMemberId, setClaimingMemberId] = useState('');
@@ -141,6 +143,8 @@ export default function RewardsPage() {
   const [presetEmoji, setPresetEmoji] = useState('🌟');
   const [presetStars, setPresetStars] = useState('2');
   const [presetType, setPresetType] = useState<'positive' | 'negative'>('positive');
+  const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
+  const [managePresetTab, setManagePresetTab] = useState<'all' | 'positive' | 'negative'>('all');
 
   // Settings Form
   const [starsPerStickerInput, setStarsPerStickerInput] = useState('20');
@@ -180,12 +184,14 @@ export default function RewardsPage() {
       setRewardCostInput(String(item.starCost));
       setRewardEmojiInput(item.emoji);
       setRewardDescInput(item.description || '');
+      setRewardActiveInput(item.isActive !== false);
     } else {
       setEditingReward(null);
       setRewardTitleInput('');
       setRewardCostInput('10');
       setRewardEmojiInput('🎁');
       setRewardDescInput('');
+      setRewardActiveInput(true);
     }
     setShowAddReward(true);
   };
@@ -199,7 +205,7 @@ export default function RewardsPage() {
         starCost: Math.max(1, parseInt(rewardCostInput) || 10),
         emoji: rewardEmojiInput.trim() || '🎁',
         description: rewardDescInput.trim() || undefined,
-        isActive: true,
+        isActive: rewardActiveInput,
       };
       if (editingReward) {
         await updateRewardItem(editingReward.id, payload);
@@ -305,7 +311,7 @@ export default function RewardsPage() {
 
   const handleAwardStickerDirect = async (member: FamilyMember, deductStars: boolean = true, picked?: { emoji: string; name: string }, customCost?: number) => {
     if (!familyId) return;
-    const cost = customCost ?? 20;
+    const cost = customCost ?? Math.max(1, Number(settings.starsPerSticker) || 20);
     try {
       await awardSticker(familyId, member.id, member.name, cost, 1, user?.name || 'Ebeveyn', undefined, deductStars, picked);
       const label = picked ? `${picked.emoji} ${picked.name}` : '1 etiket';
@@ -398,7 +404,7 @@ export default function RewardsPage() {
   const handleConfirmRemoveSticker = async () => {
     if (!familyId || !removingStickerMember) return;
     const count = Math.max(1, Math.min(removeStickerCount, removingStickerMember.stickerBalance ?? 1));
-    const refundStars = refundStarsOnRemove ? count * 20 : 0;
+    const refundStars = refundStarsOnRemove ? count * Math.max(1, Number(settings.starsPerSticker) || 20) : 0;
     try {
       await removeSticker(
         familyId,
@@ -459,15 +465,70 @@ export default function RewardsPage() {
     if (!familyId || !presetTitle.trim()) return;
     try {
       const option: BehaviorOption = {
-        id: `custom_${Date.now()}`,
+        id: editingPresetId || `custom_${Date.now()}`,
         title: presetTitle.trim(),
-        emoji: presetEmoji.trim() || '⭐',
-        stars: parseInt(presetStars) || 1,
+        emoji: presetEmoji.trim() || (presetType === 'positive' ? '⭐' : '😤'),
+        stars: Math.max(1, parseInt(presetStars) || 1),
         type: presetType,
       };
       await addOrUpdateBehaviorOption(familyId, option);
+      const wasEditing = !!editingPresetId;
+      setEditingPresetId(null);
       setPresetTitle('');
-      toast({ title: 'Hazır Davranış Eklendi' });
+      setPresetEmoji('🌟');
+      setPresetStars('2');
+      toast({ title: wasEditing ? `"${option.title}" güncellendi` : 'Hazır Davranış Eklendi' });
+    } catch (err: any) {
+      toast({ title: 'Hata', description: err?.message, variant: 'destructive' });
+    }
+  };
+
+  const handleEditPreset = (preset: BehaviorOption) => {
+    setEditingPresetId(preset.id);
+    setPresetTitle(preset.title);
+    setPresetEmoji(preset.emoji);
+    setPresetStars(String(preset.stars));
+    setPresetType(preset.type);
+    setManagePresetTab(preset.type);
+  };
+
+  const handleCancelEditPreset = () => {
+    setEditingPresetId(null);
+    setPresetTitle('');
+    setPresetEmoji('🌟');
+    setPresetStars('2');
+  };
+
+  const handleReorderPreset = async (presetId: string, direction: 'up' | 'down') => {
+    if (!familyId) return;
+    const index = allPresets.findIndex((p) => p.id === presetId);
+    if (index < 0) return;
+    const next = [...allPresets];
+    if (direction === 'up' && index > 0) {
+      [next[index - 1], next[index]] = [next[index], next[index - 1]];
+    } else if (direction === 'down' && index < next.length - 1) {
+      [next[index + 1], next[index]] = [next[index], next[index + 1]];
+    } else {
+      return;
+    }
+    try {
+      await saveFamilyRewardSettings(familyId, { customBehaviors: next });
+    } catch (err: any) {
+      toast({ title: 'Sıralama güncellenemedi', description: err?.message, variant: 'destructive' });
+    }
+  };
+
+  const handleResetPresetsToDefault = async () => {
+    if (!familyId) return;
+    if (!window.confirm('Hazır davranış listesi varsayılana sıfırlansın mı?')) return;
+    const defaults: BehaviorOption[] = [
+      ...DEFAULT_POSITIVE_BEHAVIORS.map((b, i) => ({ id: `pos_${i}`, ...b, type: 'positive' as const })),
+      ...DEFAULT_NEGATIVE_BEHAVIORS.map((b, i) => ({ id: `neg_${i}`, ...b, type: 'negative' as const })),
+    ];
+    try {
+      await saveFamilyRewardSettings(familyId, { customBehaviors: defaults });
+      handleCancelEditPreset();
+      toast({ title: 'Varsayılan şablonlar yüklendi' });
     } catch (err: any) {
       toast({ title: 'Hata', description: err?.message, variant: 'destructive' });
     }
@@ -477,124 +538,204 @@ export default function RewardsPage() {
     if (!familyId) return;
     try {
       await deleteBehaviorOption(familyId, optionId);
+      if (editingPresetId === optionId) handleCancelEditPreset();
       toast({ title: 'Davranış Silindi' });
     } catch (err: any) {
       toast({ title: 'Hata', description: err?.message, variant: 'destructive' });
     }
   };
 
+  const handleQuickAddBehavior = async (member: FamilyMember, opt: BehaviorOption) => {
+    if (!familyId) return;
+    try {
+      await addBehaviorRecord(familyId, {
+        familyId,
+        memberId: member.id,
+        memberName: member.name,
+        title: opt.title,
+        emoji: opt.emoji,
+        stars: opt.stars,
+        type: opt.type,
+        createdBy: user?.name || 'Ebeveyn',
+      });
+      toast({
+        title: opt.type === 'positive' ? `+${opt.stars} Yıldız Verildi` : `-${opt.stars} Yıldız Düşüldü`,
+        description: `${member.name} · ${opt.emoji} ${opt.title}`,
+      });
+    } catch (err: any) {
+      toast({ title: 'Hata', description: err?.message, variant: 'destructive' });
+    }
+  };
+
+  const totalFamilyStars = childMembers.reduce((sum, m) => sum + (m.starBalance ?? 0), 0);
+  const totalFamilyStickers = childMembers.reduce((sum, m) => sum + (m.stickerBalance ?? 0), 0);
+  const totalFamilyBigRewards = childMembers.reduce((sum, m) => sum + (m.totalBigRewardsEarned ?? 0), 0);
+  const positivePresets = allPresets.filter((p) => p.type === 'positive').slice(0, 4);
+
+  const ACCENT_BARS = [
+    'from-indigo-500 via-violet-500 to-fuchsia-500',
+    'from-emerald-500 via-teal-500 to-cyan-500',
+    'from-amber-500 via-orange-500 to-rose-500',
+    'from-sky-500 via-blue-500 to-indigo-500',
+    'from-pink-500 via-rose-500 to-orange-400',
+  ];
+
+  const AVATAR_TONES = [
+    'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200 border-indigo-200/70 dark:border-indigo-500/30',
+    'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-200 border-emerald-200/70 dark:border-emerald-500/30',
+    'bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-200 border-amber-200/70 dark:border-amber-500/30',
+    'bg-sky-500/12 text-sky-700 dark:bg-sky-500/20 dark:text-sky-200 border-sky-200/70 dark:border-sky-500/30',
+    'bg-pink-500/12 text-pink-700 dark:bg-pink-500/20 dark:text-pink-200 border-pink-200/70 dark:border-pink-500/30',
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4 md:p-8">
-      <div className="max-w-6xl mx-auto space-y-6">
-        
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center gap-4">
-            <Link href="/">
-              <Button variant="outline" size="icon" className="rounded-xl">
-                <ArrowLeft className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-              </Button>
-            </Link>
-            <div>
-              <h1 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-50 flex items-center gap-2">
-                ⭐ Davranış & Ödül Sistemi
-              </h1>
-              <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 font-medium">
-                20⭐ → 1 {settings.stickerEmoji} Etiket → {settings.stickersPerBigReward} {settings.stickerEmoji} → {settings.bigRewardTitle}
-              </p>
+    <div className="max-w-7xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-28 md:pb-16 space-y-6 font-sans">
+      {/* ── CLEAN MODERN HERO ── */}
+      <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#090d16] via-[#1b1947] to-[#4f46e5] p-6 sm:p-8 text-white shadow-xl border border-white/10">
+        <div className="pointer-events-none absolute -top-24 -right-20 h-72 w-72 rounded-full bg-violet-400/25 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-10 h-60 w-60 rounded-full bg-amber-400/15 blur-3xl" />
+
+        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+          <div className="space-y-2.5">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 backdrop-blur-md px-3 py-1 text-[11px] font-bold text-indigo-100">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              {Math.max(1, Number(settings.starsPerSticker) || 20)}⭐ → 1 {settings.stickerEmoji || '🌟'} → {settings.stickersPerBigReward} {settings.stickerEmoji || '🌟'} → {settings.bigRewardTitle}
             </div>
+            <h1 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
+              Davranış &amp; Ödül Merkezi
+            </h1>
+            <p className="text-sm text-indigo-100/80 max-w-xl font-medium">
+              Güzel davranışları tek tıkla ödüllendir, etiket albümünü doldur ve büyük hedefleri takip et.
+            </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
-              variant="outline"
               onClick={() => openAddRewardModal()}
-              className="rounded-xl border-emerald-200 dark:border-emerald-900 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+              className="rounded-xl bg-white text-slate-900 hover:bg-indigo-50 font-black h-10 px-4 shadow-md"
             >
-              <Plus className="w-4 h-4 mr-2" /> Ödül Ekle
+              <Plus className="w-4 h-4 mr-1.5 text-indigo-600" /> Ödül Ekle
             </Button>
             <Button
-              variant="outline"
               onClick={() => setShowManageBehaviors(true)}
-              className="rounded-xl border-purple-200 dark:border-purple-900 text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/50"
+              className="rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/15 font-bold h-10 px-3.5 backdrop-blur-md"
             >
-              <Edit3 className="w-4 h-4 mr-2" /> Hazır Davranışlar
+              <Edit3 className="w-4 h-4 mr-1.5" /> Şablonlar
             </Button>
             <Button
-              variant="outline"
               onClick={() => setShowHistory(true)}
-              className="rounded-xl border-amber-200 dark:border-amber-900 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50"
+              className="rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/15 font-bold h-10 px-3.5 backdrop-blur-md"
             >
-              <History className="w-4 h-4 mr-2" /> Geçmiş
+              <History className="w-4 h-4 mr-1.5" /> Geçmiş
             </Button>
             <Button
-              variant="outline"
               onClick={() => setShowSettings(true)}
-              className="rounded-xl border-slate-200 dark:border-slate-800"
+              size="icon"
+              title="Ödül Ayarları"
+              className="rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/15 h-10 w-10 backdrop-blur-md"
             >
               <Settings className="w-4 h-4" />
             </Button>
           </div>
         </div>
+      </section>
 
-        {/* Navigation Tabs: Panosu / Market / Onay */}
-        <div className="flex flex-wrap gap-2 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 w-fit">
-          <button
-            onClick={() => setActiveTab('board')}
-            className={cn(
-              'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all',
-              activeTab === 'board'
-                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            )}
-          >
-            ⭐ Yıldız & Etiket Panosu
-          </button>
-          <button
-            onClick={() => {
-              if (!shopMemberId && childMembers[0]) setShopMemberId(childMembers[0].id);
-              setActiveTab('shop');
-            }}
-            className={cn(
-              'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center gap-1.5',
-              activeTab === 'shop'
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            )}
-          >
-            <Store className="w-4 h-4" /> Etiket Dükkanı ({allShopStickers.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('market')}
-            className={cn(
-              'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center gap-1.5',
-              activeTab === 'market'
-                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            )}
-          >
-            <ShoppingBag className="w-4 h-4" /> Ödül Marketi ({rewardItems.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('pending')}
-            className={cn(
-              'px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all flex items-center gap-1.5',
-              activeTab === 'pending'
-                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            )}
-          >
-            ⏳ Onay Bekleyenler
-            {pendingClaims.length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
-                {pendingClaims.length}
-              </span>
-            )}
-          </button>
+      {/* ── KPI PULSE STRIP ── */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-amber-500/12 text-amber-500 flex items-center justify-center shrink-0">
+            <Star className="w-5 h-5 fill-amber-400" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Toplam Yıldız</p>
+            <p className="text-2xl font-black text-foreground leading-tight mt-0.5">{totalFamilyStars}</p>
+          </div>
         </div>
 
-        {/* Children Grid */}
-        {activeTab === 'board' && <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-indigo-500/12 text-primary flex items-center justify-center shrink-0 text-xl">
+            {settings.stickerEmoji || '🌟'}
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Koleksiyon</p>
+            <p className="text-2xl font-black text-foreground leading-tight mt-0.5">{totalFamilyStickers}</p>
+          </div>
+        </div>
+
+        <div className="rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
+            <Award className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Büyük Ödül</p>
+            <p className="text-2xl font-black text-foreground leading-tight mt-0.5">{totalFamilyBigRewards}</p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('pending')}
+          className={cn(
+            'rounded-3xl border p-4 sm:p-5 shadow-sm flex items-center gap-3.5 text-left transition-all hover:border-primary/40',
+            pendingClaims.length > 0
+              ? 'border-rose-300/70 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10'
+              : 'border-border bg-card'
+          )}
+        >
+          <div className={cn('w-11 h-11 rounded-2xl flex items-center justify-center shrink-0', pendingClaims.length > 0 ? 'bg-rose-500/15 text-rose-500' : 'bg-secondary text-muted-foreground')}>
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Onay Bekleyen</p>
+            <p className={cn('text-2xl font-black leading-tight mt-0.5', pendingClaims.length > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-foreground')}>
+              {pendingClaims.length}
+            </p>
+          </div>
+        </button>
+      </section>
+
+      {/* ── FLOATING SEGMENTED TAB BAR ── */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-card border border-border shadow-sm">
+          {([
+            { id: 'board', label: 'Yıldız Panosu', icon: Star, count: childMembers.length },
+            { id: 'shop', label: 'Etiket Dükkanı', icon: Store, count: allShopStickers.length },
+            { id: 'market', label: 'Ödül Marketi', icon: ShoppingBag, count: rewardItems.length },
+            { id: 'pending', label: 'Talepler', icon: CheckCircle2, count: pendingClaims.length, highlight: pendingClaims.length > 0 },
+          ] as const).map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  if (tab.id === 'shop' && !shopMemberId && childMembers[0]) setShopMemberId(childMembers[0].id);
+                  setActiveTab(tab.id);
+                }}
+                className={cn(
+                  'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all',
+                  isActive
+                    ? 'bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white shadow-md shadow-indigo-500/20'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                )}
+              >
+                <tab.icon className="w-4 h-4 shrink-0" />
+                <span>{tab.label}</span>
+                <span className={cn('text-[10px] font-black px-1.5 py-0.5 rounded-md leading-none', isActive ? 'bg-white/20 text-white' : (tab as any).highlight ? 'bg-rose-500 text-white' : 'bg-secondary text-muted-foreground')}>
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <Link href="/" className="text-xs font-bold text-muted-foreground hover:text-primary inline-flex items-center gap-1">
+          <ArrowLeft className="w-3.5 h-3.5" /> Ana Sayfa
+        </Link>
+      </div>
+      {/* ── TAB 1: YILDIZ & ETİKET PANOSU ── */}
+      {activeTab === 'board' && (
+        <div className={cn('grid gap-6', childMembers.length === 1 ? 'grid-cols-1 max-w-2xl' : 'grid-cols-1 lg:grid-cols-2')}>
           {childMembers.map((member, index) => {
             const starBalance = member.starBalance ?? 0;
             const stickerBalance = member.stickerBalance ?? 0;
@@ -606,100 +747,107 @@ export default function RewardsPage() {
             const memberStickersNeeded = memberTarget?.stickersPerBigReward || settings.stickersPerBigReward || 10;
 
             const levelInfo = getLevelInfo(member.totalStarsEarned || 0);
-
-            const progressToSticker = Math.min(100, Math.round((starBalance / 20) * 100));
+            const starsPerStickerValue = Math.max(1, Number(settings.starsPerSticker) || 20);
+            const progressToSticker = Math.min(100, Math.round((starBalance / starsPerStickerValue) * 100));
             const progressToBigReward = Math.min(100, Math.round((stickerBalance / memberStickersNeeded) * 100));
-            const canClaimSticker = starBalance >= 20;
+            const canClaimSticker = starBalance >= starsPerStickerValue;
             const canClaimBigReward = stickerBalance >= memberStickersNeeded;
 
-            const gradientClass = MEMBER_GRADIENTS[index % MEMBER_GRADIENTS.length];
+            const accentBar = ACCENT_BARS[index % ACCENT_BARS.length];
+            const avatarTone = AVATAR_TONES[index % AVATAR_TONES.length];
 
             return (
-              <Card key={member.id} className="overflow-hidden border border-slate-200 dark:border-slate-800 shadow-md hover:shadow-lg transition-shadow">
-                {/* Header Banner */}
-                <div className={`bg-gradient-to-r ${gradientClass} p-5 text-white relative`}>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="text-4xl bg-white/20 backdrop-blur-md rounded-2xl w-14 h-14 flex items-center justify-center border border-white/30 shadow-inner">
+              <div
+                key={member.id}
+                className="rounded-[2rem] border border-border bg-card shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col"
+              >
+                <div className={cn('h-1.5 w-full bg-gradient-to-r', accentBar)} />
+
+                <div className="p-5 sm:p-6 space-y-5 flex-1 flex flex-col">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className={cn('w-14 h-14 rounded-2xl border flex items-center justify-center text-3xl shrink-0', avatarTone)}>
                         {member.avatar || (member.role === 'Kız Çocuk' ? '👧' : '👦')}
                       </div>
-                      <div>
-                        <h2 className="text-xl font-extrabold text-white tracking-wide">{member.name}</h2>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="bg-white/20 backdrop-blur-md px-2.5 py-0.5 rounded-full text-xs font-bold border border-white/30 flex items-center gap-1">
-                            <span>{levelInfo.emoji}</span>
-                            <span>{levelInfo.label}</span>
+                      <div className="min-w-0">
+                        <h2 className="text-xl font-black text-foreground tracking-tight truncate">{member.name}</h2>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-secondary text-foreground border border-border">
+                            <span>{levelInfo.emoji}</span> {levelInfo.label}
                           </span>
+                          {totalBigRewards > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/25">
+                              🏆 {totalBigRewards}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
 
                     <Button
                       size="sm"
+                      variant="outline"
                       onClick={() => handlePrintChart(member)}
-                      className="bg-white/20 hover:bg-white/30 text-white backdrop-blur-md border border-white/40 rounded-xl text-xs font-bold"
+                      className="rounded-xl text-xs font-bold h-9 shrink-0"
                     >
-                      <Printer className="w-3.5 h-3.5 mr-1.5" /> 🖨️ Yazdır / PDF
+                      <Printer className="w-3.5 h-3.5 mr-1.5" /> Yazdır
                     </Button>
                   </div>
 
-                  {/* Target Goal Banner */}
-                  <div className="mt-4 pt-3 border-t border-white/20 flex items-center justify-between">
-                    <button
-                      onClick={() => openMemberTargetModal(member)}
-                      className="flex items-center gap-2 text-xs font-bold bg-black/15 hover:bg-black/25 px-3 py-1.5 rounded-xl border border-white/20 transition-colors"
-                    >
-                      <Target className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Hedef: {memberBigRewardEmoji} {memberBigRewardTitle} ({memberStickersNeeded} {settings.stickerEmoji})</span>
-                      <Edit3 className="w-3 h-3 opacity-70" />
-                    </button>
-
-                    {totalBigRewards > 0 && (
-                      <span className="text-xs font-bold bg-amber-400/30 px-2.5 py-1 rounded-xl border border-amber-300/40">
-                        🏆 {totalBigRewards} Ödül
+                  <button
+                    type="button"
+                    onClick={() => openMemberTargetModal(member)}
+                    className="w-full flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-secondary/60 hover:bg-secondary border border-border text-left transition-colors group"
+                  >
+                    <span className="flex items-center gap-2 text-xs font-bold text-foreground min-w-0">
+                      <Target className="w-4 h-4 text-primary shrink-0" />
+                      <span className="truncate">
+                        Hedef: <strong className="font-black">{memberBigRewardEmoji} {memberBigRewardTitle}</strong> ({memberStickersNeeded} {settings.stickerEmoji || '🌟'})
                       </span>
-                    )}
-                  </div>
-                </div>
+                    </span>
+                    <Edit3 className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary shrink-0" />
+                  </button>
 
-                <CardContent className="p-5 space-y-5">
-                  {/* Stats Grid */}
-                  <div className="grid grid-cols-2 gap-4">
-                    {/* Stars Stat */}
-                    <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 p-4 rounded-2xl">
-                      <div className="flex items-center justify-between text-amber-700 dark:text-amber-400 mb-1">
-                        <span className="text-xs font-bold">Yıldız Bakiyesi</span>
+                  <div className="grid grid-cols-2 gap-3.5">
+                    <div className="rounded-2xl border border-amber-200/70 dark:border-amber-500/25 bg-amber-50/55 dark:bg-amber-500/10 p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-amber-800/80 dark:text-amber-300">Yıldız Bakiyesi</span>
                         <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
                       </div>
-                      <div className="text-2xl font-extrabold text-amber-900 dark:text-amber-200">
-                        {starBalance} <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">/ 20 ⭐</span>
+                      <p className="text-2xl font-black text-amber-950 dark:text-amber-100 leading-none">
+                        {starBalance}
+                        <span className="text-xs font-bold text-amber-700/70 dark:text-amber-300/70 ml-1">/ {starsPerStickerValue}</span>
+                      </p>
+                      <div className="h-2 rounded-full bg-amber-200/70 dark:bg-amber-500/20 overflow-hidden">
+                        <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-500" style={{ width: `${progressToSticker}%` }} />
                       </div>
-                      <Progress value={progressToSticker} className="h-2 mt-2 bg-amber-200 dark:bg-amber-900" />
                     </div>
 
-                    {/* Stickers Stat */}
-                    <div className="bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900/50 p-4 rounded-2xl">
-                      <div className="flex items-center justify-between text-purple-700 dark:text-purple-400 mb-1">
-                        <span className="text-xs font-bold">Etiket Bakiyesi</span>
-                        <span className="text-base">{settings.stickerEmoji}</span>
+                    <div className="rounded-2xl border border-indigo-200/70 dark:border-indigo-500/25 bg-indigo-50/55 dark:bg-indigo-500/10 p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-indigo-800/80 dark:text-indigo-300">Etiket Albümü</span>
+                        <span className="text-sm leading-none">{settings.stickerEmoji || '🌟'}</span>
                       </div>
-                      <div className="text-2xl font-extrabold text-purple-900 dark:text-purple-200">
-                        {stickerBalance} <span className="text-xs font-semibold text-purple-600 dark:text-purple-400">/ {memberStickersNeeded} {settings.stickerEmoji}</span>
+                      <p className="text-2xl font-black text-indigo-950 dark:text-indigo-100 leading-none">
+                        {stickerBalance}
+                        <span className="text-xs font-bold text-indigo-700/70 dark:text-indigo-300/70 ml-1">/ {memberStickersNeeded}</span>
+                      </p>
+                      <div className="h-2 rounded-full bg-indigo-200/70 dark:bg-indigo-500/20 overflow-hidden">
+                        <div className="h-full rounded-full bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] transition-all duration-500" style={{ width: `${progressToBigReward}%` }} />
                       </div>
-                      <Progress value={progressToBigReward} className="h-2 mt-2 bg-purple-200 dark:bg-purple-900" />
                     </div>
                   </div>
 
-                  {/* Sticker Collection Grid */}
-                  <div className="bg-slate-50 dark:bg-white/5 p-3 rounded-2xl border border-slate-100 dark:border-white/5">
-                    <div className="flex justify-between items-center text-xs font-bold text-slate-500 mb-1 gap-2 flex-wrap">
-                      <span>Etiket Koleksiyonu ({stickerBalance} / {memberStickersNeeded})</span>
+                  <div className="rounded-2xl border border-border bg-background/60 p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">
+                        Koleksiyon ({stickerBalance}/{memberStickersNeeded})
+                      </span>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => openStickerShopForMember(member, 'gift')}
-                          className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-500/30 transition-colors flex items-center gap-1 text-[11px] font-bold"
-                          title="Etiket Dükkanından seçip ekle"
+                          className="px-2.5 py-1 rounded-lg bg-amber-500/12 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-colors inline-flex items-center gap-1 text-[11px] font-bold"
                         >
                           <Store className="w-3 h-3" /> Dükkandan Seç
                         </button>
@@ -707,13 +855,7 @@ export default function RewardsPage() {
                           type="button"
                           onClick={() => openRemoveStickerModal(member)}
                           disabled={stickerBalance <= 0}
-                          className={cn(
-                            "px-2 py-1 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-bold",
-                            stickerBalance > 0
-                              ? "bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-500/30"
-                              : "bg-slate-200/60 dark:bg-white/5 text-slate-400 cursor-not-allowed opacity-60"
-                          )}
-                          title="Etiketi geri al"
+                          className="px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 disabled:opacity-35 transition-colors inline-flex items-center gap-1 text-[11px] font-bold"
                         >
                           <RotateCcw className="w-3 h-3" /> Geri Al
                         </button>
@@ -722,424 +864,286 @@ export default function RewardsPage() {
                     <StickerGrid count={stickerBalance} max={memberStickersNeeded} emoji={settings.stickerEmoji || '🌟'} collection={member.stickerCollection} />
                   </div>
 
-                  {/* Primary Action Buttons */}
-                  <div className="grid grid-cols-2 gap-3">
+                  {positivePresets.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Hızlı Ödüllendir</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {positivePresets.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleQuickAddBehavior(member, opt)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-emerald-200/70 dark:border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-500/10 hover:bg-emerald-100/80 dark:hover:bg-emerald-500/20 text-xs font-bold text-emerald-800 dark:text-emerald-200 transition-all active:scale-95"
+                          >
+                            <span>{opt.emoji}</span>
+                            <span className="truncate max-w-[130px]">{opt.title}</span>
+                            <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-300">+{opt.stars}⭐</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-3 pt-1 mt-auto">
                     <Button
                       onClick={() => openAddBehaviorModal(member, 'positive')}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-5 font-bold text-xs shadow-sm"
+                      className="rounded-xl h-11 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm"
                     >
-                      <Plus className="w-4 h-4 mr-1.5" /> + Yıldız Ver
+                      <Plus className="w-4 h-4 mr-1" /> Yıldız Ver
                     </Button>
                     <Button
                       variant="outline"
                       onClick={() => openAddBehaviorModal(member, 'negative')}
-                      className="border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-xl py-5 font-bold text-xs"
+                      className="rounded-xl h-11 border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 font-bold text-xs"
                     >
-                      <Minus className="w-4 h-4 mr-1.5" /> - Yıldız Düş
+                      <Minus className="w-4 h-4 mr-1" /> Yıldız Düş
                     </Button>
                   </div>
 
-                  {/* Conversion Actions */}
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                    {canClaimSticker && (
-                      <Button
-                        onClick={() => openStickerShopForMember(member, 'stars')}
-                        className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold rounded-xl text-xs py-5 shadow-md"
-                      >
-                        <Store className="w-4 h-4 mr-2" /> Yıldızlarınla Etiket Dükkanından Seç! ({starBalance} ⭐)
-                      </Button>
-                    )}
-
-                    {canClaimBigReward && (
-                      <Button
-                        onClick={() => handleAwardBigReward(member)}
-                        className="w-full bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold rounded-xl text-xs py-5 shadow-lg"
-                      >
-                        <Gift className="w-4 h-4 mr-2" /> {memberBigRewardEmoji} "{memberBigRewardTitle}" Ödülünü Al!
-                      </Button>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
+                  {(canClaimSticker || canClaimBigReward) && (
+                    <div className="space-y-2 pt-2 border-t border-border">
+                      {canClaimSticker && (
+                        <Button
+                          onClick={() => openStickerShopForMember(member, 'stars')}
+                          className="w-full h-11 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs shadow-md shadow-amber-500/20"
+                        >
+                          <Store className="w-4 h-4 mr-2" /> Yıldızlarınla Etiket Seç ({starBalance} ⭐)
+                        </Button>
+                      )}
+                      {canClaimBigReward && (
+                        <Button
+                          onClick={() => handleAwardBigReward(member)}
+                          className="w-full h-11 rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] hover:from-[#4338ca] hover:to-[#6d28d9] text-white font-black text-xs shadow-md shadow-indigo-500/20"
+                        >
+                          <Gift className="w-4 h-4 mr-2" /> {memberBigRewardEmoji} &ldquo;{memberBigRewardTitle}&rdquo; Ödülünü Al
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             );
           })}
-        </div>}
-
-        {/* STICKER SHOP TAB */}
-        {activeTab === 'shop' && (
-          <div className="space-y-6">
-            {/* Shop Top Header & Controls */}
-            <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 md:p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-                    🏪 Etiket Dükkanı
-                  </h2>
-                  <p className="text-xs md:text-sm text-slate-500 font-medium mt-0.5">
-                    Beğendiğiniz çıkartmayı seçip çocuğun koleksiyonuna hemen ekleyin.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => setShopPurchaseMode('stars')}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
-                        shopPurchaseMode === 'stars'
-                          ? "bg-amber-500 text-white shadow-sm"
-                          : "text-slate-600 dark:text-slate-300"
-                      )}
-                    >
-                      ⭐ Yıldızla Al
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShopPurchaseMode('gift')}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
-                        shopPurchaseMode === 'gift'
-                          ? "bg-emerald-600 text-white shadow-sm"
-                          : "text-slate-600 dark:text-slate-300"
-                      )}
-                    >
-                      🎁 Hediye Et (Ücretsiz)
-                    </button>
-                  </div>
-
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      setCustomStickerCost('20');
-                      setShowAddCustomStickerModal(true);
-                    }}
-                    variant="outline"
-                    className="rounded-xl font-bold text-xs border-purple-200 dark:border-purple-900 text-purple-600 dark:text-purple-400"
-                  >
-                    <Plus className="w-3.5 h-3.5 mr-1" /> Özel Etiket Ekle
-                  </Button>
-                </div>
-              </div>
-
-              {/* Member Selector */}
-              {childMembers.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {childMembers.map((m) => {
-                    const isSelected = selectedShopMember?.id === m.id;
-                    const targetCount = settings.memberTargets?.[m.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setShopMemberId(m.id)}
-                        className={cn(
-                          "p-3.5 rounded-2xl border text-left flex items-center justify-between transition-all",
-                          isSelected
-                            ? "border-amber-500 bg-amber-50/70 dark:bg-amber-950/30 shadow-sm ring-1 ring-amber-400"
-                            : "border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60"
-                        )}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-2xl shrink-0">
-                            {m.avatar || '🌟'}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-extrabold text-sm text-slate-900 dark:text-white truncate">{m.name}</p>
-                            <p className="text-[11px] font-bold text-slate-500">
-                              Koleksiyon: {m.stickerBalance ?? 0} / {targetCount}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-black text-xs shrink-0">
-                          {m.starBalance ?? 0} ⭐
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Live Collection Preview */}
-              {selectedShopMember && (
-                <div className="bg-slate-50 dark:bg-white/5 rounded-2xl p-3.5 border border-slate-100 dark:border-white/5">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-extrabold text-slate-600 dark:text-slate-300">
-                      {selectedShopMember.name} — Güncel Etiket Panosu ({selectedShopMember.stickerBalance ?? 0} / {settings.memberTargets?.[selectedShopMember.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openRemoveStickerModal(selectedShopMember)}
-                      disabled={(selectedShopMember.stickerBalance ?? 0) <= 0}
-                      className="text-[11px] font-bold text-rose-600 disabled:opacity-40 hover:underline flex items-center gap-1"
-                    >
-                      <RotateCcw className="w-3 h-3" /> Son Etiketi Geri Al
-                    </button>
-                  </div>
-                  <StickerGrid
-                    count={selectedShopMember.stickerBalance ?? 0}
-                    max={settings.memberTargets?.[selectedShopMember.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10}
-                    emoji={settings.stickerEmoji || '🌟'}
-                    collection={selectedShopMember.stickerCollection}
-                  />
-                </div>
-              )}
-
-              {/* Category Tabs & Search */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {SHOP_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setShopCategory(cat.id)}
-                      className={cn(
-                        "px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border",
-                        shopCategory === cat.id
-                          ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white"
-                          : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
-                      )}
-                    >
-                      {cat.emoji} {cat.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="relative w-full md:w-64 shrink-0">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <Input
-                    value={shopSearch}
-                    onChange={(e) => setShopSearch(e.target.value)}
-                    placeholder="Etiket ara (ör. Aslan, Roket)..."
-                    className="pl-9 h-9 rounded-xl text-xs"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Sticker Catalog Cards */}
-            {filteredShopStickers.length === 0 ? (
-              <Card className="p-10 text-center">
-                <p className="font-bold text-slate-500">Bu filtrede etiket bulunamadı.</p>
-              </Card>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                {filteredShopStickers.map((sticker) => {
-                  const price = getShopStickerPrice(sticker, settings.starsPerSticker);
-                  const memberStars = selectedShopMember?.starBalance ?? 0;
-                  const canAfford = shopPurchaseMode === 'gift' || memberStars >= price;
-                  const isCustom = sticker.category === 'custom';
-                  const tierLabel = isCustom ? 'Özel' : sticker.tier === 'legendary' ? 'Efsane' : sticker.tier === 'rare' ? 'Nadir' : 'Standart';
-                  const tierStyle = isCustom
-                    ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300'
-                    : sticker.tier === 'legendary'
-                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-                    : sticker.tier === 'rare'
-                    ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
-                  const ownedCount = (selectedShopMember?.stickerCollection || []).filter((s) => s.emoji === sticker.emoji).length;
-
-                  return (
-                    <Card
-                      key={sticker.id}
-                      className="p-4 flex flex-col items-center justify-between text-center gap-3 border border-slate-200 dark:border-slate-800 hover:shadow-md transition-all relative group"
-                    >
-                      <div className="w-full flex items-center justify-between">
-                        <span className={cn("text-[10px] font-extrabold px-2 py-0.5 rounded-full", tierStyle)}>
-                          {tierLabel}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {ownedCount > 0 && (
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                              ×{ownedCount}
-                            </span>
-                          )}
-                          {isCustom && familyId && (
-                            <button
-                              type="button"
-                              onClick={() => deleteCustomShopSticker(familyId, sticker.id)}
-                              className="text-slate-400 hover:text-rose-500 p-0.5"
-                              title="Özel etiketi sil"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 dark:from-amber-500/10 dark:to-orange-500/10 border border-amber-200/70 dark:border-amber-500/20 flex items-center justify-center text-4xl shadow-inner group-hover:scale-110 transition-transform">
-                        {sticker.emoji}
-                      </div>
-
-                      <div>
-                        <p className="font-extrabold text-sm text-slate-900 dark:text-white leading-tight">{sticker.name}</p>
-                        <p className="text-xs font-black text-amber-600 dark:text-amber-400 mt-1">
-                          {shopPurchaseMode === 'gift' ? 'Ücretsiz Hediye' : `${price} ⭐`}
-                        </p>
-                      </div>
-
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={!selectedShopMember || !canAfford || isBuyingStickerId === sticker.id}
-                        onClick={() => handleBuyShopSticker(sticker)}
-                        className={cn(
-                          "w-full rounded-xl font-bold text-xs h-9",
-                          shopPurchaseMode === 'gift'
-                            ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                            : canAfford
-                            ? "bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white"
-                            : "bg-slate-200 text-slate-500 dark:bg-slate-800 dark:text-slate-500"
-                        )}
-                      >
-                        {shopPurchaseMode === 'gift'
-                          ? '🎁 Koleksiyona Ekle'
-                          : canAfford
-                          ? `⭐ ${price} Yıldızla Al`
-                          : `${price - memberStars} ⭐ Eksik`}
-                      </Button>
-                    </Card>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* REWARD MARKET TAB */}
-        {activeTab === 'market' && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
+        </div>
+      )}
+      {/* ── TAB 2: ETİKET DÜKKANI ── */}
+      {activeTab === 'shop' && (
+        <div className="space-y-6">
+          <div className="rounded-[2rem] border border-border bg-card p-5 sm:p-6 shadow-sm space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
-                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">🛍️ Ödül Marketi</h2>
-                <p className="text-xs text-slate-500 font-medium">Çocuklar biriktirdiği yıldızlarla aşağıdaki ödülleri talep edebilir.</p>
+                <h2 className="text-xl font-black text-foreground flex items-center gap-2">
+                  <Store className="w-5 h-5 text-amber-500" /> Etiket Dükkanı
+                </h2>
+                <p className="text-xs sm:text-sm text-muted-foreground font-medium mt-0.5">
+                  Beğendiğin çıkartmayı seçip çocuğun koleksiyonuna hemen ekle.
+                </p>
               </div>
-              <Button onClick={() => openAddRewardModal()} className="rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold">
-                <Plus className="w-4 h-4 mr-1.5" /> Yeni Ödül Ekle
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex bg-secondary p-1 rounded-xl border border-border">
+                  <button type="button" onClick={() => setShopPurchaseMode('stars')} className={cn('px-3 py-1.5 rounded-lg text-xs font-bold transition-all', shopPurchaseMode === 'stars' ? 'bg-amber-500 text-white shadow-sm' : 'text-muted-foreground')}>
+                    ⭐ Yıldızla Al
+                  </button>
+                  <button type="button" onClick={() => setShopPurchaseMode('gift')} className={cn('px-3 py-1.5 rounded-lg text-xs font-bold transition-all', shopPurchaseMode === 'gift' ? 'bg-emerald-600 text-white shadow-sm' : 'text-muted-foreground')}>
+                    🎁 Hediye Et
+                  </button>
+                </div>
+                <Button type="button" onClick={() => { setCustomStickerCost('20'); setShowAddCustomStickerModal(true); }} variant="outline" className="rounded-xl font-bold text-xs h-9">
+                  <Plus className="w-3.5 h-3.5 mr-1" /> Özel Etiket
+                </Button>
+              </div>
             </div>
 
-            {rewardItems.length === 0 ? (
-              <Card className="p-12 text-center border-dashed border-2">
-                <ShoppingBag className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <p className="font-bold text-slate-600 dark:text-slate-300">Markette henüz ödül bulunmuyor</p>
-                <p className="text-xs text-slate-400 mt-1 mb-4">Sinema, dondurma veya oyun süresi gibi ödüller ekleyebilirsiniz.</p>
-                <Button onClick={() => openAddRewardModal()} className="rounded-xl bg-purple-600 hover:bg-purple-700 text-white">
-                  İlk Ödülü Ekle
-                </Button>
-              </Card>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {rewardItems.map((item, idx) => {
-                  const grad = MEMBER_GRADIENTS[idx % MEMBER_GRADIENTS.length];
+            {childMembers.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {childMembers.map((m) => {
+                  const isSelected = selectedShopMember?.id === m.id;
+                  const targetCount = settings.memberTargets?.[m.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10;
                   return (
-                    <Card key={item.id} className="overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-shadow flex flex-col">
-                      <div className={`bg-gradient-to-r ${grad} p-4 text-white flex items-center justify-between`}>
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-2xl bg-white/25 backdrop-blur-md flex items-center justify-center text-2xl">
-                            {item.emoji}
-                          </div>
-                          <div>
-                            <h3 className="font-extrabold text-base leading-tight">{item.title}</h3>
-                            <span className="text-xs font-black bg-black/20 px-2 py-0.5 rounded-full inline-block mt-1">
-                              {item.starCost} ⭐ Yıldız
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => openAddRewardModal(item)}
-                            className="p-1.5 rounded-lg bg-white/20 hover:bg-white/30"
-                            title="Düzenle"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => deleteRewardItem(item.id)}
-                            className="p-1.5 rounded-lg bg-white/20 hover:bg-rose-500/80"
-                            title="Sil"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                    <button key={m.id} type="button" onClick={() => setShopMemberId(m.id)} className={cn('p-3.5 rounded-2xl border text-left flex items-center justify-between transition-all', isSelected ? 'border-primary bg-indigo-50/70 dark:bg-indigo-500/15 ring-2 ring-primary/20' : 'border-border bg-background/60 hover:bg-secondary/70')}>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-card border border-border flex items-center justify-center text-2xl shrink-0">{m.avatar || '🌟'}</div>
+                        <div className="min-w-0">
+                          <p className="font-black text-sm text-foreground truncate">{m.name}</p>
+                          <p className="text-[11px] font-bold text-muted-foreground">Albüm: {m.stickerBalance ?? 0}/{targetCount}</p>
                         </div>
                       </div>
-                      <CardContent className="p-4 flex-1 flex flex-col justify-between gap-4">
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {item.description || 'Bu ödülü almak için yıldızlarını biriktir!'}
-                        </p>
-                        <Button
-                          onClick={() => {
-                            setClaimingReward(item);
-                            setClaimingMemberId(childMembers[0]?.id || '');
-                            setShowClaimModal(true);
-                          }}
-                          className="w-full rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold"
-                        >
-                          🎁 Ödülü Talep Et ({item.starCost} ⭐)
-                        </Button>
-                      </CardContent>
-                    </Card>
+                      <span className="px-2.5 py-1 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 font-black text-xs shrink-0">{m.starBalance ?? 0} ⭐</span>
+                    </button>
                   );
                 })}
               </div>
             )}
-          </div>
-        )}
 
-        {/* PENDING CLAIMS TAB */}
-        {activeTab === 'pending' && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">⏳ Ödül Talepleri & Geçmiş</h2>
-            {claims.length === 0 ? (
-              <Card className="p-10 text-center">
-                <p className="font-bold text-slate-500">Henüz ödül talebi yok.</p>
-              </Card>
-            ) : (
-              <div className="space-y-3">
-                {claims.map((claim) => (
-                  <Card key={claim.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-500/20 flex items-center justify-center text-2xl">
-                        {claim.rewardEmoji}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-extrabold text-sm text-slate-900 dark:text-white">{claim.rewardTitle}</span>
-                          <Badge variant={claim.status === 'approved' ? 'default' : claim.status === 'rejected' ? 'destructive' : 'secondary'}>
-                            {claim.status === 'approved' ? 'Onaylandı' : claim.status === 'rejected' ? 'Reddedildi' : 'Bekliyor'}
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-slate-500 font-medium">
-                          {claim.memberName} • {claim.starCost} ⭐ • {new Date(claim.claimedAt).toLocaleDateString('tr-TR')}
-                        </p>
-                      </div>
-                    </div>
-                    {claim.status === 'pending' && familyId && (
-                      <div className="flex items-center gap-2">
-                        <Button
-                          size="sm"
-                          onClick={() => approveRewardClaim(familyId, claim.id, claim.memberId, claim.starCost, user?.name || 'Ebeveyn')}
-                          className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
-                        >
-                          <CheckCircle2 className="w-4 h-4 mr-1" /> Onayla
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => rejectRewardClaim(claim.id, user?.name || 'Ebeveyn')}
-                          className="rounded-xl border-rose-200 text-rose-600 hover:bg-rose-50 font-bold"
-                        >
-                          <X className="w-4 h-4 mr-1" /> Reddet
-                        </Button>
-                      </div>
-                    )}
-                  </Card>
+            {selectedShopMember && (
+              <div className="rounded-2xl bg-secondary/50 border border-border p-3.5">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold text-foreground">
+                    {selectedShopMember.name} — Güncel Albüm ({selectedShopMember.stickerBalance ?? 0}/{settings.memberTargets?.[selectedShopMember.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10})
+                  </span>
+                  <button type="button" onClick={() => openRemoveStickerModal(selectedShopMember)} disabled={(selectedShopMember.stickerBalance ?? 0) <= 0} className="text-[11px] font-bold text-rose-500 disabled:opacity-40 hover:underline inline-flex items-center gap-1">
+                    <RotateCcw className="w-3 h-3" /> Son Etiketi Geri Al
+                  </button>
+                </div>
+                <StickerGrid count={selectedShopMember.stickerBalance ?? 0} max={settings.memberTargets?.[selectedShopMember.id]?.stickersPerBigReward || settings.stickersPerBigReward || 10} emoji={settings.stickerEmoji || '🌟'} collection={selectedShopMember.stickerCollection} />
+              </div>
+            )}
+
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {SHOP_CATEGORIES.map((cat) => (
+                  <button key={cat.id} type="button" onClick={() => setShopCategory(cat.id)} className={cn('px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border', shopCategory === cat.id ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent shadow-sm' : 'bg-background text-muted-foreground border-border hover:bg-secondary/70 hover:text-foreground')}>
+                    {cat.emoji} {cat.label}
+                  </button>
                 ))}
               </div>
-            )}
+              <div className="relative w-full md:w-64 shrink-0">
+                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input value={shopSearch} onChange={(e) => setShopSearch(e.target.value)} placeholder="Etiket ara..." className="pl-9 h-9 rounded-xl text-xs" />
+              </div>
+            </div>
           </div>
-        )}
 
-      </div>
+          {filteredShopStickers.length === 0 ? (
+            <div className="rounded-[2rem] border border-dashed border-border bg-card p-12 text-center">
+              <p className="font-bold text-muted-foreground">Bu filtrede etiket bulunamadı.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+              {filteredShopStickers.map((sticker) => {
+                const price = getShopStickerPrice(sticker, settings.starsPerSticker);
+                const memberStars = selectedShopMember?.starBalance ?? 0;
+                const canAfford = shopPurchaseMode === 'gift' || memberStars >= price;
+                const isCustom = sticker.category === 'custom';
+                const tierLabel = isCustom ? 'Özel' : sticker.tier === 'legendary' ? 'Efsane' : sticker.tier === 'rare' ? 'Nadir' : 'Standart';
+                const tierStyle = isCustom ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300' : sticker.tier === 'legendary' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : sticker.tier === 'rare' ? 'bg-sky-500/12 text-sky-700 dark:text-sky-300' : 'bg-secondary text-muted-foreground';
+                const ownedCount = (selectedShopMember?.stickerCollection || []).filter((s) => s.emoji === sticker.emoji).length;
+
+                return (
+                  <div key={sticker.id} className="rounded-3xl border border-border bg-card p-4 flex flex-col items-center justify-between text-center gap-3 shadow-sm hover:shadow-md hover:border-primary/35 transition-all group">
+                    <div className="w-full flex items-center justify-between">
+                      <span className={cn('text-[10px] font-black px-2 py-0.5 rounded-full', tierStyle)}>{tierLabel}</span>
+                      <div className="flex items-center gap-1">
+                        {ownedCount > 0 && <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">×{ownedCount}</span>}
+                        {isCustom && familyId && (
+                          <button type="button" onClick={() => deleteCustomShopSticker(familyId, sticker.id)} className="text-muted-foreground hover:text-rose-500 p-0.5" title="Özel etiketi sil">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="w-16 h-16 rounded-2xl bg-secondary/70 border border-border flex items-center justify-center text-4xl group-hover:scale-110 transition-transform">{sticker.emoji}</div>
+                    <div>
+                      <p className="font-black text-sm text-foreground leading-tight">{sticker.name}</p>
+                      <p className="text-xs font-bold text-amber-600 dark:text-amber-400 mt-1">{shopPurchaseMode === 'gift' ? 'Ücretsiz Hediye' : `${price} ⭐`}</p>
+                    </div>
+                    <Button type="button" size="sm" disabled={!selectedShopMember || !canAfford || isBuyingStickerId === sticker.id} onClick={() => handleBuyShopSticker(sticker)} className={cn('w-full rounded-xl font-bold text-xs h-9', shopPurchaseMode === 'gift' ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : canAfford ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white' : 'bg-secondary text-muted-foreground')}>
+                      {shopPurchaseMode === 'gift' ? 'Koleksiyona Ekle' : canAfford ? `${price} ⭐ ile Al` : `${price - memberStars} ⭐ Eksik`}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── TAB 3: ÖDÜL MARKETİ ── */}
+      {activeTab === 'market' && (
+        <div className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-black text-foreground">Ödül Marketi</h2>
+              <p className="text-xs sm:text-sm text-muted-foreground font-medium">Biriktirilen yıldızlarla talep edilebilecek aile ödülleri.</p>
+            </div>
+            <Button onClick={() => openAddRewardModal()} className="rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] hover:from-[#4338ca] hover:to-[#6d28d9] text-white font-bold shadow-md shadow-indigo-500/20">
+              <Plus className="w-4 h-4 mr-1.5" /> Yeni Ödül Ekle
+            </Button>
+          </div>
+
+          {rewardItems.length === 0 ? (
+            <div className="rounded-[2rem] border-2 border-dashed border-border bg-card p-12 text-center space-y-3">
+              <ShoppingBag className="w-12 h-12 text-muted-foreground/40 mx-auto" />
+              <p className="font-black text-foreground">Markette henüz ödül bulunmuyor</p>
+              <p className="text-xs text-muted-foreground max-w-sm mx-auto">Sinema, dondurma veya oyun süresi gibi motive edici ödüller ekleyebilirsiniz.</p>
+              <Button onClick={() => openAddRewardModal()} className="rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white font-bold mt-2">İlk Ödülü Ekle</Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {rewardItems.map((item, idx) => {
+                const isActiveReward = item.isActive !== false;
+                const tone = AVATAR_TONES[idx % AVATAR_TONES.length];
+                return (
+                  <div key={item.id} className={cn('rounded-[2rem] border border-border bg-card p-5 shadow-sm hover:shadow-md hover:border-primary/35 transition-all flex flex-col gap-4', !isActiveReward && 'opacity-60')}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className={cn('w-14 h-14 rounded-2xl border flex items-center justify-center text-3xl shrink-0', tone)}>{item.emoji}</div>
+                        <div className="min-w-0">
+                          <h3 className="font-black text-base text-foreground truncate">{item.title}</h3>
+                          <span className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 text-xs font-black">{item.starCost} ⭐</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button type="button" onClick={() => openAddRewardModal(item)} className="p-2 rounded-xl text-muted-foreground hover:text-primary hover:bg-secondary transition-colors" title="Düzenle"><Edit3 className="w-4 h-4" /></button>
+                        <button type="button" onClick={() => deleteRewardItem(item.id)} className="p-2 rounded-xl text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors" title="Sil"><Trash2 className="w-4 h-4" /></button>
+                      </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed flex-1">{item.description || 'Bu ödülü almak için yıldızlarını biriktir!'}</p>
+                    <Button disabled={!isActiveReward} onClick={() => { setClaimingReward(item); setClaimingMemberId(childMembers[0]?.id || ''); setShowClaimModal(true); }} className="w-full h-11 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold shadow-sm disabled:opacity-50">
+                      {isActiveReward ? `🎁 Talep Et (${item.starCost} ⭐)` : '⏸ Pasif — Gizli'}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── TAB 4: ONAY BEKLEYEN TALEPLER ── */}
+      {activeTab === 'pending' && (
+        <div className="space-y-4">
+          <div>
+            <h2 className="text-xl font-black text-foreground">Ödül Talepleri &amp; Geçmiş</h2>
+            <p className="text-xs sm:text-sm text-muted-foreground font-medium">Çocukların gönderdiği ödül taleplerini onayla veya reddet.</p>
+          </div>
+          {claims.length === 0 ? (
+            <div className="rounded-[2rem] border border-dashed border-border bg-card p-12 text-center">
+              <CheckCircle2 className="w-10 h-10 text-muted-foreground/40 mx-auto mb-2" />
+              <p className="font-bold text-muted-foreground">Henüz ödül talebi yok.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {claims.map((claim) => (
+                <div key={claim.id} className="rounded-3xl border border-border bg-card p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-12 h-12 rounded-2xl bg-amber-500/12 border border-amber-200/70 dark:border-amber-500/25 flex items-center justify-center text-2xl shrink-0">{claim.rewardEmoji}</div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-black text-sm text-foreground truncate">{claim.rewardTitle}</span>
+                        <Badge variant={claim.status === 'approved' ? 'default' : claim.status === 'rejected' ? 'destructive' : 'secondary'} className="text-[10px]">
+                          {claim.status === 'approved' ? 'Onaylandı' : claim.status === 'rejected' ? 'Reddedildi' : 'Bekliyor'}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground font-medium mt-0.5">{claim.memberName} · {claim.starCost} ⭐ · {new Date(claim.claimedAt).toLocaleDateString('tr-TR')}</p>
+                    </div>
+                  </div>
+                  {claim.status === 'pending' && familyId && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button size="sm" onClick={() => approveRewardClaim(familyId, claim.id, claim.memberId, claim.starCost, user?.name || 'Ebeveyn')} className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+                        <CheckCircle2 className="w-4 h-4 mr-1" /> Onayla
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => rejectRewardClaim(claim.id, user?.name || 'Ebeveyn')} className="rounded-xl border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 font-bold">
+                        <X className="w-4 h-4 mr-1" /> Reddet
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Add Behavior Modal */}
       <Dialog open={showAddBehavior} onOpenChange={setShowAddBehavior}>
@@ -1332,69 +1336,159 @@ export default function RewardsPage() {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            {/* New Preset Form */}
-            <div className="bg-slate-50 dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-400">Yeni Şablon Ekle:</span>
+            {/* Add / Edit Preset Form */}
+            <div className="bg-secondary/60 p-3.5 rounded-2xl border border-border space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-foreground">
+                  {editingPresetId ? '✏️ Şablonu Düzenle' : '➕ Yeni Şablon Ekle'}
+                </span>
+                {editingPresetId && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEditPreset}
+                    className="text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                  >
+                    İptal
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-4 gap-2">
                 <Input
                   placeholder="Emoji"
                   value={presetEmoji}
                   onChange={(e) => setPresetEmoji(e.target.value)}
-                  className="text-center"
+                  className="text-center rounded-xl"
                 />
                 <Input
                   placeholder="Başlık..."
                   value={presetTitle}
                   onChange={(e) => setPresetTitle(e.target.value)}
-                  className="col-span-2"
+                  className="col-span-2 rounded-xl"
                 />
                 <Input
                   type="number"
+                  min={1}
                   placeholder="Puan"
                   value={presetStars}
                   onChange={(e) => setPresetStars(e.target.value)}
-                  className="text-center"
+                  className="text-center rounded-xl"
                 />
               </div>
               <div className="flex gap-2">
                 <select
                   value={presetType}
                   onChange={(e) => setPresetType(e.target.value as any)}
-                  className="text-xs font-bold p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 flex-1"
+                  className="text-xs font-bold p-2 rounded-xl border border-input bg-card flex-1"
                 >
                   <option value="positive">🟢 Olumlu (+ Yıldız)</option>
                   <option value="negative">🔴 Olumsuz (- Yıldız)</option>
                 </select>
-                <Button onClick={handleSavePreset} className="bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs">
-                  Ekle
+                <Button
+                  onClick={handleSavePreset}
+                  disabled={!presetTitle.trim()}
+                  className="bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white font-bold text-xs rounded-xl px-4"
+                >
+                  {editingPresetId ? 'Güncelle' : 'Ekle'}
                 </Button>
               </div>
             </div>
 
-            {/* Presets List */}
-            <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
-              {allPresets.map((preset) => (
-                <div
-                  key={preset.id}
-                  className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-lg">{preset.emoji}</span>
-                    <span className="text-xs font-bold">{preset.title}</span>
-                    <Badge variant={preset.type === 'positive' ? 'default' : 'destructive'} className="text-[10px]">
-                      {preset.type === 'positive' ? `+${preset.stars}` : `-${preset.stars}`} ⭐
-                    </Badge>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleDeletePreset(preset.id)}
-                    className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg p-1.5 h-auto"
+            {/* Filter tabs & reset */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex p-1 rounded-xl bg-secondary border border-border">
+                {([
+                  { id: 'all', label: `Tümü (${allPresets.length})` },
+                  { id: 'positive', label: '🟢 Olumlu' },
+                  { id: 'negative', label: '🔴 Olumsuz' },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setManagePresetTab(tab.id)}
+                    className={cn(
+                      'px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all',
+                      managePresetTab === tab.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'
+                    )}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
-                </div>
-              ))}
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleResetPresetsToDefault}
+                className="rounded-xl text-[11px] font-bold h-8"
+              >
+                <RotateCcw className="w-3.5 h-3.5 mr-1" /> Sıfırla
+              </Button>
+            </div>
+
+            {/* Presets List */}
+            <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+              {allPresets
+                .filter((p) => managePresetTab === 'all' || p.type === managePresetTab)
+                .map((preset) => {
+                  const realIdx = allPresets.findIndex((x) => x.id === preset.id);
+                  return (
+                    <div
+                      key={preset.id}
+                      className={cn(
+                        'flex items-center justify-between gap-2 p-2.5 rounded-2xl border bg-card transition-all',
+                        editingPresetId === preset.id ? 'border-primary ring-2 ring-primary/20' : 'border-border'
+                      )}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex flex-col shrink-0">
+                          <button
+                            type="button"
+                            disabled={realIdx <= 0}
+                            onClick={() => handleReorderPreset(preset.id, 'up')}
+                            className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-25"
+                            title="Yukarı taşı"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={realIdx >= allPresets.length - 1}
+                            onClick={() => handleReorderPreset(preset.id, 'down')}
+                            className="p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-25"
+                            title="Aşağı taşı"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <span className="text-lg shrink-0">{preset.emoji}</span>
+                        <span className="text-xs font-bold truncate">{preset.title}</span>
+                        <Badge variant={preset.type === 'positive' ? 'default' : 'destructive'} className="text-[10px] shrink-0">
+                          {preset.type === 'positive' ? `+${preset.stars}` : `-${preset.stars}`} ⭐
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleEditPreset(preset)}
+                          className="text-primary hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-lg p-1.5 h-auto"
+                          title="Düzenle"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleDeletePreset(preset.id)}
+                          className="text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg p-1.5 h-auto"
+                          title="Sil"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           </div>
         </DialogContent>
@@ -1613,7 +1707,7 @@ export default function RewardsPage() {
                   )}
                 >
                   <div className="font-bold text-xs text-slate-900 dark:text-white">
-                    Etiketi Geri Al ve Yıldızları İade Et (+{removeStickerCount * 20} ⭐)
+                    Etiketi Geri Al ve Yıldızları İade Et (+{removeStickerCount * Math.max(1, Number(settings.starsPerSticker) || 20)} ⭐)
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">Yanlışlıkla dönüştürülen yıldızları çocuğun hesabına geri ekler.</div>
                 </button>
@@ -1665,6 +1759,15 @@ export default function RewardsPage() {
               <label className="text-xs font-bold block mb-1">Açıklama (Opsiyonel)</label>
               <Input value={rewardDescInput} onChange={(e) => setRewardDescInput(e.target.value)} placeholder="Örn: Hafta sonu seçeceğin bir film" />
             </div>
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rewardActiveInput}
+                onChange={(e) => setRewardActiveInput(e.target.checked)}
+                className="w-4 h-4 accent-purple-600"
+              />
+              Markette göster (çocuklar talep edebilsin)
+            </label>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowAddReward(false)}>İptal</Button>

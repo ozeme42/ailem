@@ -1,7 +1,8 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Notifications from 'expo-notifications';
 import { Stack } from 'expo-router';
-import { useColorScheme } from 'nativewind';
+import { AppButton, Chip, EmptyState, HeaderAction, ProgressBar, ScreenHeader, SegmentedControl, TextField } from '../../components/ui';
+import { useAppTheme } from '../../constants/theme';
 import {
   Apple,
   ArrowLeft,
@@ -35,9 +36,8 @@ import {
   Trash2,
   Wheat,
   X,
-  Zap,
 } from 'lucide-react-native';
-import { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -54,7 +54,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShoppingItem, ShoppingList } from '../../lib/data';
 import {
   addShoppingList,
@@ -70,6 +70,7 @@ import {
   onShoppingListsUpdate,
   updateShoppingList,
 } from '../../lib/dataService';
+import { getNotificationsEnabled } from '../../lib/notificationService';
 
 // ─── CATEGORY CONFIG ──────────────────────────────────────────────────────────
 const CATEGORY_CONFIG: Record<
@@ -636,9 +637,19 @@ function parseShoppingItem(rawText: string): { name: string; quantity?: string; 
 }
 
 export default function ShoppingScreen() {
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
   const [lists, setLists] = useState<ShoppingList[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
+  const [listSearch, setListSearch] = useState('');
+  const [listFilter, setListFilter] = useState<'all' | 'pending' | 'done'>('all');
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newListName, setNewListName] = useState('');
@@ -648,6 +659,9 @@ export default function ShoppingScreen() {
 
   const [detailTab, setDetailTab] = useState<'pending' | 'bought'>('pending');
   const [inlineInput, setInlineInput] = useState('');
+  const [inlineFocused, setInlineFocused] = useState(false);
+  const [pendingLayout, setPendingLayout] = useState<'list' | 'grid'>('list');
+  const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
   const [newItemName, setNewItemName] = useState('');
   const [newItemQuantity, setNewItemQuantity] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Diğer');
@@ -666,7 +680,6 @@ export default function ShoppingScreen() {
   const [isWidgetModalOpen, setIsWidgetModalOpen] = useState(false);
   const [widgetListId, setWidgetListId] = useState<string | null>(null);
   const [pinnedNotifListId, setPinnedNotifListId] = useState<string | null>(null);
-  const inlineInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const pinnedNotifIdRef = useRef<string | null>(null);
   const lastShoppingWidgetHashRef = useRef('');
   // Optimistic additions not yet confirmed by Firestore onSnapshot (listId -> Map<itemId, ShoppingItem>)
@@ -680,15 +693,14 @@ export default function ShoppingScreen() {
   const insets = useSafeAreaInsets();
   const bottomTabOffset = (insets.bottom > 0 ? insets.bottom + 8 : Platform.OS === 'ios' ? 20 : 12) + 60;
 
-  const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const { theme: appTheme, isDark, colors } = useAppTheme();
 
-  const bg = isDark ? '#090d16' : '#f4f6fb';
-  const cardBg = isDark ? '#131926' : '#ffffff';
-  const cardBorder = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(226,232,240,0.9)';
-  const textPrimary = isDark ? '#f8fafc' : '#0f172a';
-  const textSecondary = isDark ? '#cbd5e1' : '#475569';
-  const textMuted = isDark ? '#64748b' : '#94a3b8';
+  const bg = appTheme.bg;
+  const cardBg = appTheme.card;
+  const cardBorder = appTheme.cardBorder;
+  const textPrimary = appTheme.textPrimary;
+  const textSecondary = appTheme.textSecondary;
+  const textMuted = appTheme.textMuted;
 
   useEffect(() => {
     let unsubscribe: any;
@@ -783,6 +795,14 @@ export default function ShoppingScreen() {
   // Keep Android Sticky Notification Widget live-synced when enabled
   useEffect(() => {
     const updateStickyNotif = async () => {
+      if (pinnedNotifListId && !(await getNotificationsEnabled())) {
+        if (pinnedNotifIdRef.current) {
+          await Notifications.dismissNotificationAsync(pinnedNotifIdRef.current).catch(() => {});
+          pinnedNotifIdRef.current = null;
+        }
+        setPinnedNotifListId(null);
+        return;
+      }
       if (!pinnedNotifListId) return;
       const targetList = lists.find((l) => l.id === pinnedNotifListId);
       const pending = (targetList?.items || []).filter((i) => !i.isBought);
@@ -830,6 +850,23 @@ export default function ShoppingScreen() {
     });
   }, [lists]);
 
+  const filteredLists = useMemo(() => {
+    const q = listSearch.trim().toLowerCase();
+    return sortedLists.filter((l) => {
+      const items = l.items || [];
+      const bought = l.boughtItems || [];
+      const total = items.length + bought.length;
+      if (listFilter === 'pending' && items.length === 0) return false;
+      if (listFilter === 'done' && !(total > 0 && items.length === 0)) return false;
+      if (!q) return true;
+      if (l.name.toLowerCase().includes(q)) return true;
+      return (
+        items.some((i) => i.name.toLowerCase().includes(q)) ||
+        bought.some((i) => i.name.toLowerCase().includes(q))
+      );
+    });
+  }, [sortedLists, listSearch, listFilter]);
+
   const selectedList = useMemo(() => lists.find((l) => l.id === selectedListId) || null, [lists, selectedListId]);
 
   const historicalItems = useMemo(() => {
@@ -874,11 +911,11 @@ export default function ShoppingScreen() {
 
   const handleRequestPinAndroidWidget = async () => {
     if (Platform.OS !== 'android') {
-      Alert.alert('Bilgi', 'Ana ekran widget ekleme Android cihazlarda desteklenir.');
+      notify('Bilgi', 'Ana ekran widget ekleme Android cihazlarda desteklenir.');
       return;
     }
     if (!NativeModules.WidgetModule?.requestPinWidget) {
-      Alert.alert(
+      notify(
         'APK / Geliştirme Derlemesi Gerekli',
         'Android ana ekran widget\'ı Expo Go içinde açılamaz. "npx expo run:android" veya EAS APK kurduğunuzda bu buton doğrudan telefonunuzun ana ekranına widget ekler.\n\nExpo Go\'da hemen kullanmak için aşağıdaki "Bildirim Çubuğuna Sabitle" özelliğini açabilirsiniz!'
       );
@@ -887,18 +924,22 @@ export default function ShoppingScreen() {
     try {
       const ok = await NativeModules.WidgetModule.requestPinWidget();
       if (!ok) {
-        Alert.alert(
+        notify(
           'Manuel Ekleme',
           'Başlatıcınız otomatik sabitlemeyi desteklemiyorsa ana ekrana basılı tutup "Widget\'lar" → "Ailem Alışveriş Listesi"ni ekleyebilirsiniz.'
         );
       }
     } catch (err: any) {
-      Alert.alert('Hata', err?.message || 'Widget eklenemedi.');
+      notify('Hata', err?.message || 'Widget eklenemedi.');
     }
   };
 
   const handleToggleStickyNotification = async (targetList: ShoppingList | null) => {
     if (!targetList) return;
+    if (!(await getNotificationsEnabled())) {
+      notify('Bildirimler Kapalı', 'Bildirim çubuğuna sabitlemek için Ayarlar bölümünden bildirimleri açın.');
+      return;
+    }
     if (pinnedNotifListId === targetList.id) {
       if (pinnedNotifIdRef.current) {
         await Notifications.dismissNotificationAsync(pinnedNotifIdRef.current).catch(() => {});
@@ -909,7 +950,7 @@ export default function ShoppingScreen() {
     }
     const { status } = await Notifications.requestPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Bildirim İzni Gerekli', 'Bildirim çubuğuna listeyi sabitlemek için bildirim izni verin.');
+      notify('Bildirim İzni Gerekli', 'Bildirim çubuğuna listeyi sabitlemek için bildirim izni verin.');
       return;
     }
     setPinnedNotifListId(targetList.id);
@@ -931,21 +972,29 @@ export default function ShoppingScreen() {
     }
   };
 
+  const runDeleteList = async (id: string) => {
+    try {
+      await deleteShoppingList(id);
+      if (selectedListId === id) setSelectedListId(null);
+      setIsOptionsModalOpen(false);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleDeleteList = async (id: string) => {
+    if (Platform.OS === 'web') {
+      if (window.confirm('Bu liste ve tüm ürünleri kalıcı olarak silinecek. Emin misiniz?')) {
+        await runDeleteList(id);
+      }
+      return;
+    }
     Alert.alert('Listeyi Sil', 'Bu liste ve tüm ürünleri kalıcı olarak silinecek.', [
       { text: 'İptal', style: 'cancel' },
       {
         text: 'Sil',
         style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteShoppingList(id);
-            if (selectedListId === id) setSelectedListId(null);
-            setIsOptionsModalOpen(false);
-          } catch (e) {
-            console.error(e);
-          }
-        },
+        onPress: () => { void runDeleteList(id); },
       },
     ]);
   };
@@ -1044,7 +1093,8 @@ export default function ShoppingScreen() {
     writePromise.catch((e) => {
       console.error(e);
       rollbackOptimisticAdd(targetListId, itemsToAdd.map((i) => i.id));
-      Alert.alert('Hata', 'Ürün kaydedilemedi. İnternet bağlantınızı kontrol edin.');
+      if (Platform.OS === 'web') window.alert('Ürün kaydedilemedi. İnternet bağlantınızı kontrol edin.');
+      else Alert.alert('Hata', 'Ürün kaydedilemedi. İnternet bağlantınızı kontrol edin.');
     });
   };
 
@@ -1075,7 +1125,8 @@ export default function ShoppingScreen() {
     addShoppingListItemsToList(targetListId, itemsToAdd).catch((e) => {
       console.error(e);
       rollbackOptimisticAdd(targetListId, itemsToAdd.map((i) => i.id));
-      Alert.alert('Hata', 'Toplu ekleme sırasında bir sorun oluştu.');
+      if (Platform.OS === 'web') window.alert('Toplu ekleme sırasında bir sorun oluştu.');
+      else Alert.alert('Hata', 'Toplu ekleme sırasında bir sorun oluştu.');
     });
   };
 
@@ -1172,31 +1223,43 @@ export default function ShoppingScreen() {
     }
   };
 
+  const clearBought = async () => {
+    if (!selectedListId) return;
+    try {
+      await clearBoughtItemsFromList(selectedListId);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleClearBoughtTab = () => {
     if (!selectedListId) return;
+    if (Platform.OS === 'web') {
+      if (window.confirm('Alınanlar sekmesindeki tüm ürünler kalıcı olarak silinecek. Emin misiniz?')) {
+        void clearBought();
+      }
+      return;
+    }
     Alert.alert('Alınanları Temizle', 'Alınanlar sekmesindeki tüm ürünler kalıcı olarak silinecek.', [
       { text: 'İptal', style: 'cancel' },
       {
         text: 'Sil',
         style: 'destructive',
-        onPress: async () => {
-          try {
-            await clearBoughtItemsFromList(selectedListId);
-          } catch (e) {
-            console.error(e);
-          }
-        },
+        onPress: () => { void clearBought(); },
       },
     ]);
   };
 
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isDark ? '#070b14' : '#f5f3ff' }}>
-        <LinearGradient colors={['#6366f1', '#7c3aed']} style={{ width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color="white" size="small" />
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: bg }}>
+        <LinearGradient
+          colors={colors.primaryGradient}
+          style={{ width: 60, height: 60, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <ActivityIndicator color="#ffffff" />
         </LinearGradient>
-        <Text style={{ color: textMuted, fontWeight: '600', fontSize: 13, marginTop: 16 }}>Yükleniyor...</Text>
+        <Text style={{ color: textMuted, fontWeight: '600', fontSize: 13, marginTop: 14 }}>Listeler yükleniyor...</Text>
       </View>
     );
   }
@@ -1218,7 +1281,7 @@ export default function ShoppingScreen() {
     const activeStrikedIds = pendingItems.filter((item) => strikedItemIds.has(item.id)).map((i) => i.id);
     const strikedCount = activeStrikedIds.length;
 
-    // Sort pending items seamlessly by category order (no gaps between categories!)
+    // Sort pending items seamlessly by category order
     const categoryRank = (cat?: string) => {
       const idx = CATEGORY_ORDER.indexOf(cat && CATEGORY_CONFIG[cat] ? cat : 'Diğer');
       return idx === -1 ? CATEGORY_ORDER.length : idx;
@@ -1229,348 +1292,640 @@ export default function ShoppingScreen() {
       return (b.createdAt ? new Date(b.createdAt).getTime() : 0) - (a.createdAt ? new Date(a.createdAt).getTime() : 0);
     });
 
-    const detailBg = isDark ? theme.darkPageBg : theme.pageBg;
-    const detailDivider = isDark ? theme.darkDivider : theme.divider;
-    const rowLightBg = isDark ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.48)';
-    const rowDarkBg = isDark ? 'rgba(0,0,0,0.18)' : `${theme.solidBg}14`;
+    // Group pending items by category (keeps category order)
+    const pendingGroups: { catName: string; cat: (typeof CATEGORY_CONFIG)[string]; items: ShoppingItem[] }[] = [];
+    sortedPending.forEach((item) => {
+      const catName = item.category && CATEGORY_CONFIG[item.category] ? item.category : 'Diğer';
+      const lastGroup = pendingGroups[pendingGroups.length - 1];
+      if (lastGroup && lastGroup.catName === catName) lastGroup.items.push(item);
+      else pendingGroups.push({ catName, cat: CATEGORY_CONFIG[catName], items: [item] });
+    });
+
+    const visiblePendingItems = sortedPending.filter((item) => {
+      const catName = item.category && CATEGORY_CONFIG[item.category] ? item.category : 'Diğer';
+      return !collapsedCats.has(catName);
+    });
+    const visibleAllSelected = sortedPendingAllSelected(visiblePendingItems, strikedItemIds);
+    const allCatsCollapsed = pendingGroups.length > 0 && pendingGroups.every((g) => collapsedCats.has(g.catName));
+
+    const toggleCategory = (catName: string) => {
+      const currentlyCollapsed = collapsedCats.has(catName);
+      setCollapsedCats((prev) => {
+        const next = new Set(prev);
+        if (currentlyCollapsed) next.delete(catName);
+        else next.add(catName);
+        return next;
+      });
+      if (!currentlyCollapsed) {
+        const group = pendingGroups.find((g) => g.catName === catName);
+        if (group) {
+          setStrikedItemIds((prev) => {
+            const next = new Set(prev);
+            group.items.forEach((it) => next.delete(it.id));
+            return next;
+          });
+        }
+      }
+    };
+
+    const toggleAllCats = () => {
+      if (allCatsCollapsed) {
+        setCollapsedCats(new Set());
+      } else {
+        setCollapsedCats(new Set(pendingGroups.map((g) => g.catName)));
+        setStrikedItemIds(new Set());
+      }
+    };
+
+    const accent = theme.solidBg;
+    const pad = isTabletLandscape ? 14 : 16;
+
+    const activeAddCat = selectedCategory !== 'Diğer' ? selectedCategory : liveDetectedCategory;
+    const activeAddCatConfig = CATEGORY_CONFIG[activeAddCat] || CATEGORY_CONFIG['Diğer'];
+    const ActiveAddCatIcon = activeAddCatConfig.icon;
+
+    const submitInline = () => {
+      if (!inlineInput.trim()) return;
+      handleAddItem(undefined, true);
+    };
 
     return (
-      <View style={{ flex: 1, backgroundColor: detailBg }}>
-        {/* ── Compact Gradient Header ── */}
-        <LinearGradient colors={theme.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.headerGradient}>
-          <SafeAreaView edges={['top']} />
-          <View style={{ position: 'absolute', top: -28, right: -28, width: 130, height: 130, borderRadius: 65, backgroundColor: 'rgba(255,255,255,0.1)' }} />
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-            {!isTabletLandscape && (
-              <TouchableOpacity
-                onPress={() => {
-                  setSelectedListId(null);
-                  setStrikedItemIds(new Set());
-                }}
-                style={styles.headerCircleBtn}
+      <View style={{ flex: 1, backgroundColor: bg }}>
+        <ScreenHeader
+          title={selectedList.name}
+          subtitle={`${pendingItems.length} alınacak · ${boughtItems.length} alındı`}
+          showBack={!isTabletLandscape}
+          onBack={() => {
+            setSelectedListId(null);
+            setStrikedItemIds(new Set());
+            setInlineInput('');
+            setCollapsedCats(new Set());
+          }}
+          icon={<ListIcon size={17} color="#FFFFFF" />}
+          iconColors={[theme.gradient[0], theme.gradient[1]]}
+          right={
+            <>
+              <HeaderAction
+                onPress={() => openWidgetModal(selectedList.id)}
+                label="Alışveriş widget'ı"
+                tint={accent}
+                variant={pinnedNotifListId === selectedList.id ? 'solid' : 'soft'}
               >
-                <ArrowLeft size={17} color="white" />
-              </TouchableOpacity>
-            )}
-            <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' }}>
-              <ListIcon size={17} color="white" />
-            </View>
+                <LayoutGrid size={16} color={pinnedNotifListId === selectedList.id ? '#FFFFFF' : accent} />
+              </HeaderAction>
+              <HeaderAction
+                onPress={() => {
+                  setSelectedMenuList(selectedList);
+                  setIsOptionsModalOpen(true);
+                }}
+                label="Liste seçenekleri"
+                tint={accent}
+                variant="soft"
+              >
+                <MoreVertical size={17} color={accent} />
+              </HeaderAction>
+            </>
+          }
+        />
+
+        {/* Compact Progress + Tabs + Quick Add */}
+        <View style={{ paddingHorizontal: pad, paddingTop: 0, gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: 'white', fontWeight: '900', fontSize: 17, letterSpacing: -0.3 }} numberOfLines={1}>
-                {selectedList.name}
-              </Text>
-              <Text style={{ color: 'rgba(255,255,255,0.82)', fontWeight: '600', fontSize: 11 }}>
-                {pendingItems.length} alınacak · {boughtItems.length} alındı
-              </Text>
+              <ProgressBar value={progress} color={accent} height={5} />
             </View>
-            {total > 0 && (
-              <View style={{ backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10 }}>
-                <Text style={{ color: 'white', fontWeight: '900', fontSize: 11.5 }}>%{progress}</Text>
-              </View>
-            )}
+            <Text style={{ fontSize: 11, fontWeight: '900', color: accent, minWidth: 34, textAlign: 'right' }}>
+              %{progress}
+            </Text>
             <TouchableOpacity
               onPress={() => openAddModal('single')}
-              style={styles.headerCircleBtn}
-            >
-              <Plus size={18} color="white" strokeWidth={2.5} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => openWidgetModal(selectedList.id)}
-              style={[styles.headerCircleBtn, pinnedNotifListId === selectedList.id && { backgroundColor: '#ffffff' }]}
-            >
-              <LayoutGrid size={15} color={pinnedNotifListId === selectedList.id ? theme.solidBg : 'white'} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                setSelectedMenuList(selectedList);
-                setIsOptionsModalOpen(true);
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Detaylı ürün ekle"
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 9,
+                backgroundColor: isDark ? `${accent}1f` : `${accent}10`,
               }}
-              style={styles.headerCircleBtn}
             >
-              <MoreVertical size={16} color="white" />
+              <ListPlus size={13} color={accent} />
+              <Text style={{ fontSize: 10.5, fontWeight: '800', color: accent }}>Detaylı</Text>
             </TouchableOpacity>
           </View>
 
-          {total > 0 && (
-            <View style={{ height: 4, backgroundColor: 'rgba(255,255,255,0.22)', borderRadius: 2, overflow: 'hidden' }}>
-              <View style={{ height: '100%', width: `${progress}%`, backgroundColor: '#ffffff', borderRadius: 2 }} />
-            </View>
-          )}
+          <SegmentedControl
+            options={[
+              { key: 'pending' as const, label: `Alınacaklar (${pendingItems.length})` },
+              { key: 'bought' as const, label: `Alınanlar (${boughtItems.length})` },
+            ]}
+            value={detailTab}
+            onChange={setDetailTab}
+            accent={accent}
+          />
 
-          {/* Segmented Tabs inside Header */}
-          <View style={{ flexDirection: 'row', gap: 6, backgroundColor: 'rgba(0,0,0,0.15)', padding: 3, borderRadius: 12 }}>
-            {(['pending', 'bought'] as const).map((tab) => {
-              const active = detailTab === tab;
-              return (
-                <TouchableOpacity
-                  key={tab}
-                  onPress={() => setDetailTab(tab)}
-                  style={{
-                    flex: 1,
-                    paddingVertical: 7,
-                    borderRadius: 9.5,
-                    alignItems: 'center',
-                    backgroundColor: active ? '#ffffff' : 'transparent',
-                  }}
-                >
-                  <Text style={{ fontWeight: '800', fontSize: 12, color: active ? '#0f172a' : 'rgba(255,255,255,0.92)' }}>
-                    {tab === 'pending' ? `🛒 Alınacaklar (${pendingItems.length})` : `✅ Alınanlar (${boughtItems.length})`}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </LinearGradient>
-
-        {/* ── Edge-to-Edge Single-Surface List Content ── */}
-        <ScrollView
-          style={{ flex: 1, backgroundColor: detailBg }}
-          contentContainerStyle={{
-            paddingHorizontal: 0,
-            paddingTop: 0,
-            paddingBottom: bottomTabOffset + (strikedCount > 0 ? 115 : 85),
-          }}
-          showsVerticalScrollIndicator={false}
-        >
-          {detailTab === 'pending' ? (
-            sortedPending.length === 0 ? (
-              <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 64, paddingHorizontal: 24 }}>
+          {detailTab === 'pending' && (
+            <View style={{ gap: 7 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                 <View
                   style={{
-                    width: 80,
-                    height: 80,
-                    borderRadius: 26,
-                    backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.82)',
+                    flex: 1,
+                    height: 44,
+                    borderRadius: 14,
+                    backgroundColor: cardBg,
+                    borderWidth: inlineFocused ? 1.5 : 1,
+                    borderColor: inlineFocused ? accent : cardBorder,
+                    flexDirection: 'row',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    marginBottom: 14,
-                    borderWidth: 1,
-                    borderColor: detailDivider,
+                    paddingHorizontal: 11,
+                    gap: 7,
                   }}
                 >
-                  <ListChecks size={36} color={theme.solidBg} />
+                  <ShoppingCart size={15} color={accent} />
+                  <TextInput
+                    value={inlineInput}
+                    onChangeText={setInlineInput}
+                    onFocus={() => setInlineFocused(true)}
+                    onBlur={() => setInlineFocused(false)}
+                    placeholder="Ürün ekle..."
+                    placeholderTextColor={textMuted}
+                    returnKeyType="done"
+                    onSubmitEditing={submitInline}
+                    blurOnSubmit={false}
+                    autoCorrect={false}
+                    style={{ flex: 1, fontSize: 14.5, fontWeight: '600', color: textPrimary, paddingVertical: 0 }}
+                  />
+                  {inlineInput.trim() ? (
+                    <TouchableOpacity onPress={() => setInlineInput('')} hitSlop={8} accessibilityLabel="Girdiyi temizle">
+                      <X size={15} color={textMuted} />
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
-                <Text style={{ color: textPrimary, fontWeight: '800', fontSize: 17 }}>Alınacak ürün kalmadı!</Text>
-                <Text style={{ color: textMuted, fontSize: 13, marginTop: 6, textAlign: 'center' }}>
-                  Yukarıdan hızlıca ekle veya sağ alttaki + butonuna bas.
-                </Text>
+                <TouchableOpacity
+                  onPress={submitInline}
+                  disabled={!inlineInput.trim()}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ürünü listeye ekle"
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 14,
+                    overflow: 'hidden',
+                    opacity: inlineInput.trim() ? 1 : 0.45,
+                    shadowColor: accent,
+                    shadowOffset: { width: 0, height: 3 },
+                    shadowOpacity: inlineInput.trim() ? 0.3 : 0,
+                    shadowRadius: 6,
+                    elevation: inlineInput.trim() ? 3 : 0,
+                  }}
+                >
+                  <LinearGradient
+                    colors={theme.gradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    <Plus size={21} color="#ffffff" strokeWidth={2.7} />
+                  </LinearGradient>
+                </TouchableOpacity>
               </View>
-            ) : (
-              <View style={{ backgroundColor: detailBg }}>
-                {sortedPending.map((item, idx) => {
-                  const catName = item.category && CATEGORY_CONFIG[item.category] ? item.category : 'Diğer';
-                  const cat = CATEGORY_CONFIG[catName];
-                  const CatIcon = cat.icon;
-                  const shortCat = CATEGORY_SHORT[catName] || catName;
-                  const isStriked = strikedItemIds.has(item.id);
-                  const isLast = idx === sortedPending.length - 1;
-                  const prevCat = idx > 0 ? (sortedPending[idx - 1].category && CATEGORY_CONFIG[sortedPending[idx - 1].category!] ? sortedPending[idx - 1].category : 'Diğer') : null;
-                  const isCategoryTransition = idx > 0 && prevCat !== catName;
 
-                  return (
-                    <TouchableOpacity
-                      key={`${item.id}-${idx}`}
-                      onPress={() => handleStrikeItem(item.id)}
-                      activeOpacity={0.72}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 10,
-                        paddingLeft: 0,
-                        paddingRight: 16,
-                        paddingVertical: 11,
-                        backgroundColor: isStriked
-                          ? isDark
-                            ? 'rgba(16,185,129,0.12)'
-                            : '#dcfce7'
-                          : idx % 2 === 0
-                          ? rowLightBg
-                          : rowDarkBg,
-                        borderBottomWidth: 1,
-                        borderBottomColor: detailDivider,
-                      }}
+              {(inlineFocused || inlineInput.trim().length > 0) &&
+                (inlineInput.trim() ? (
+                  inlineSuggestions.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      keyboardShouldPersistTaps="always"
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 7, paddingVertical: 1 }}
                     >
-                      {/* Continuous Left Category Color Rail */}
-                      <View
-                        style={{
-                          width: 4,
-                          alignSelf: 'stretch',
-                          backgroundColor: isStriked ? '#10b981' : cat.color,
-                          opacity: isStriked ? 0.6 : 0.9,
-                        }}
-                      />
-
-                      {/* Check Circle */}
-                      <View
-                        style={{
-                          width: 21,
-                          height: 21,
-                          borderRadius: 10.5,
-                          borderWidth: 1.8,
-                          borderColor: isStriked ? '#10b981' : isDark ? 'rgba(255,255,255,0.24)' : '#cbd5e1',
-                          backgroundColor: isStriked ? '#10b981' : 'transparent',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        {isStriked && <Check size={12} color="#ffffff" strokeWidth={3} />}
-                      </View>
-
-                      {/* Tinted Category Icon Badge */}
-                      <View
-                        style={{
-                          width: 26,
-                          height: 26,
-                          borderRadius: 8,
-                          backgroundColor: isStriked
-                            ? isDark
-                              ? 'rgba(255,255,255,0.05)'
-                              : '#e2e8f0'
-                            : isDark
-                            ? `${cat.color}24`
-                            : cat.lightBg,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <CatIcon size={13} color={isStriked ? textMuted : cat.color} />
-                      </View>
-
-                      {/* Item Name */}
-                      <Text
-                        style={{
-                          flex: 1,
-                          fontSize: 14,
-                          fontWeight: isStriked ? '500' : '700',
-                          color: isStriked ? textMuted : textPrimary,
-                          textDecorationLine: isStriked ? 'line-through' : 'none',
-                        }}
-                        numberOfLines={1}
-                      >
-                        {item.name}
-                      </Text>
-
-                      {/* Right Badges: Subtle Category Pill + Quantity Pill */}
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                        {item.quantity ? (
-                          <View
-                            style={{
-                              paddingHorizontal: 7.5,
-                              paddingVertical: 2.5,
-                              borderRadius: 7,
-                              backgroundColor: isStriked
-                                ? isDark
-                                  ? 'rgba(255,255,255,0.06)'
-                                  : '#e2e8f0'
-                                : isDark
-                                ? 'rgba(255,255,255,0.08)'
-                                : '#f1f5f9',
-                            }}
-                          >
-                            <Text
-                              style={{
-                                fontSize: 11,
-                                fontWeight: '800',
-                                color: isStriked ? textMuted : textPrimary,
-                                textDecorationLine: isStriked ? 'line-through' : 'none',
-                              }}
-                            >
-                              {item.quantity}
-                            </Text>
-                          </View>
-                        ) : null}
-
-                        <View
+                      {inlineSuggestions.map((s) => (
+                        <TouchableOpacity
+                          key={s}
+                          onPress={() => handleAddItem(s, true)}
+                          activeOpacity={0.78}
                           style={{
                             flexDirection: 'row',
                             alignItems: 'center',
-                            gap: 4,
-                            paddingHorizontal: 7,
-                            paddingVertical: 2.5,
-                            borderRadius: 7,
-                            backgroundColor: isStriked
-                              ? isDark
-                                ? 'rgba(255,255,255,0.04)'
-                                : '#f1f5f9'
-                              : isDark
-                              ? `${cat.color}22`
-                              : `${cat.color}14`,
+                            gap: 5,
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: cardBg,
+                            borderWidth: 1,
+                            borderColor: cardBorder,
                           }}
                         >
-                          <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: isStriked ? textMuted : cat.color }} />
-                          <Text
-                            style={{
-                              fontSize: 10,
-                              fontWeight: '700',
-                              color: isStriked ? textMuted : cat.color,
-                            }}
-                          >
-                            {shortCat}
-                          </Text>
-                        </View>
+                          <Search size={12} color={accent} />
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: textPrimary }}>{s}</Text>
+                          <Plus size={12} color={accent} strokeWidth={2.8} />
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  ) : null
+                ) : quickEmojiStaples.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    keyboardShouldPersistTaps="always"
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 7, paddingVertical: 1 }}
+                  >
+                    {quickEmojiStaples.map((staple) => (
+                      <TouchableOpacity
+                        key={staple.name}
+                        onPress={() => handleAddItem(staple.name, true)}
+                        activeOpacity={0.78}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                          paddingLeft: 9,
+                          paddingRight: 8,
+                          paddingVertical: 6,
+                          borderRadius: 999,
+                          backgroundColor: cardBg,
+                          borderWidth: 1,
+                          borderColor: cardBorder,
+                        }}
+                      >
+                        <Text style={{ fontSize: 13 }}>{staple.emoji}</Text>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: textPrimary }}>{staple.name}</Text>
+                        <Plus size={12} color={accent} strokeWidth={2.8} />
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                ) : null)}
+            </View>
+          )}
+        </View>
 
-                        {isStriked && (
-                          <TouchableOpacity
-                            onPress={() => handleDeleteItem(item)}
-                            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+        {/* List Content */}
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            paddingHorizontal: pad,
+            paddingTop: 6,
+            paddingBottom: bottomTabOffset + (detailTab === 'pending' && strikedCount > 0 ? 80 : 22),
+          }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {detailTab === 'pending' ? (
+            sortedPending.length === 0 ? (
+              <EmptyState
+                icon={<ListChecks size={26} color={accent} />}
+                title="Alınacak ürün kalmadı"
+                description="Yukarıdaki alandan yeni ürün ekleyebilir veya hızlı ekle çiplerini kullanabilirsin."
+                accent={accent}
+                action={
+                  boughtItems.length > 0 ? (
+                    <TouchableOpacity
+                      onPress={() => setDetailTab('bought')}
+                      activeOpacity={0.8}
+                      style={{
+                        alignSelf: 'center',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingHorizontal: 16,
+                        paddingVertical: 10,
+                        borderRadius: 13,
+                        backgroundColor: isDark ? `${accent}24` : `${accent}14`,
+                      }}
+                    >
+                      <CheckCircle2 size={15} color={accent} />
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: accent }}>Alınanları Gör ({boughtItems.length})</Text>
+                    </TouchableOpacity>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <View>
+                {sortedPending.length > 1 && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 7, paddingHorizontal: 2 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: isDark ? appTheme.cardSubtle : '#eef2f7', borderRadius: 9, padding: 2, gap: 2 }}>
+                        <TouchableOpacity
+                          onPress={() => setPendingLayout('list')}
+                          activeOpacity={0.78}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: pendingLayout === 'list' }}
+                          accessibilityLabel="Satır görünümü"
+                          style={{ width: 28, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: pendingLayout === 'list' ? cardBg : 'transparent' }}
+                        >
+                          <ListChecks size={14} color={pendingLayout === 'list' ? accent : textMuted} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => setPendingLayout('grid')}
+                          activeOpacity={0.78}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: pendingLayout === 'grid' }}
+                          accessibilityLabel="İki sütun görünümü"
+                          style={{ width: 28, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: pendingLayout === 'grid' ? cardBg : 'transparent' }}
+                        >
+                          <LayoutGrid size={14} color={pendingLayout === 'grid' ? accent : textMuted} />
+                        </TouchableOpacity>
+                      </View>
+                      <Text style={{ fontSize: 10.5, fontWeight: '700', color: textMuted }}>
+                        {pendingLayout === 'grid' ? '2 sütun' : 'Liste'}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
+                      {pendingGroups.length > 1 && (
+                        <TouchableOpacity
+                          onPress={toggleAllCats}
+                          activeOpacity={0.75}
+                          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                          accessibilityRole="button"
+                          accessibilityLabel={allCatsCollapsed ? 'Tüm kategorileri aç' : 'Tüm kategorileri daralt'}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: textSecondary }}>
+                            {allCatsCollapsed ? 'Tümünü Aç' : 'Tümünü Daralt'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (visibleAllSelected) setStrikedItemIds(new Set());
+                          else setStrikedItemIds(new Set(visiblePendingItems.map((i) => i.id)));
+                        }}
+                        activeOpacity={0.75}
+                        hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={visibleAllSelected ? 'Seçimi kaldır' : 'Tümünü seç'}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: accent }}>
+                          {visibleAllSelected ? 'Seçimi Kaldır' : 'Tümünü Seç'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+
+                <View style={{ borderRadius: 18, backgroundColor: cardBg, borderWidth: 1, borderColor: cardBorder, overflow: 'hidden' }}>
+                  {pendingGroups.map((group, groupIdx) => {
+                    const CatIcon = group.cat.icon;
+                    const collapsed = collapsedCats.has(group.catName);
+                    return (
+                      <View key={group.catName}>
+                        <TouchableOpacity
+                          onPress={() => toggleCategory(group.catName)}
+                          activeOpacity={0.72}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: !collapsed }}
+                          accessibilityLabel={`${group.catName} kategorisini ${collapsed ? 'aç' : 'daralt'}`}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                            paddingHorizontal: 11,
+                            paddingVertical: 6,
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#f8fafc',
+                            borderTopWidth: groupIdx === 0 ? 0 : 1,
+                            borderTopColor: cardBorder,
+                          }}
+                        >
+                          <View
                             style={{
-                              width: 24,
-                              height: 24,
-                              borderRadius: 7,
-                              backgroundColor: 'rgba(239,68,68,0.12)',
+                              width: 18,
+                              height: 18,
+                              borderRadius: 6,
+                              backgroundColor: isDark ? `${group.cat.color}26` : group.cat.lightBg,
                               alignItems: 'center',
                               justifyContent: 'center',
                             }}
                           >
-                            <Trash2 size={12.5} color="#ef4444" />
-                          </TouchableOpacity>
-                        )}
+                            <CatIcon size={11} color={group.cat.color} />
+                          </View>
+                          <Text style={{ fontSize: 12, fontWeight: '900', color: textPrimary }}>{group.catName}</Text>
+                          <View
+                            style={{
+                              paddingHorizontal: 6,
+                              paddingVertical: 1,
+                              borderRadius: 7,
+                              backgroundColor: isDark ? `${group.cat.color}22` : `${group.cat.color}14`,
+                            }}
+                          >
+                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: group.cat.color }}>{group.items.length}</Text>
+                          </View>
+                          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                            {collapsed && (
+                              <Text style={{ fontSize: 10.5, fontWeight: '600', color: textMuted }} numberOfLines={1}>
+                                {group.items.slice(0, 2).map((i) => i.name).join(', ')}
+                                {group.items.length > 2 ? '…' : ''}
+                              </Text>
+                            )}
+                          </View>
+                          {collapsed ? (
+                            <ChevronRight size={14} color={textMuted} />
+                          ) : (
+                            <ChevronDown size={14} color={accent} />
+                          )}
+                        </TouchableOpacity>
+
+                        {!collapsed &&
+                          (pendingLayout === 'grid' ? (
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 5, paddingTop: 5, paddingBottom: 3 }}>
+                              {group.items.map((item) => {
+                                const isSelected = strikedItemIds.has(item.id);
+                                return (
+                                  <View key={item.id} style={{ width: '50%', padding: 3 }}>
+                                    <TouchableOpacity
+                                      onPress={() => handleStrikeItem(item.id)}
+                                      activeOpacity={0.72}
+                                      accessibilityRole="checkbox"
+                                      accessibilityState={{ checked: isSelected }}
+                                      accessibilityLabel={`${item.name}${item.quantity ? `, ${item.quantity}` : ''}`}
+                                      style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 6,
+                                        paddingHorizontal: 8,
+                                        paddingVertical: 7,
+                                        borderRadius: 11,
+                                        backgroundColor: isSelected
+                                          ? isDark
+                                            ? `${accent}26`
+                                            : `${accent}12`
+                                          : isDark
+                                          ? 'rgba(255,255,255,0.04)'
+                                          : '#f8fafc',
+                                        borderWidth: 1,
+                                        borderColor: isSelected ? `${accent}55` : 'transparent',
+                                      }}
+                                    >
+                                      <View
+                                        style={{
+                                          width: 18,
+                                          height: 18,
+                                          borderRadius: 9,
+                                          borderWidth: 2,
+                                          borderColor: isSelected ? accent : isDark ? 'rgba(255,255,255,0.22)' : '#cbd5e1',
+                                          backgroundColor: isSelected ? accent : 'transparent',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                        }}
+                                      >
+                                        {isSelected && <Check size={10} color="#ffffff" strokeWidth={3} />}
+                                      </View>
+                                      <Text
+                                        style={{ flex: 1, fontSize: 13.5, fontWeight: isSelected ? '800' : '600', color: textPrimary }}
+                                        numberOfLines={1}
+                                      >
+                                        {item.name}
+                                        {item.quantity ? (
+                                          <Text style={{ fontSize: 10.5, fontWeight: '700', color: isSelected ? accent : textMuted }}>
+                                            {'  '}
+                                            {item.quantity}
+                                          </Text>
+                                        ) : null}
+                                      </Text>
+                                      {isSelected && (
+                                        <TouchableOpacity
+                                          onPress={() => handleDeleteItem(item)}
+                                          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                                          accessibilityLabel={`${item.name} ürününü sil`}
+                                          style={{
+                                            width: 22,
+                                            height: 22,
+                                            borderRadius: 7,
+                                            backgroundColor: 'rgba(239,68,68,0.12)',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                          }}
+                                        >
+                                          <Trash2 size={12} color="#ef4444" />
+                                        </TouchableOpacity>
+                                      )}
+                                    </TouchableOpacity>
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          ) : (
+                            group.items.map((item) => {
+                              const isSelected = strikedItemIds.has(item.id);
+                              return (
+                                <TouchableOpacity
+                                  key={item.id}
+                                  onPress={() => handleStrikeItem(item.id)}
+                                  activeOpacity={0.7}
+                                  accessibilityRole="checkbox"
+                                  accessibilityState={{ checked: isSelected }}
+                                  accessibilityLabel={`${item.name}${item.quantity ? `, ${item.quantity}` : ''}`}
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    paddingHorizontal: 11,
+                                    paddingVertical: 7,
+                                    backgroundColor: isSelected ? (isDark ? `${accent}24` : `${accent}0f`) : 'transparent',
+                                    borderTopWidth: 1,
+                                    borderTopColor: cardBorder,
+                                  }}
+                                >
+                                  <View
+                                    style={{
+                                      width: 20,
+                                      height: 20,
+                                      borderRadius: 10,
+                                      borderWidth: 2,
+                                      borderColor: isSelected ? accent : isDark ? 'rgba(255,255,255,0.22)' : '#cbd5e1',
+                                      backgroundColor: isSelected ? accent : 'transparent',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                    }}
+                                  >
+                                    {isSelected && <Check size={11} color="#ffffff" strokeWidth={3} />}
+                                  </View>
+                                  <Text
+                                    style={{ flex: 1, fontSize: 14, fontWeight: isSelected ? '800' : '600', color: textPrimary }}
+                                    numberOfLines={1}
+                                  >
+                                    {item.name}
+                                  </Text>
+                                  {item.quantity ? (
+                                    <View
+                                      style={{
+                                        paddingHorizontal: 6,
+                                        paddingVertical: 1.5,
+                                        borderRadius: 7,
+                                        backgroundColor: isSelected
+                                          ? isDark
+                                            ? `${accent}2e`
+                                            : `${accent}18`
+                                          : isDark
+                                          ? 'rgba(255,255,255,0.07)'
+                                          : '#f1f5f9',
+                                      }}
+                                    >
+                                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: isSelected ? accent : textSecondary }}>
+                                        {item.quantity}
+                                      </Text>
+                                    </View>
+                                  ) : null}
+                                  {isSelected && (
+                                    <TouchableOpacity
+                                      onPress={() => handleDeleteItem(item)}
+                                      hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                                      accessibilityLabel={`${item.name} ürününü sil`}
+                                      style={{
+                                        width: 26,
+                                        height: 26,
+                                        borderRadius: 8,
+                                        backgroundColor: 'rgba(239,68,68,0.12)',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                      }}
+                                    >
+                                      <Trash2 size={13} color="#ef4444" />
+                                    </TouchableOpacity>
+                                  )}
+                                </TouchableOpacity>
+                              );
+                            })
+                          ))}
                       </View>
-                    </TouchableOpacity>
-                  );
-                })}
+                    );
+                  })}
+                </View>
               </View>
             )
           ) : boughtItems.length === 0 ? (
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 64 }}>
-              <CheckCircle2 size={48} color={textMuted} style={{ opacity: 0.45 }} />
-              <Text style={{ color: textMuted, fontWeight: '700', fontSize: 14, marginTop: 12 }}>Henüz alınan ürün yok.</Text>
-            </View>
+            <EmptyState
+              icon={<CheckCircle2 size={26} color={accent} />}
+              title="Henüz alınan ürün yok"
+              description="Aldığınız ürünleri seçip 'Alındı' dediğinizde burada listelenir."
+              accent={accent}
+            />
           ) : (
-            <View style={{ backgroundColor: detailBg }}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  paddingHorizontal: 16,
-                  paddingVertical: 12,
-                  borderBottomWidth: 1,
-                  borderBottomColor: detailDivider,
-                }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '800', color: textMuted, textTransform: 'uppercase' }}>
-                  Tamamlanan Ürünler
-                </Text>
+            <View style={{ gap: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: textSecondary }}>{boughtItems.length} ürün alındı</Text>
                 <TouchableOpacity
                   onPress={handleClearBoughtTab}
+                  activeOpacity={0.8}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
-                    gap: 6,
-                    paddingHorizontal: 12,
+                    gap: 5,
+                    paddingHorizontal: 11,
                     paddingVertical: 7,
-                    borderRadius: 12,
-                    backgroundColor: 'rgba(239,68,68,0.12)',
+                    borderRadius: 11,
+                    backgroundColor: isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.08)',
                   }}
                 >
                   <Trash2 size={13} color="#ef4444" />
-                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#ef4444' }}>Alınanları Sil ({boughtItems.length})</Text>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#ef4444' }}>Alınanları Temizle</Text>
                 </TouchableOpacity>
               </View>
 
-              <View style={{ backgroundColor: detailBg }}>
+              <View style={{ borderRadius: 20, backgroundColor: cardBg, borderWidth: 1, borderColor: cardBorder, overflow: 'hidden' }}>
                 {boughtItems.map((item, idx) => {
                   const cat = CATEGORY_CONFIG[item.category || 'Diğer'] || CATEGORY_CONFIG['Diğer'];
                   const CatIcon = cat.icon;
@@ -1581,525 +1936,359 @@ export default function ShoppingScreen() {
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        gap: 12,
-                        paddingHorizontal: 16,
-                        paddingVertical: 12,
-                        backgroundColor: idx % 2 === 0 ? rowLightBg : rowDarkBg,
-                        borderBottomWidth: 1,
-                        borderBottomColor: detailDivider,
-                        opacity: 0.78,
+                        gap: 11,
+                        paddingHorizontal: 12,
+                        paddingVertical: 11,
+                        borderBottomWidth: isLast ? 0 : 1,
+                        borderBottomColor: cardBorder,
                       }}
                     >
                       <TouchableOpacity
                         onPress={() => handleToggleItem(item)}
-                        style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: '#10b981', alignItems: 'center', justifyContent: 'center' }}
+                        activeOpacity={0.75}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.name} ürününü alınacaklara taşı`}
+                        style={{
+                          width: 26,
+                          height: 26,
+                          borderRadius: 13,
+                          backgroundColor: accent,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
                       >
-                        <Check size={13} color="white" strokeWidth={3} />
+                        <Check size={14} color="#ffffff" strokeWidth={3} />
                       </TouchableOpacity>
-                      <View style={{ padding: 7, borderRadius: 10, backgroundColor: isDark ? `${cat.color}22` : cat.lightBg }}>
-                        <CatIcon size={14} color={cat.color} />
+                      <View
+                        style={{
+                          width: 30,
+                          height: 30,
+                          borderRadius: 10,
+                          backgroundColor: isDark ? `${cat.color}24` : cat.lightBg,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <CatIcon size={15} color={cat.color} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 14, fontWeight: '600', textDecorationLine: 'line-through', color: textMuted }}>
+                        <Text
+                          style={{ fontSize: 14.5, fontWeight: '600', color: textSecondary, textDecorationLine: 'line-through' }}
+                          numberOfLines={1}
+                        >
                           {item.name}
                         </Text>
                         {item.quantity ? (
-                          <Text style={{ fontSize: 11, color: textMuted, textDecorationLine: 'line-through' }}>{item.quantity}</Text>
+                          <Text style={{ fontSize: 11.5, color: textMuted, marginTop: 1 }}>{item.quantity}</Text>
                         ) : null}
                       </View>
-                      <TouchableOpacity onPress={() => handleDeleteItem(item)} style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}>
+                      <TouchableOpacity
+                        onPress={() => handleDeleteItem(item)}
+                        hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                        accessibilityLabel={`${item.name} ürününü sil`}
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 11,
+                          backgroundColor: isDark ? 'rgba(239,68,68,0.12)' : 'rgba(239,68,68,0.07)',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
                         <Trash2 size={15} color="#ef4444" />
                       </TouchableOpacity>
                     </View>
                   );
                 })}
               </View>
+
+              <Text style={{ fontSize: 11, color: textMuted, textAlign: 'center', paddingHorizontal: 12 }}>
+                Bir ürüne tekrar dokunarak onu alınacaklar listesine geri taşıyabilirsiniz.
+              </Text>
             </View>
           )}
         </ScrollView>
 
-        {/* ── FLOATING "ALINANLARI SİL" BAR WHEN ITEMS ARE STRIKED ── */}
+        {/* Floating Batch Action Bar */}
         {detailTab === 'pending' && strikedCount > 0 && (
-          <View
-            style={{
-              position: 'absolute',
-              bottom: bottomTabOffset + 8,
-              left: 14,
-              right: 14,
-              zIndex: 40,
-            }}
-          >
+          <View style={{ position: 'absolute', bottom: bottomTabOffset + 6, left: pad, right: pad, zIndex: 40 }}>
             <View
               style={{
-                backgroundColor: isDark ? '#1e293b' : '#0f172a',
-                borderRadius: 20,
-                paddingHorizontal: 14,
+                backgroundColor: isDark ? '#1b2338' : '#0f172a',
+                borderRadius: 22,
+                paddingHorizontal: 12,
                 paddingVertical: 10,
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 8,
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 8 },
+                shadowColor: '#000000',
+                shadowOffset: { width: 0, height: 10 },
                 shadowOpacity: 0.3,
-                shadowRadius: 16,
-                elevation: 10,
-                borderWidth: 1,
-                borderColor: 'rgba(255,255,255,0.12)',
+                shadowRadius: 18,
+                elevation: 12,
               }}
             >
               <TouchableOpacity
                 onPress={() => setStrikedItemIds(new Set())}
+                accessibilityLabel="Seçimi temizle"
                 style={{
-                  width: 30,
-                  height: 30,
-                  borderRadius: 15,
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
                   backgroundColor: 'rgba(255,255,255,0.12)',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <X size={15} color="#fff" />
+                <X size={15} color="#ffffff" />
               </TouchableOpacity>
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12.5, flex: 1 }} numberOfLines={1}>
-                {strikedCount} ürün çizildi
+              <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13, flex: 1 }} numberOfLines={1}>
+                {strikedCount} seçili
               </Text>
-
+              <TouchableOpacity
+                onPress={() => handleDeleteAllStriked(activeStrikedIds)}
+                disabled={isBatchWorking}
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                accessibilityLabel="Seçilenleri sil"
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 14,
+                  backgroundColor: 'rgba(239,68,68,0.92)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {isBatchWorking ? <ActivityIndicator size="small" color="#ffffff" /> : <Trash2 size={17} color="#ffffff" />}
+              </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => handleMoveAllStrikedToBought(activeStrikedIds)}
                 disabled={isBatchWorking}
                 activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Seçilenleri alındı olarak işaretle"
                 style={{
-                  backgroundColor: '#10b981',
-                  paddingHorizontal: 12,
-                  paddingVertical: 9,
-                  borderRadius: 12,
+                  height: 40,
+                  borderRadius: 14,
+                  paddingHorizontal: 14,
+                  backgroundColor: accent,
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 5,
+                  gap: 6,
                 }}
               >
-                <Check size={14} color="#fff" strokeWidth={3} />
-                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Alındı</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => handleDeleteAllStriked(activeStrikedIds)}
-                disabled={isBatchWorking}
-                activeOpacity={0.85}
-                style={{
-                  backgroundColor: '#ef4444',
-                  paddingHorizontal: 13,
-                  paddingVertical: 9,
-                  borderRadius: 12,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 5,
-                }}
-              >
-                {isBatchWorking ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <>
-                    <Trash2 size={14} color="#fff" />
-                    <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12 }}>Alınanları Sil ({strikedCount})</Text>
-                  </>
-                )}
+                <Check size={16} color="#ffffff" strokeWidth={3} />
+                <Text style={{ color: '#ffffff', fontWeight: '900', fontSize: 13.5 }}>Alındı</Text>
               </TouchableOpacity>
             </View>
           </View>
         )}
 
-        {/* FAB */}
-        <TouchableOpacity
-          onPress={() => openAddModal('single')}
-          style={{ position: 'absolute', bottom: bottomTabOffset + (strikedCount > 0 ? 74 : 12), right: 18, zIndex: 35 }}
-          activeOpacity={0.85}
-        >
-          <LinearGradient colors={theme.gradient} style={styles.fabGradient}>
-            <Plus size={26} color="white" />
-          </LinearGradient>
-        </TouchableOpacity>
-
-        {/* ── COMPACT QUICK-ADD BOTTOM SHEET (Matches Live UI) ── */}
+        {/* ── ADD ITEM BOTTOM SHEET ── */}
         <Modal visible={isAddItemOpen} onRequestClose={() => setIsAddItemOpen(false)} transparent animationType="slide" statusBarTranslucent>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(2, 6, 23, 0.52)' }}
+            style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(2, 6, 23, 0.55)' }}
           >
             <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setIsAddItemOpen(false)} />
             <View
               style={{
-                backgroundColor: isDark ? '#0e1526' : '#fbfcff',
-                borderTopLeftRadius: 30,
-                borderTopRightRadius: 30,
+                backgroundColor: cardBg,
+                borderTopLeftRadius: 28,
+                borderTopRightRadius: 28,
                 paddingHorizontal: 18,
                 paddingTop: 10,
-                paddingBottom: Math.max(insets.bottom, 14) + 6,
-                maxHeight: '86%',
-                borderTopWidth: 2,
-                borderColor: isDark ? `${theme.solidBg}60` : `${theme.solidBg}45`,
-                overflow: 'hidden',
+                paddingBottom: Math.max(insets.bottom, 14) + 8,
+                maxHeight: '88%',
               }}
             >
-              {/* Soft Premium Ambient Top Wash */}
-              <LinearGradient
-                colors={
-                  isDark
-                    ? [`${theme.solidBg}28`, `${theme.gradient[1]}10`, 'transparent']
-                    : [`${theme.solidBg}18`, `${theme.gradient[1]}0A`, 'transparent']
-                }
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 135 }}
-                pointerEvents="none"
-              />
+              <View style={{ width: 42, height: 4.5, borderRadius: 3, backgroundColor: cardBorder, alignSelf: 'center', marginBottom: 14 }} />
 
-              {/* Gradient Handle */}
-              <LinearGradient
-                colors={theme.gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{ width: 42, height: 4.5, borderRadius: 3, alignSelf: 'center', marginBottom: 14, opacity: 0.78 }}
-              />
-
-              {/* Compact Header */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 15 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 14 }}>
                 <LinearGradient
                   colors={theme.gradient}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 13,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    shadowColor: theme.solidBg,
-                    shadowOffset: { width: 0, height: 4 },
-                    shadowOpacity: 0.35,
-                    shadowRadius: 8,
-                    elevation: 5,
-                  }}
+                  style={{ width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }}
                 >
-                  {addMode === 'single' ? (
-                    <ShoppingCart size={18} color="#ffffff" />
-                  ) : (
-                    <Layers size={18} color="#ffffff" />
-                  )}
+                  {addMode === 'single' ? <ShoppingCart size={19} color="#ffffff" /> : <Layers size={19} color="#ffffff" />}
                 </LinearGradient>
-
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Text style={{ fontSize: 17.5, fontWeight: '900', letterSpacing: -0.3, color: textPrimary }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 18, fontWeight: '900', letterSpacing: -0.3, color: textPrimary }}>
                     {addMode === 'single' ? 'Ürün Ekle' : 'Toplu Ürün Ekle'}
                   </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 5,
-                        paddingHorizontal: 8,
-                        paddingVertical: 2,
-                        borderRadius: 8,
-                        backgroundColor: isDark ? `${theme.solidBg}28` : `${theme.solidBg}16`,
-                      }}
-                    >
-                      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.solidBg }} />
-                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.solidBg }} numberOfLines={1}>
-                        {selectedList.name}
-                      </Text>
-                    </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: accent }} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: textMuted }} numberOfLines={1}>
+                      {selectedList.name}
+                    </Text>
                   </View>
                 </View>
-
                 {addMode === 'bulk' && (
                   <TouchableOpacity
                     onPress={() => setAddMode('single')}
+                    activeOpacity={0.8}
                     style={{
                       paddingHorizontal: 10,
                       height: 34,
-                      borderRadius: 17,
-                      backgroundColor: isDark ? `${theme.solidBg}24` : `${theme.solidBg}14`,
-                      borderWidth: 1,
-                      borderColor: `${theme.solidBg}35`,
+                      borderRadius: 12,
+                      backgroundColor: isDark ? `${accent}24` : `${accent}14`,
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 4,
                     }}
                   >
-                    <ArrowLeft size={14} color={theme.solidBg} />
-                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: theme.solidBg }}>Hızlı</Text>
+                    <ArrowLeft size={14} color={accent} />
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: accent }}>Tekli</Text>
                   </TouchableOpacity>
                 )}
-
                 <TouchableOpacity
                   onPress={() => setIsAddItemOpen(false)}
+                  accessibilityLabel="Kapat"
                   style={{
                     width: 34,
                     height: 34,
-                    borderRadius: 17,
-                    backgroundColor: isDark ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.06)',
+                    borderRadius: 12,
+                    backgroundColor: appTheme.cardSubtle,
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <X size={16} color={textSecondary} />
+                  <X size={17} color={textSecondary} />
                 </TouchableOpacity>
               </View>
 
               {addMode === 'single' ? (
-                <View style={{ gap: 12 }}>
-                  {/* Quick One-Tap Strip */}
-                  {quickEmojiStaples.length > 0 && (
-                    <View style={{ gap: 8 }}>
-                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: theme.solidBg, letterSpacing: 0.7 }}>
-                        ⚡ HIZLI EKLE (TEK DOKUNUŞ)
-                      </Text>
-                      <ScrollView
-                        horizontal
-                        keyboardShouldPersistTaps="always"
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={{ gap: 8, paddingRight: 4, paddingVertical: 2 }}
-                      >
-                        {quickEmojiStaples.map((staple) => (
-                          <TouchableOpacity
-                            key={staple.name}
-                            onPress={() => handleAddItem(staple.name, false, true)}
-                            activeOpacity={0.75}
-                            style={{
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              gap: 6,
-                              paddingLeft: 10,
-                              paddingRight: 8,
-                              paddingVertical: 7.5,
-                              borderRadius: 14,
-                              backgroundColor: isDark ? '#162036' : '#ffffff',
-                              borderWidth: 1,
-                              borderColor: isDark ? `${theme.solidBg}42` : `${theme.solidBg}2E`,
-                              shadowColor: theme.solidBg,
-                              shadowOffset: { width: 0, height: 2 },
-                              shadowOpacity: isDark ? 0.16 : 0.08,
-                              shadowRadius: 5,
-                              elevation: 2,
-                            }}
-                          >
-                            <Text style={{ fontSize: 14 }}>{staple.emoji}</Text>
-                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: textPrimary }}>{staple.name}</Text>
-                            <View
-                              style={{
-                                width: 18,
-                                height: 18,
-                                borderRadius: 9,
-                                backgroundColor: isDark ? `${theme.solidBg}28` : `${theme.solidBg}18`,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <Plus size={11} color={theme.solidBg} strokeWidth={2.8} />
-                            </View>
-                          </TouchableOpacity>
-                        ))}
-                      </ScrollView>
-                    </View>
-                  )}
-
-                  {/* Compact Autocomplete Pills while typing */}
-                  {suggestions.length > 0 && (
-                    <ScrollView
-                      horizontal
-                      keyboardShouldPersistTaps="always"
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={{ gap: 6 }}
-                    >
-                      {suggestions.map((s, i) => (
-                        <TouchableOpacity
-                          key={`${s}-${i}`}
-                          onPress={() => handleAddItem(s, false, true)}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 5,
-                            paddingHorizontal: 10,
-                            paddingVertical: 6,
-                            borderRadius: 11,
-                            backgroundColor: isDark ? `${theme.solidBg}22` : '#eef2ff',
-                            borderWidth: 1,
-                            borderColor: isDark ? `${theme.solidBg}40` : '#c7d2fe',
-                          }}
-                        >
-                          <Search size={11} color={theme.solidBg} />
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: theme.solidBg }}>{s}</Text>
-                          <Plus size={11} color={theme.solidBg} strokeWidth={2.8} />
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
-                  )}
-
-                  {/* Collapsible Category Selector Grid */}
-                  {isCategorySelectorOpen && (
-                    <ScrollView
-                      style={{
-                        maxHeight: 165,
-                        backgroundColor: isDark ? '#1a2335' : '#f8fafc',
-                        padding: 8,
-                        borderRadius: 16,
-                        borderWidth: 1,
-                        borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0',
-                      }}
-                      keyboardShouldPersistTaps="always"
-                      nestedScrollEnabled
-                    >
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
-                        {CATEGORIES.map((cat) => {
-                          const config = CATEGORY_CONFIG[cat];
-                          const CatIcon = config.icon;
-                          const isSelected = selectedCategory === cat;
-                          return (
-                            <TouchableOpacity
-                              key={cat}
-                              onPress={() => {
-                                setSelectedCategory(cat);
-                                setIsCategorySelectorOpen(false);
-                              }}
-                              style={{
-                                alignItems: 'center',
-                                padding: 8,
-                                borderRadius: 12,
-                                marginBottom: 4,
-                                width: '31%',
-                                backgroundColor: isSelected ? `${config.color}20` : 'transparent',
-                              }}
-                            >
-                              <View
-                                style={{
-                                  width: 28,
-                                  height: 28,
-                                  borderRadius: 14,
-                                  backgroundColor: config.lightBg,
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  marginBottom: 3,
-                                }}
-                              >
-                                <CatIcon size={14} color={config.color} />
-                              </View>
-                              <Text
-                                style={{
-                                  fontSize: 9.5,
-                                  fontWeight: '700',
-                                  color: isSelected ? config.color : textSecondary,
-                                  textAlign: 'center',
-                                }}
-                                numberOfLines={1}
-                              >
-                                {cat}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
-                  )}
-
-                  {/* Bottom Control Row: [Category v] [Input] [≡+] [+] */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ gap: 10, paddingBottom: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <TouchableOpacity
                       onPress={() => setIsCategorySelectorOpen((v) => !v)}
                       activeOpacity={0.8}
                       style={{
-                        width: 50,
-                        height: 46,
-                        borderRadius: 14,
-                        backgroundColor: isCategorySelectorOpen
-                          ? isDark
-                            ? `${theme.solidBg}28`
-                            : `${theme.solidBg}16`
-                          : isDark
-                          ? '#162036'
-                          : '#ffffff',
-                        borderWidth: 1.5,
-                        borderColor: isCategorySelectorOpen
-                          ? theme.solidBg
-                          : isDark
-                          ? `${theme.solidBg}35`
-                          : `${theme.solidBg}28`,
                         flexDirection: 'row',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 3,
+                        gap: 6,
+                        paddingHorizontal: 11,
+                        paddingVertical: 7,
+                        borderRadius: 12,
+                        backgroundColor: isDark ? `${activeAddCatConfig.color}24` : `${activeAddCatConfig.color}12`,
+                        borderWidth: 1,
+                        borderColor: `${activeAddCatConfig.color}33`,
                       }}
                     >
-                      {(() => {
-                        if (selectedCategory === 'Diğer' && !newItemName.trim()) {
-                          return <ShoppingBag size={18} color={theme.solidBg} />;
-                        }
-                        const activeCat = selectedCategory !== 'Diğer' ? selectedCategory : liveDetectedCategory;
-                        const CatIcon = CATEGORY_CONFIG[activeCat]?.icon || ShoppingBag;
-                        const catColor = activeCat === 'Diğer' ? theme.solidBg : CATEGORY_CONFIG[activeCat].color;
-                        return <CatIcon size={18} color={catColor} />;
-                      })()}
-                      <ChevronDown size={12} color={theme.solidBg} />
+                      <ActiveAddCatIcon size={15} color={activeAddCatConfig.color} />
+                      <Text style={{ fontSize: 12.5, fontWeight: '800', color: activeAddCatConfig.color }}>
+                        {CATEGORY_SHORT[activeAddCat] || activeAddCat}
+                      </Text>
+                      <ChevronDown size={13} color={activeAddCatConfig.color} />
                     </TouchableOpacity>
-
-                    <TextInput
-                      style={{
-                        flex: 1,
-                        height: 46,
-                        borderRadius: 14,
-                        backgroundColor: isDark ? '#162036' : '#ffffff',
-                        borderWidth: 1.5,
-                        borderColor: newItemName.trim()
-                          ? theme.solidBg
-                          : isDark
-                          ? `${theme.solidBg}35`
-                          : `${theme.solidBg}28`,
-                        paddingHorizontal: 14,
-                        fontSize: 14,
-                        fontWeight: '600',
-                        color: textPrimary,
-                      }}
-                      placeholder="Örn: 2 ekmek, süt, elma..."
-                      placeholderTextColor={textMuted}
-                      value={newItemName}
-                      onChangeText={setNewItemName}
-                      autoFocus
-                      returnKeyType="done"
-                      onSubmitEditing={() => handleAddItem()}
-                    />
-
                     <TouchableOpacity
                       onPress={() => setAddMode('bulk')}
                       activeOpacity={0.8}
                       style={{
-                        width: 46,
-                        height: 46,
-                        borderRadius: 14,
-                        backgroundColor: isDark ? `${theme.solidBg}28` : `${theme.solidBg}16`,
-                        borderWidth: 1.5,
-                        borderColor: isDark ? `${theme.solidBg}48` : `${theme.solidBg}36`,
+                        flexDirection: 'row',
                         alignItems: 'center',
-                        justifyContent: 'center',
+                        gap: 5,
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        borderRadius: 12,
+                        backgroundColor: isDark ? `${accent}1f` : `${accent}10`,
                       }}
                     >
-                      <ListPlus size={20} color={theme.solidBg} />
+                      <Layers size={14} color={accent} />
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: accent }}>Toplu Ekle</Text>
                     </TouchableOpacity>
+                  </View>
 
+                  {isCategorySelectorOpen && (
+                    <View
+                      style={{
+                        maxHeight: 196,
+                        backgroundColor: isDark ? appTheme.cardSubtle : '#f8fafc',
+                        borderRadius: 16,
+                        borderWidth: 1,
+                        borderColor: cardBorder,
+                        padding: 6,
+                      }}
+                    >
+                      <ScrollView keyboardShouldPersistTaps="always" nestedScrollEnabled showsVerticalScrollIndicator={false}>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                          {CATEGORIES.map((cat) => {
+                            const config = CATEGORY_CONFIG[cat];
+                            const CatIcon = config.icon;
+                            const isSelected = selectedCategory === cat;
+                            return (
+                              <TouchableOpacity
+                                key={cat}
+                                onPress={() => {
+                                  setSelectedCategory(cat);
+                                  setIsCategorySelectorOpen(false);
+                                }}
+                                activeOpacity={0.78}
+                                style={{
+                                  width: '25%',
+                                  alignItems: 'center',
+                                  paddingVertical: 8,
+                                  paddingHorizontal: 2,
+                                  borderRadius: 12,
+                                  backgroundColor: isSelected ? (isDark ? `${config.color}24` : `${config.color}12`) : 'transparent',
+                                }}
+                              >
+                                <View
+                                  style={{
+                                    width: 30,
+                                    height: 30,
+                                    borderRadius: 10,
+                                    backgroundColor: isDark ? `${config.color}26` : config.lightBg,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    marginBottom: 4,
+                                  }}
+                                >
+                                  <CatIcon size={15} color={config.color} />
+                                </View>
+                                <Text
+                                  style={{
+                                    fontSize: 9.5,
+                                    fontWeight: '700',
+                                    color: isSelected ? config.color : textSecondary,
+                                    textAlign: 'center',
+                                  }}
+                                  numberOfLines={1}
+                                >
+                                  {CATEGORY_SHORT[cat] || cat}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </ScrollView>
+                    </View>
+                  )}
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <TextField
+                      value={newItemName}
+                      onChangeText={setNewItemName}
+                      placeholder="Ürün adı yazın..."
+                      returnKeyType="done"
+                      onSubmitEditing={() => handleAddItem()}
+                      containerStyle={{ flex: 1 }}
+                      autoFocus
+                    />
                     <TouchableOpacity
                       onPress={() => handleAddItem()}
                       disabled={!newItemName.trim()}
                       activeOpacity={0.85}
+                      accessibilityRole="button"
+                      accessibilityLabel="Ürünü ekle"
                       style={{
-                        width: 46,
-                        height: 46,
-                        borderRadius: 14,
+                        width: 52,
+                        height: 52,
+                        borderRadius: 16,
                         overflow: 'hidden',
-                        opacity: newItemName.trim() ? 1 : 0.48,
-                        shadowColor: theme.solidBg,
-                        shadowOffset: { width: 0, height: 3 },
-                        shadowOpacity: newItemName.trim() ? 0.36 : 0,
-                        shadowRadius: 7,
-                        elevation: newItemName.trim() ? 4 : 0,
+                        opacity: newItemName.trim() ? 1 : 0.45,
                       }}
                     >
                       <LinearGradient
@@ -2108,14 +2297,121 @@ export default function ShoppingScreen() {
                         end={{ x: 1, y: 1 }}
                         style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
                       >
-                        <Plus size={22} color="#ffffff" strokeWidth={2.7} />
+                        <Plus size={23} color="#ffffff" strokeWidth={2.7} />
                       </LinearGradient>
                     </TouchableOpacity>
                   </View>
-                </View>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.7 }}>
+                      Miktar (isteğe bağlı)
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      keyboardShouldPersistTaps="always"
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 6, paddingVertical: 1 }}
+                    >
+                      {QUICK_QTY_CHIPS.map((qty) => {
+                        const active = newItemQuantity === qty;
+                        return (
+                          <TouchableOpacity
+                            key={qty}
+                            onPress={() => setNewItemQuantity(active ? '' : qty)}
+                            activeOpacity={0.78}
+                            style={{
+                              paddingHorizontal: 11,
+                              paddingVertical: 7,
+                              borderRadius: 10,
+                              backgroundColor: active ? accent : isDark ? appTheme.cardSubtle : '#f8fafc',
+                              borderWidth: 1,
+                              borderColor: active ? accent : cardBorder,
+                            }}
+                          >
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#ffffff' : textSecondary }}>{qty}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+
+                  {suggestions.length > 0 && (
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.7 }}>
+                        Öneriler
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        keyboardShouldPersistTaps="always"
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 6, paddingVertical: 1 }}
+                      >
+                        {suggestions.map((s) => (
+                          <TouchableOpacity
+                            key={s}
+                            onPress={() => handleAddItem(s, false, true)}
+                            activeOpacity={0.78}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 5,
+                              paddingHorizontal: 10,
+                              paddingVertical: 7,
+                              borderRadius: 10,
+                              backgroundColor: isDark ? `${accent}22` : `${accent}10`,
+                              borderWidth: 1,
+                              borderColor: `${accent}33`,
+                            }}
+                          >
+                            <Search size={12} color={accent} />
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: accent }}>{s}</Text>
+                            <Plus size={12} color={accent} strokeWidth={2.8} />
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
+
+                  {quickEmojiStaples.length > 0 && (
+                    <View style={{ gap: 6 }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.7 }}>
+                        Hızlı Ekle
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        keyboardShouldPersistTaps="always"
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 7, paddingVertical: 1 }}
+                      >
+                        {quickEmojiStaples.map((staple) => (
+                          <TouchableOpacity
+                            key={staple.name}
+                            onPress={() => handleAddItem(staple.name, false, true)}
+                            activeOpacity={0.78}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 5,
+                              paddingLeft: 10,
+                              paddingRight: 9,
+                              paddingVertical: 7,
+                              borderRadius: 999,
+                              backgroundColor: isDark ? appTheme.cardSubtle : '#f8fafc',
+                              borderWidth: 1,
+                              borderColor: cardBorder,
+                            }}
+                          >
+                            <Text style={{ fontSize: 14 }}>{staple.emoji}</Text>
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: textPrimary }}>{staple.name}</Text>
+                            <Plus size={12} color={accent} strokeWidth={2.8} />
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
+                </ScrollView>
               ) : (
                 <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>
-                  {/* Textarea + Immediate Submit CTA directly below so keyboard never hides it */}
                   <View style={{ gap: 8 }}>
                     <TextInput
                       multiline
@@ -2125,19 +2421,18 @@ export default function ShoppingScreen() {
                       placeholderTextColor={textMuted}
                       textAlignVertical="top"
                       style={{
-                        minHeight: 82,
-                        maxHeight: 115,
-                        backgroundColor: isDark ? '#1a2335' : '#f8fafc',
-                        borderRadius: 15,
+                        minHeight: 86,
+                        maxHeight: 120,
+                        backgroundColor: appTheme.inputBg,
+                        borderRadius: 16,
                         borderWidth: 1.5,
-                        borderColor: isDark ? '#2c3954' : '#e2e8f0',
+                        borderColor: cardBorder,
                         padding: 12,
                         fontSize: 14,
                         fontWeight: '600',
                         color: textPrimary,
                       }}
                     />
-
                     <TouchableOpacity
                       onPress={handleBulkSubmit}
                       disabled={bulkPreviewItems.length === 0}
@@ -2146,55 +2441,66 @@ export default function ShoppingScreen() {
                     >
                       <LinearGradient
                         colors={theme.gradient}
-                        style={{ height: 46, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={{
+                          height: 50,
+                          borderRadius: 16,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 7,
+                        }}
                       >
-                        <Layers size={16} color="#fff" />
-                        <Text style={{ fontSize: 14, fontWeight: '900', color: '#fff' }}>
-                          Toplu Ekle ({bulkPreviewItems.length} Ürün)
+                        <Layers size={17} color="#ffffff" />
+                        <Text style={{ fontSize: 14.5, fontWeight: '900', color: '#ffffff' }}>
+                          {bulkPreviewItems.length > 0 ? `Toplu Ekle (${bulkPreviewItems.length} Ürün)` : 'Ürünleri Yazın'}
                         </Text>
                       </LinearGradient>
                     </TouchableOpacity>
                   </View>
 
-                  {/* Quick Packs */}
-                  <View style={{ gap: 6 }}>
+                  <View style={{ gap: 7 }}>
                     <Text style={{ fontSize: 10.5, fontWeight: '800', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.7 }}>
-                      Hazır Sepet Paketleri
+                      Hazır Paketler
                     </Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
-                      {QUICK_PACKS.map((pack) => (
-                        <TouchableOpacity
-                          key={pack.id}
-                          onPress={() => applyQuickPack(pack.items)}
-                          activeOpacity={0.8}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 5,
-                            paddingHorizontal: 11,
-                            paddingVertical: 7,
-                            borderRadius: 12,
-                            backgroundColor: isDark ? `${theme.solidBg}22` : `${theme.solidBg}12`,
-                            borderWidth: 1,
-                            borderColor: `${theme.solidBg}40`,
-                          }}
-                        >
-                          <Text style={{ fontSize: 14 }}>{pack.emoji}</Text>
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: theme.solidBg }}>{pack.label}</Text>
-                        </TouchableOpacity>
-                      ))}
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 1 }}>
+                      {QUICK_PACKS.map((pack) => {
+                        const active = pack.items.every((it) => bulkPickedChips.includes(it));
+                        return (
+                          <TouchableOpacity
+                            key={pack.id}
+                            onPress={() => applyQuickPack(pack.items)}
+                            activeOpacity={0.8}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                              paddingHorizontal: 11,
+                              paddingVertical: 8,
+                              borderRadius: 12,
+                              backgroundColor: active ? accent : isDark ? appTheme.cardSubtle : '#f8fafc',
+                              borderWidth: 1,
+                              borderColor: active ? accent : cardBorder,
+                            }}
+                          >
+                            <Text style={{ fontSize: 14 }}>{pack.emoji}</Text>
+                            <Text style={{ fontSize: 12.5, fontWeight: '800', color: active ? '#ffffff' : textPrimary }}>{pack.label}</Text>
+                            {active && <Check size={13} color="#ffffff" strokeWidth={3} />}
+                          </TouchableOpacity>
+                        );
+                      })}
                     </ScrollView>
                   </View>
 
-                  {/* Multi-select chips */}
-                  <View style={{ gap: 6 }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View style={{ gap: 7 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                       <Text style={{ fontSize: 10.5, fontWeight: '800', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.7 }}>
                         Dokunarak Çoklu Seç
                       </Text>
                       {bulkPickedChips.length > 0 && (
-                        <TouchableOpacity onPress={() => setBulkPickedChips([])}>
-                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#ef4444' }}>Sıfırla</Text>
+                        <TouchableOpacity onPress={() => setBulkPickedChips([])} hitSlop={8}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#ef4444' }}>Seçimi Temizle</Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -2211,15 +2517,15 @@ export default function ShoppingScreen() {
                               alignItems: 'center',
                               gap: 4,
                               paddingHorizontal: 10,
-                              paddingVertical: 6,
-                              borderRadius: 9,
-                              backgroundColor: picked ? theme.solidBg : isDark ? '#1a2335' : '#f1f5f9',
+                              paddingVertical: 7,
+                              borderRadius: 10,
+                              backgroundColor: picked ? accent : isDark ? appTheme.cardSubtle : '#f8fafc',
                               borderWidth: 1,
-                              borderColor: picked ? theme.solidBg : cardBorder,
+                              borderColor: picked ? accent : cardBorder,
                             }}
                           >
-                            {picked && <Check size={11} color="#fff" strokeWidth={3} />}
-                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: picked ? '#fff' : textPrimary }}>{itemName}</Text>
+                            {picked && <Check size={12} color="#ffffff" strokeWidth={3} />}
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: picked ? '#ffffff' : textPrimary }}>{itemName}</Text>
                           </TouchableOpacity>
                         );
                       })}
@@ -2238,123 +2544,266 @@ export default function ShoppingScreen() {
   const renderListsView = (isSplit: boolean = false) => {
     const totalPending = lists.reduce((s, l) => s + (l.items || []).length, 0);
     const totalBought = lists.reduce((s, l) => s + (l.boughtItems || []).length, 0);
+    const grandTotal = totalPending + totalBought;
+    const grandPct = grandTotal === 0 ? 0 : Math.round((totalBought / grandTotal) * 100);
+    const hasQuery = listSearch.trim().length > 0;
+    const listFilters: { key: 'all' | 'pending' | 'done'; label: string; count: number }[] = [
+      { key: 'all', label: 'Tümü', count: lists.length },
+      { key: 'pending', label: 'Alınacak', count: lists.filter((l) => (l.items || []).length > 0).length },
+      {
+        key: 'done',
+        label: 'Tamamlanan',
+        count: lists.filter((l) => {
+          const total = (l.items || []).length + (l.boughtItems || []).length;
+          return total > 0 && (l.items || []).length === 0;
+        }).length,
+      },
+    ];
+
+    const openNewList = () => {
+      setEditingList(null);
+      setNewListName('');
+      setNewListIcon('ShoppingCart');
+      setNewListColor('indigo');
+      setIsCreateModalOpen(true);
+    };
+
+    const pad = isSplit ? 12 : 16;
+    const summaryGradient: [string, string] = isDark ? ['#312e81', '#4c1d95'] : colors.primaryGradient;
+
+    const heroStats = [
+      { label: 'Liste', value: lists.length },
+      { label: 'Alınacak', value: totalPending },
+      { label: 'Alınan', value: totalBought },
+    ];
 
     return (
       <View style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ paddingBottom: bottomTabOffset + 32 }} showsVerticalScrollIndicator={false}>
-          <SafeAreaView edges={['top']} />
-          <View style={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 18 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-              <LinearGradient
-                colors={['#6366f1', '#7c3aed']}
-                style={{ width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center', shadowColor: '#6366f1', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 10, elevation: 6 }}
-              >
-                <ShoppingCart size={24} color="white" />
-              </LinearGradient>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 24, fontWeight: '900', letterSpacing: -0.5, color: textPrimary }}>
-                  Alışveriş <Text style={{ color: '#6366f1' }}>Listeleri</Text>
-                </Text>
-                <Text style={{ fontSize: 12.5, color: textSecondary, marginTop: 2 }}>
-                  Kategorili listelerle market alışverişini kolaylaştır
-                </Text>
-              </View>
+        <ScreenHeader
+          title="Alışveriş"
+          subtitle="Kategorili listeler, aile senkronu ve widget desteği"
+          showBack={false}
+          icon={<ShoppingCart size={19} color="#FFFFFF" />}
+          iconColors={['#4f46e5', '#7c3aed']}
+          right={
+            <>
               {lists.length > 0 && (
-                <TouchableOpacity
-                  onPress={() => openWidgetModal()}
-                  activeOpacity={0.82}
+                <HeaderAction onPress={() => openWidgetModal()} label="Alışveriş widget'ını aç" tint={colors.primary} variant="soft">
+                  <LayoutGrid size={18} color={colors.primary} />
+                </HeaderAction>
+              )}
+              <HeaderAction onPress={openNewList} label="Yeni liste oluştur" tint={colors.primary} variant="solid">
+                <Plus size={19} color="#FFFFFF" strokeWidth={2.6} />
+              </HeaderAction>
+            </>
+          }
+        />
+
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: bottomTabOffset + 32, paddingTop: 4 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {lists.length > 0 && (
+            <LinearGradient
+              colors={summaryGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={{
+                marginHorizontal: pad,
+                marginTop: 6,
+                borderRadius: 24,
+                padding: 16,
+                overflow: 'hidden',
+                shadowColor: colors.primaryDark,
+                shadowOffset: { width: 0, height: 8 },
+                shadowOpacity: isDark ? 0.4 : 0.2,
+                shadowRadius: 16,
+                elevation: 6,
+              }}
+            >
+              <View
+                pointerEvents="none"
+                style={{ position: 'absolute', top: -44, right: -32, width: 140, height: 140, borderRadius: 70, backgroundColor: 'rgba(255,255,255,0.09)' }}
+              />
+              <View pointerEvents="none" style={{ position: 'absolute', bottom: -40, left: -24, width: 104, height: 104, borderRadius: 52, backgroundColor: 'rgba(255,255,255,0.06)' }} />
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <View
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
-                    gap: 5,
-                    paddingHorizontal: 11,
-                    paddingVertical: 8,
-                    borderRadius: 13,
-                    backgroundColor: pinnedNotifListId ? '#10b981' : isDark ? 'rgba(99,102,241,0.18)' : '#eef2ff',
+                    gap: 6,
+                    backgroundColor: 'rgba(255,255,255,0.15)',
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 99,
                     borderWidth: 1,
-                    borderColor: pinnedNotifListId ? '#10b981' : isDark ? 'rgba(99,102,241,0.35)' : '#c7d2fe',
+                    borderColor: 'rgba(255,255,255,0.18)',
                   }}
                 >
-                  <LayoutGrid size={14} color={pinnedNotifListId ? '#fff' : '#6366f1'} />
-                  <Text style={{ fontSize: 12, fontWeight: '800', color: pinnedNotifListId ? '#fff' : '#6366f1' }}>
-                    Widget
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
+                  <Sparkles size={12} color="#FDE68A" />
+                  <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '900', letterSpacing: 0.9 }}>AKILLI ALIŞVERİŞ</Text>
+                </View>
+                {grandTotal > 0 && (
+                  <View style={{ backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99 }}>
+                    <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '900' }}>%{grandPct} tamam</Text>
+                  </View>
+                )}
+              </View>
 
-          {/* Stats Strip */}
-          {lists.length > 0 && (
-            <View style={{ paddingHorizontal: 20, marginBottom: 22 }}>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                {[
-                  { label: 'Liste', val: lists.length, gradient: ['#6366f1', '#7c3aed'] as [string, string], emoji: '📋' },
-                  { label: 'Alınacak', val: totalPending, gradient: ['#f59e0b', '#d97706'] as [string, string], emoji: '🛒' },
-                  { label: 'Alındı', val: totalBought, gradient: ['#10b981', '#059669'] as [string, string], emoji: '✅' },
-                ].map((s) => (
-                  <LinearGradient
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 13 }}>
+                {heroStats.map((s) => (
+                  <View
                     key={s.label}
-                    colors={s.gradient}
-                    style={{ flex: 1, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 10, alignItems: 'center', gap: 2, shadowColor: s.gradient[0], shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.28, shadowRadius: 8, elevation: 4 }}
+                    style={{
+                      flex: 1,
+                      backgroundColor: 'rgba(255,255,255,0.13)',
+                      borderRadius: 16,
+                      borderWidth: 1,
+                      borderColor: 'rgba(255,255,255,0.15)',
+                      paddingVertical: 10,
+                      alignItems: 'center',
+                    }}
                   >
-                    <Text style={{ fontSize: 20 }}>{s.emoji}</Text>
-                    <Text style={{ fontSize: 22, fontWeight: '900', color: 'white' }}>{s.val}</Text>
-                    <Text style={{ fontSize: 10, fontWeight: '800', color: 'rgba(255,255,255,0.85)', textTransform: 'uppercase', letterSpacing: 0.8 }}>{s.label}</Text>
-                  </LinearGradient>
+                    <Text style={{ color: '#ffffff', fontSize: 21, fontWeight: '900', lineHeight: 24 }} numberOfLines={1}>
+                      {s.value}
+                    </Text>
+                    <Text
+                      style={{
+                        color: 'rgba(255,255,255,0.8)',
+                        fontSize: 9.5,
+                        fontWeight: '800',
+                        textTransform: 'uppercase',
+                        letterSpacing: 0.5,
+                        marginTop: 1,
+                      }}
+                      numberOfLines={1}
+                    >
+                      {s.label}
+                    </Text>
+                  </View>
                 ))}
               </View>
+
+              {grandTotal > 0 && (
+                <View style={{ marginTop: 13 }}>
+                  <View style={{ height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.22)', overflow: 'hidden' }}>
+                    <View style={{ height: '100%', width: `${grandPct}%` as any, borderRadius: 4, backgroundColor: '#ffffff' }} />
+                  </View>
+                  <Text style={{ color: 'rgba(255,255,255,0.78)', fontSize: 10.5, fontWeight: '700', marginTop: 6 }}>
+                    {totalBought} / {grandTotal} ürün alındı
+                  </Text>
+                </View>
+              )}
+            </LinearGradient>
+          )}
+
+          {lists.length > 0 && (
+            <View style={{ paddingHorizontal: pad, marginTop: 14, marginBottom: 2 }}>
+              <TextField
+                value={listSearch}
+                onChangeText={setListSearch}
+                placeholder="Liste veya ürün ara..."
+                icon={<Search size={16} color={textMuted} />}
+                containerStyle={{ marginBottom: 10 }}
+                right={
+                  hasQuery ? (
+                    <TouchableOpacity onPress={() => setListSearch('')} hitSlop={8} accessibilityLabel="Aramayı temizle">
+                      <X size={16} color={textMuted} />
+                    </TouchableOpacity>
+                  ) : null
+                }
+              />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+                {listFilters.map((f) => (
+                  <Chip
+                    key={f.key}
+                    label={`${f.label} (${f.count})`}
+                    active={listFilter === f.key}
+                    color={colors.primary}
+                    onPress={() => setListFilter(f.key)}
+                  />
+                ))}
+              </ScrollView>
             </View>
           )}
 
           {lists.length === 0 ? (
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 52, paddingHorizontal: 40 }}>
-              <LinearGradient
-                colors={['#6366f1', '#7c3aed']}
-                style={{ width: 92, height: 92, borderRadius: 28, alignItems: 'center', justifyContent: 'center', shadowColor: '#6366f1', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.4, shadowRadius: 16, elevation: 8, marginBottom: 22 }}
-              >
-                <ShoppingCart size={42} color="white" />
-              </LinearGradient>
-              <Text style={{ fontSize: 22, fontWeight: '900', color: textPrimary, textAlign: 'center', marginBottom: 8 }}>Alışverişe Başla</Text>
-              <Text style={{ fontSize: 14, color: textSecondary, textAlign: 'center', lineHeight: 21, marginBottom: 26 }}>
-                Haftalık market, pazar veya özel günler için renkli listeler oluşturun.
-              </Text>
-              <TouchableOpacity onPress={() => setIsCreateModalOpen(true)} activeOpacity={0.85}>
-                <LinearGradient
-                  colors={['#6366f1', '#7c3aed']}
-                  style={{ borderRadius: 20, paddingHorizontal: 28, paddingVertical: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }}
-                >
-                  <Plus size={20} color="white" />
-                  <Text style={{ color: 'white', fontWeight: '800', fontSize: 16 }}>İlk Listeyi Oluştur</Text>
-                </LinearGradient>
-              </TouchableOpacity>
+            <View style={{ paddingHorizontal: pad, marginTop: 18 }}>
+              <EmptyState
+                icon={<ShoppingCart size={28} color={colors.primary} />}
+                title="Henüz liste yok"
+                description="Alışveriş listenizi oluşturun, kategorilere ayırın ve ailenizle anlık senkron kalın."
+                accent={colors.primary}
+                action={
+                  <AppButton
+                    title="İlk Listemi Oluştur"
+                    icon={<Plus size={19} color="#ffffff" strokeWidth={2.6} />}
+                    onPress={openNewList}
+                    size="lg"
+                  />
+                }
+              />
+            </View>
+          ) : filteredLists.length === 0 ? (
+            <View style={{ paddingHorizontal: pad, marginTop: 16 }}>
+              <EmptyState
+                compact
+                icon={<Search size={24} color={colors.primary} />}
+                title="Sonuç bulunamadı"
+                description="Arama kriterlerinize uyan bir liste yok. Filtreleri temizleyip tekrar deneyin."
+                accent={colors.primary}
+                action={
+                  <AppButton
+                    title="Filtreleri Temizle"
+                    variant="soft"
+                    size="sm"
+                    onPress={() => {
+                      setListSearch('');
+                      setListFilter('all');
+                    }}
+                  />
+                }
+              />
             </View>
           ) : (
-            <View style={{ paddingHorizontal: 20 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1.4, color: textMuted }}>Listelerim</Text>
+            <>
+              <View
+                style={{
+                  paddingHorizontal: pad,
+                  marginTop: 14,
+                  marginBottom: 10,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Text style={{ fontSize: 12.5, fontWeight: '900', color: textMuted, textTransform: 'uppercase', letterSpacing: 0.8 }}>
+                  Listelerim ({filteredLists.length})
+                </Text>
                 <TouchableOpacity
-                  onPress={() => {
-                    setEditingList(null);
-                    setNewListName('');
-                    setNewListIcon('ShoppingCart');
-                    setNewListColor('indigo');
-                    setIsCreateModalOpen(true);
+                  onPress={openNewList}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel="Yeni liste oluştur"
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 11,
+                    backgroundColor: isDark ? `${colors.primary}22` : `${colors.primary}12`,
                   }}
-                  activeOpacity={0.85}
                 >
-                  <LinearGradient
-                    colors={['#6366f1', '#7c3aed']}
-                    style={{ borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 4 }}
-                  >
-                    <Plus size={14} color="white" />
-                    <Text style={{ color: 'white', fontWeight: '800', fontSize: 12 }}>Yeni Liste</Text>
-                  </LinearGradient>
+                  <Plus size={14} color={colors.primary} strokeWidth={2.7} />
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: colors.primary }}>Yeni Liste</Text>
                 </TouchableOpacity>
               </View>
 
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
-                {sortedLists.map((list) => {
+              <View style={{ paddingHorizontal: pad, gap: 11 }}>
+                {filteredLists.map((list) => {
                   const items = list.items || [];
                   const boughtItems = list.boughtItems || [];
                   const totalCount = items.length + boughtItems.length;
@@ -2362,7 +2811,10 @@ export default function ShoppingScreen() {
                   const done = progress === 100 && totalCount > 0;
                   const theme = LIST_THEMES[list.colorId || 'indigo'] || LIST_THEMES.indigo;
                   const ListIcon = LIST_ICONS[list.icon || 'ShoppingCart'] || ShoppingCart;
-                  const cardWidth = isSplit ? (280 - 12) / 2 : (winWidth - 52) / 2;
+                  const previewItems = items
+                    .slice(0, 3)
+                    .map((p) => `${p.name}${p.quantity ? ` (${p.quantity})` : ''}`)
+                    .join(' • ');
 
                   return (
                     <TouchableOpacity
@@ -2371,120 +2823,173 @@ export default function ShoppingScreen() {
                         setSelectedListId(list.id);
                         setDetailTab('pending');
                         setStrikedItemIds(new Set());
+                        setInlineInput('');
+                        setCollapsedCats(new Set());
+                        setPendingLayout((list.items || []).length >= 10 ? 'grid' : 'list');
                       }}
-                      activeOpacity={0.86}
-                      style={{ width: cardWidth, borderRadius: 24, overflow: 'hidden', shadowColor: theme.gradient[0], shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 10, elevation: 5 }}
+                      activeOpacity={0.82}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${list.name} listesini aç`}
                     >
-                      <LinearGradient
-                        colors={theme.gradient}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={{ minHeight: 192, padding: 15, justifyContent: 'space-between' }}
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          borderRadius: 22,
+                          backgroundColor: cardBg,
+                          borderWidth: 1,
+                          borderColor: cardBorder,
+                          overflow: 'hidden',
+                          shadowColor: theme.solidBg,
+                          shadowOffset: { width: 0, height: 4 },
+                          shadowOpacity: isDark ? 0.22 : 0.08,
+                          shadowRadius: 10,
+                          elevation: 2,
+                        }}
                       >
-                        <View style={{ position: 'absolute', top: -24, right: -24, width: 88, height: 88, borderRadius: 44, backgroundColor: 'rgba(255,255,255,0.12)' }} />
-                        <View style={{ position: 'absolute', bottom: -18, left: -18, width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(255,255,255,0.08)' }} />
-
-                        {/* Top Row */}
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.24)', alignItems: 'center', justifyContent: 'center' }}>
-                            <ListIcon size={19} color="white" />
-                          </View>
-                          <TouchableOpacity
-                            onPress={() => {
-                              setSelectedMenuList(list);
-                              setIsOptionsModalOpen(true);
-                            }}
-                            style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <MoreVertical size={14} color="white" />
-                          </TouchableOpacity>
-                        </View>
-
-                        {/* Middle Preview Pills */}
-                        {items.length > 0 ? (
-                          <View style={{ backgroundColor: 'rgba(0,0,0,0.14)', borderRadius: 12, paddingHorizontal: 9, paddingVertical: 7, marginVertical: 8, gap: 2 }}>
-                            {items.slice(0, 2).map((p, idx) => (
-                              <Text key={`${p.id}-${idx}`} style={{ fontSize: 11, color: 'rgba(255,255,255,0.92)', fontWeight: '600' }} numberOfLines={1}>
-                                • {p.name}{p.quantity ? ` (${p.quantity})` : ''}
+                        <View style={{ width: 5, backgroundColor: theme.solidBg }} />
+                        <View style={{ flex: 1, paddingHorizontal: 12, paddingVertical: 12 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
+                            <LinearGradient
+                              colors={theme.gradient}
+                              start={{ x: 0, y: 0 }}
+                              end={{ x: 1, y: 1 }}
+                              style={{ width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center' }}
+                            >
+                              <ListIcon size={21} color="#ffffff" />
+                            </LinearGradient>
+                            <View style={{ flex: 1 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                <Text
+                                  style={{ fontSize: 16, fontWeight: '900', color: textPrimary, letterSpacing: -0.25, flexShrink: 1 }}
+                                  numberOfLines={1}
+                                >
+                                  {list.name}
+                                </Text>
+                                {done && (
+                                  <View
+                                    style={{
+                                      paddingHorizontal: 6,
+                                      paddingVertical: 2,
+                                      borderRadius: 6,
+                                      backgroundColor: isDark ? 'rgba(16,185,129,0.18)' : 'rgba(16,185,129,0.1)',
+                                    }}
+                                  >
+                                    <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#10b981' }}>BİTTİ</Text>
+                                  </View>
+                                )}
+                              </View>
+                              <Text style={{ fontSize: 12, fontWeight: '600', color: textSecondary, marginTop: 2 }} numberOfLines={1}>
+                                {totalCount === 0
+                                  ? 'Henüz ürün eklenmedi'
+                                  : `${items.length} alınacak · ${boughtItems.length} alındı`}
                               </Text>
-                            ))}
-                            {items.length > 2 && (
-                              <Text style={{ fontSize: 10, color: 'rgba(255,255,255,0.72)', fontWeight: '700' }}>
-                                +{items.length - 2} ürün daha
-                              </Text>
-                            )}
+                            </View>
+                            <TouchableOpacity
+                              onPress={() => {
+                                setSelectedMenuList(list);
+                                setIsOptionsModalOpen(true);
+                              }}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              accessibilityRole="button"
+                              accessibilityLabel={`${list.name} seçenekleri`}
+                              style={{
+                                width: 34,
+                                height: 34,
+                                borderRadius: 12,
+                                backgroundColor: appTheme.cardSubtle,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <MoreVertical size={17} color={textMuted} />
+                            </TouchableOpacity>
                           </View>
-                        ) : (
-                          <View style={{ marginVertical: 10 }} />
-                        )}
 
-                        {/* Bottom Info */}
-                        <View>
-                          <Text style={{ fontSize: 17, fontWeight: '900', color: 'white', marginBottom: 4 }} numberOfLines={1}>
-                            {list.name}
-                          </Text>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                            <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.85)', fontWeight: '700' }}>
-                              {items.length} bekliyor
+                          {items.length > 0 && (
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: textMuted, marginTop: 10 }} numberOfLines={1}>
+                              {previewItems}
+                              {items.length > 3 ? `  +${items.length - 3}` : ''}
                             </Text>
-                            <Text style={{ fontSize: 11, color: 'white', fontWeight: '800' }}>
-                              {done ? '✅ Tamam!' : `%${progress}`}
+                          )}
+
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 10 }}>
+                            <View style={{ flex: 1 }}>
+                              <ProgressBar value={progress} color={theme.solidBg} height={6} />
+                            </View>
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: '900',
+                                color: totalCount === 0 ? textMuted : theme.solidBg,
+                                minWidth: 32,
+                                textAlign: 'right',
+                              }}
+                            >
+                              {totalCount === 0 ? '—' : `%${progress}`}
                             </Text>
-                          </View>
-                          <View style={{ height: 6, backgroundColor: 'rgba(255,255,255,0.26)', borderRadius: 3, overflow: 'hidden' }}>
-                            <View style={{ height: '100%', borderRadius: 3, backgroundColor: 'white', width: `${progress}%` }} />
                           </View>
                         </View>
-                      </LinearGradient>
+                      </View>
                     </TouchableOpacity>
                   );
                 })}
 
-                {/* Add New List Card */}
-                <TouchableOpacity
-                  onPress={() => {
-                    setEditingList(null);
-                    setNewListName('');
-                    setNewListIcon('ShoppingCart');
-                    setNewListColor('indigo');
-                    setIsCreateModalOpen(true);
-                  }}
-                  activeOpacity={0.75}
-                  style={{
-                    width: isSplit ? (280 - 12) / 2 : (winWidth - 52) / 2,
-                    minHeight: 192,
-                    borderRadius: 24,
-                    borderWidth: 2,
-                    borderColor: isDark ? 'rgba(99,102,241,0.4)' : '#c7d2fe',
-                    borderStyle: 'dashed',
-                    backgroundColor: isDark ? 'rgba(99,102,241,0.06)' : 'rgba(238,242,255,0.7)',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 10,
-                  }}
-                >
-                  <View style={{ width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderStyle: 'dashed', borderColor: isDark ? 'rgba(99,102,241,0.55)' : '#818cf8', alignItems: 'center', justifyContent: 'center' }}>
-                    <Plus size={20} color={isDark ? '#818cf8' : '#6366f1'} />
-                  </View>
-                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: isDark ? '#818cf8' : '#6366f1' }}>Yeni Liste</Text>
-                </TouchableOpacity>
+                {listFilter === 'all' && !hasQuery && (
+                  <TouchableOpacity
+                    onPress={openNewList}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityLabel="Yeni liste ekle"
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      paddingVertical: 14,
+                      borderRadius: 18,
+                      borderWidth: 1.5,
+                      borderStyle: 'dashed',
+                      borderColor: isDark ? 'rgba(129,140,248,0.32)' : 'rgba(99,102,241,0.32)',
+                      backgroundColor: isDark ? 'rgba(99,102,241,0.06)' : 'rgba(99,102,241,0.035)',
+                    }}
+                  >
+                    <Plus size={17} color={colors.primary} strokeWidth={2.6} />
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary }}>Yeni liste ekle</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-            </View>
+            </>
           )}
         </ScrollView>
       </View>
     );
   };
 
-  if (selectedList && !isTabletLandscape) {
-    return renderDetailView();
-  }
-
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <View style={{ position: 'absolute', top: -40, left: -20, width: 220, height: 220, borderRadius: 110, backgroundColor: isDark ? 'rgba(99,102,241,0.1)' : 'rgba(99,102,241,0.12)' }} />
-        <View style={{ position: 'absolute', top: '22%', right: -40, width: 190, height: 190, borderRadius: 95, backgroundColor: isDark ? 'rgba(217,70,239,0.07)' : 'rgba(217,70,239,0.09)' }} />
+        <View
+          style={{
+            position: 'absolute',
+            top: -40,
+            left: -20,
+            width: 220,
+            height: 220,
+            borderRadius: 110,
+            backgroundColor: isDark ? 'rgba(99,102,241,0.1)' : 'rgba(99,102,241,0.12)',
+          }}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            top: '22%',
+            right: -40,
+            width: 190,
+            height: 190,
+            borderRadius: 95,
+            backgroundColor: isDark ? 'rgba(217,70,239,0.07)' : 'rgba(217,70,239,0.09)',
+          }}
+        />
       </View>
 
       <Stack.Screen options={{ headerShown: false }} />
@@ -2496,312 +3001,471 @@ export default function ShoppingScreen() {
             {selectedList ? (
               renderDetailView()
             ) : (
-              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                <ShoppingCart size={48} color={textMuted} style={{ opacity: 0.4 }} />
-                <Text style={{ color: textMuted, fontWeight: '700', fontSize: 14, marginTop: 12 }}>Liste Seçilmedi</Text>
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
+                <View
+                  style={{
+                    width: 84,
+                    height: 84,
+                    borderRadius: 28,
+                    backgroundColor: isDark ? appTheme.cardSubtle : '#ffffff',
+                    borderWidth: 1,
+                    borderColor: cardBorder,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 14,
+                  }}
+                >
+                  <ShoppingCart size={34} color={textMuted} />
+                </View>
+                <Text style={{ color: textPrimary, fontWeight: '800', fontSize: 16 }}>Bir liste seçin</Text>
+                <Text style={{ color: textMuted, fontWeight: '500', fontSize: 12.5, marginTop: 4, textAlign: 'center' }}>
+                  Soldan bir liste seçerek ürünleri yönetmeye başlayın.
+                </Text>
               </View>
             )}
           </View>
         </View>
+      ) : selectedList ? (
+        renderDetailView()
       ) : (
         renderListsView(false)
       )}
 
       {/* Create / Edit List Modal */}
-      <Modal visible={isCreateModalOpen} onRequestClose={() => setIsCreateModalOpen(false)} transparent animationType="slide">
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' }}>
-          <View style={{ backgroundColor: isDark ? '#0f1523' : 'white', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24 }}>
-            <View style={{ width: 40, height: 4, backgroundColor: isDark ? '#334155' : '#e2e8f0', borderRadius: 2, alignSelf: 'center', marginBottom: 20 }} />
+      <Modal visible={isCreateModalOpen} onRequestClose={() => setIsCreateModalOpen(false)} transparent animationType="slide" statusBarTranslucent>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(2, 6, 23, 0.6)' }}
+        >
+          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setIsCreateModalOpen(false)} />
+          <View
+            style={{
+              backgroundColor: cardBg,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              paddingHorizontal: 20,
+              paddingTop: 10,
+              paddingBottom: Math.max(insets.bottom, 16) + 12,
+              maxHeight: '92%',
+            }}
+          >
+            <View style={{ width: 42, height: 4.5, borderRadius: 3, backgroundColor: cardBorder, alignSelf: 'center', marginBottom: 14 }} />
 
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <Text style={{ fontSize: 18, fontWeight: '800', color: textPrimary }}>
-                {editingList ? '✏️ Listeyi Düzenle' : '🛒 Yeni Liste Oluştur'}
-              </Text>
-              <TouchableOpacity onPress={() => setIsCreateModalOpen(false)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', alignItems: 'center', justifyContent: 'center' }}>
-                <X size={16} color={textSecondary} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 18 }}>
+              <LinearGradient
+                colors={colors.primaryGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{ width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }}
+              >
+                {editingList ? <Edit2 size={19} color="#ffffff" /> : <ListPlus size={20} color="#ffffff" />}
+              </LinearGradient>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 18, fontWeight: '900', color: textPrimary, letterSpacing: -0.3 }}>
+                  {editingList ? 'Listeyi Düzenle' : 'Yeni Liste'}
+                </Text>
+                <Text style={{ fontSize: 12, color: textMuted, fontWeight: '600', marginTop: 1 }}>
+                  {editingList ? 'İsim, ikon ve rengi güncelleyin' : 'Listenize bir isim, ikon ve renk seçin'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsCreateModalOpen(false)}
+                accessibilityLabel="Kapat"
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 12,
+                  backgroundColor: appTheme.cardSubtle,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <X size={17} color={textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <Text style={{ fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, color: textMuted, marginBottom: 8 }}>Liste Adı</Text>
-            <TextInput
-              style={{ backgroundColor: isDark ? '#1e293b' : '#f8fafc', borderWidth: 1.5, borderColor: isDark ? '#334155' : '#e2e8f0', borderRadius: 14, paddingHorizontal: 16, height: 52, fontSize: 15, fontWeight: '600', color: textPrimary, marginBottom: 20 }}
-              placeholder="Örn: Haftalık Market..."
-              placeholderTextColor={textMuted}
-              value={newListName}
-              onChangeText={setNewListName}
-            />
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 4 }}>
+              <TextField
+                label="Liste Adı"
+                value={newListName}
+                onChangeText={setNewListName}
+                placeholder="Örn: Haftalık Market..."
+                containerStyle={{ marginBottom: 18 }}
+                autoFocus={!editingList}
+              />
 
-            <Text style={{ fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, color: textMuted, marginBottom: 10 }}>İkon</Text>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 }}>
-              {Object.keys(LIST_ICONS).map((iconName) => {
-                const IconComp = LIST_ICONS[iconName];
-                const isSelected = newListIcon === iconName;
-                return (
-                  <TouchableOpacity
-                    key={iconName}
-                    onPress={() => setNewListIcon(iconName)}
-                    style={{ padding: 12, borderRadius: 14, borderWidth: 2, backgroundColor: isSelected ? (isDark ? 'rgba(99,102,241,0.2)' : '#eef2ff') : isDark ? '#1e293b' : '#f8fafc', borderColor: isSelected ? '#6366f1' : isDark ? '#334155' : '#e2e8f0' }}
-                  >
-                    <IconComp size={18} color={isSelected ? '#6366f1' : textSecondary} />
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <Text style={{ fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, color: textMuted, marginBottom: 10 }}>Tema Rengi</Text>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 24 }}>
-              {Object.entries(LIST_THEMES).map(([colorKey, t]) => {
-                const isSelected = newListColor === colorKey;
-                return (
-                  <TouchableOpacity key={colorKey} onPress={() => setNewListColor(colorKey)} style={{ alignItems: 'center', gap: 4 }}>
-                    <View
+              <Text style={{ fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.9, color: textMuted, marginBottom: 9 }}>
+                İkon
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginBottom: 20 }}>
+                {Object.keys(LIST_ICONS).map((iconName) => {
+                  const IconComp = LIST_ICONS[iconName];
+                  const isSelected = newListIcon === iconName;
+                  return (
+                    <TouchableOpacity
+                      key={iconName}
+                      onPress={() => setNewListIcon(iconName)}
+                      activeOpacity={0.82}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${iconName} ikonu`}
                       style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 20,
-                        backgroundColor: t.solidBg,
-                        borderWidth: isSelected ? 3 : 0,
-                        borderColor: isDark ? 'white' : '#0f172a',
-                        transform: [{ scale: isSelected ? 1.15 : 1 }],
+                        width: 46,
+                        height: 46,
+                        borderRadius: 15,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderWidth: isSelected ? 2 : 1,
+                        backgroundColor: isSelected
+                          ? isDark
+                            ? `${colors.primary}26`
+                            : `${colors.primary}14`
+                          : isDark
+                          ? appTheme.cardSubtle
+                          : '#f8fafc',
+                        borderColor: isSelected ? colors.primary : cardBorder,
                       }}
-                    />
-                    <Text style={{ fontSize: 9, fontWeight: '700', color: textMuted }}>{t.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                    >
+                      <IconComp size={19} color={isSelected ? colors.primary : textSecondary} />
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
-            <TouchableOpacity onPress={handleSaveList} activeOpacity={0.85}>
-              <LinearGradient colors={['#6366f1', '#7c3aed']} style={{ borderRadius: 16, paddingVertical: 16, alignItems: 'center', shadowColor: '#6366f1', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 10, elevation: 5 }}>
-                <Text style={{ color: 'white', fontWeight: '800', fontSize: 16 }}>{editingList ? 'Kaydet' : 'Oluştur'}</Text>
-              </LinearGradient>
-            </TouchableOpacity>
+              <Text style={{ fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.9, color: textMuted, marginBottom: 10 }}>
+                Tema Rengi
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 22 }}>
+                {Object.entries(LIST_THEMES).map(([colorKey, t]) => {
+                  const isSelected = newListColor === colorKey;
+                  return (
+                    <TouchableOpacity
+                      key={colorKey}
+                      onPress={() => setNewListColor(colorKey)}
+                      activeOpacity={0.82}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t.label} tema rengi`}
+                      style={{ alignItems: 'center', gap: 5, width: 48 }}
+                    >
+                      <View
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 20,
+                          backgroundColor: t.solidBg,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderWidth: 3,
+                          borderColor: isSelected ? (isDark ? '#ffffff' : '#0f172a') : 'transparent',
+                        }}
+                      >
+                        {isSelected && <Check size={16} color="#ffffff" strokeWidth={3} />}
+                      </View>
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: isSelected ? textPrimary : textMuted }}>{t.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <AppButton
+                title={editingList ? 'Değişiklikleri Kaydet' : 'Listeyi Oluştur'}
+                icon={
+                  editingList ? <Check size={19} color="#ffffff" strokeWidth={2.6} /> : <Plus size={19} color="#ffffff" strokeWidth={2.6} />
+                }
+                onPress={handleSaveList}
+                size="lg"
+                disabled={!newListName.trim()}
+              />
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
 
       {/* List Options Bottom Sheet */}
-      <Modal animationType="slide" transparent visible={isOptionsModalOpen} onRequestClose={() => setIsOptionsModalOpen(false)}>
-        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <View style={{ backgroundColor: isDark ? '#0f1523' : 'white', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 }}>
-            <View style={{ width: 40, height: 4, backgroundColor: isDark ? '#334155' : '#e2e8f0', borderRadius: 2, alignSelf: 'center', marginBottom: 16 }} />
-            <Text style={{ fontSize: 15, fontWeight: '800', color: textPrimary, textAlign: 'center', marginBottom: 16 }}>
-              {selectedMenuList?.name || 'Liste Seçenekleri'}
-            </Text>
+      <Modal animationType="fade" transparent visible={isOptionsModalOpen} onRequestClose={() => setIsOptionsModalOpen(false)} statusBarTranslucent>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(2, 6, 23, 0.55)' }}>
+          <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setIsOptionsModalOpen(false)} />
+          <View
+            style={{
+              backgroundColor: cardBg,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              paddingHorizontal: 18,
+              paddingTop: 10,
+              paddingBottom: Math.max(insets.bottom, 18) + 10,
+            }}
+          >
+            <View style={{ width: 42, height: 4.5, borderRadius: 3, backgroundColor: cardBorder, alignSelf: 'center', marginBottom: 14 }} />
+            {selectedMenuList &&
+              (() => {
+                const menuTheme = LIST_THEMES[selectedMenuList.colorId || 'indigo'] || LIST_THEMES.indigo;
+                const MenuIcon = LIST_ICONS[selectedMenuList.icon || 'ShoppingCart'] || ShoppingCart;
+                const menuIndex = sortedLists.findIndex((l) => l.id === selectedMenuList.id);
+                return (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 16 }}>
+                      <LinearGradient
+                        colors={menuTheme.gradient}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={{ width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <MenuIcon size={19} color="#ffffff" />
+                      </LinearGradient>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 16, fontWeight: '900', color: textPrimary }} numberOfLines={1}>
+                          {selectedMenuList.name}
+                        </Text>
+                        <Text style={{ fontSize: 11.5, color: textMuted, fontWeight: '600', marginTop: 1 }}>
+                          {(selectedMenuList.items || []).length} alınacak · {(selectedMenuList.boughtItems || []).length} alındı
+                        </Text>
+                      </View>
+                    </View>
 
-            {selectedMenuList && (
-              <View style={{ gap: 4 }}>
-                {sortedLists.findIndex((l) => l.id === selectedMenuList.id) > 0 && (
-                  <TouchableOpacity onPress={() => handleMoveList(selectedMenuList, 'up')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12 }}>
-                    <ChevronUp size={18} color="#6366f1" />
-                    <Text style={{ color: textPrimary, fontWeight: '700', fontSize: 14 }}>Yukarı Taşı</Text>
-                  </TouchableOpacity>
-                )}
-                {sortedLists.findIndex((l) => l.id === selectedMenuList.id) < sortedLists.length - 1 && (
-                  <TouchableOpacity onPress={() => handleMoveList(selectedMenuList, 'down')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12 }}>
-                    <ChevronDown size={18} color="#6366f1" />
-                    <Text style={{ color: textPrimary, fontWeight: '700', fontSize: 14 }}>Aşağı Taşı</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity
-                  onPress={() => {
-                    setNewListName(selectedMenuList.name);
-                    setNewListIcon(selectedMenuList.icon);
-                    setNewListColor(selectedMenuList.colorId || 'indigo');
-                    setEditingList(selectedMenuList);
-                    setIsOptionsModalOpen(false);
-                    setIsCreateModalOpen(true);
-                  }}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12 }}
-                >
-                  <Edit2 size={18} color={textSecondary} />
-                  <Text style={{ color: textPrimary, fontWeight: '700', fontSize: 14 }}>Düzenle</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={() => handleDeleteList(selectedMenuList.id)}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, backgroundColor: isDark ? 'rgba(239,68,68,0.1)' : '#fff1f2' }}
-                >
-                  <Trash2 size={18} color="#ef4444" />
-                  <Text style={{ color: '#ef4444', fontWeight: '700', fontSize: 14 }}>Sil</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setIsOptionsModalOpen(false)} style={{ paddingVertical: 12, marginTop: 4, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', borderRadius: 12, alignItems: 'center' }}>
-                  <Text style={{ color: textSecondary, fontWeight: '700', fontSize: 14 }}>İptal</Text>
-                </TouchableOpacity>
-              </View>
-            )}
+                    <View style={{ gap: 8 }}>
+                      {menuIndex > 0 && (
+                        <SheetActionRow
+                          icon={<ChevronUp size={18} color={colors.primary} />}
+                          label="Yukarı Taşı"
+                          onPress={() => handleMoveList(selectedMenuList, 'up')}
+                        />
+                      )}
+                      {menuIndex >= 0 && menuIndex < sortedLists.length - 1 && (
+                        <SheetActionRow
+                          icon={<ChevronDown size={18} color={colors.primary} />}
+                          label="Aşağı Taşı"
+                          onPress={() => handleMoveList(selectedMenuList, 'down')}
+                        />
+                      )}
+                      <SheetActionRow
+                        icon={<LayoutGrid size={17} color={colors.primary} />}
+                        label="Widget ve Bildirim"
+                        onPress={() => {
+                          setIsOptionsModalOpen(false);
+                          openWidgetModal(selectedMenuList.id);
+                        }}
+                      />
+                      <SheetActionRow
+                        icon={<Edit2 size={17} color={colors.primary} />}
+                        label="Düzenle"
+                        onPress={() => {
+                          setNewListName(selectedMenuList.name);
+                          setNewListIcon(selectedMenuList.icon);
+                          setNewListColor(selectedMenuList.colorId || 'indigo');
+                          setEditingList(selectedMenuList);
+                          setIsOptionsModalOpen(false);
+                          setIsCreateModalOpen(true);
+                        }}
+                      />
+                      <SheetActionRow
+                        danger
+                        icon={<Trash2 size={17} color="#ef4444" />}
+                        label="Listeyi Sil"
+                        onPress={() => handleDeleteList(selectedMenuList.id)}
+                      />
+                      <TouchableOpacity
+                        onPress={() => setIsOptionsModalOpen(false)}
+                        activeOpacity={0.8}
+                        style={{ marginTop: 4, paddingVertical: 13, borderRadius: 14, backgroundColor: appTheme.cardSubtle, alignItems: 'center' }}
+                      >
+                        <Text style={{ color: textSecondary, fontWeight: '800', fontSize: 14 }}>Vazgeç</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
+                );
+              })()}
           </View>
         </View>
       </Modal>
-      {/* ─── WIDGET PREVIEW & PIN MODAL ─── */}
-      <Modal animationType="slide" transparent visible={isWidgetModalOpen} onRequestClose={() => setIsWidgetModalOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(2, 6, 23, 0.62)', justifyContent: 'flex-end' }}>
+
+      {/* Widget Preview & Pin Modal */}
+      <Modal animationType="slide" transparent visible={isWidgetModalOpen} onRequestClose={() => setIsWidgetModalOpen(false)} statusBarTranslucent>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(2, 6, 23, 0.6)' }}>
           <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={() => setIsWidgetModalOpen(false)} />
           <View
             style={{
               backgroundColor: cardBg,
               borderTopLeftRadius: 28,
               borderTopRightRadius: 28,
-              padding: 20,
-              paddingBottom: Math.max(insets.bottom, 18) + 12,
-              maxHeight: '88%',
+              paddingHorizontal: 18,
+              paddingTop: 10,
+              paddingBottom: Math.max(insets.bottom, 18) + 10,
+              maxHeight: '90%',
             }}
           >
-            <View style={{ width: 40, height: 4, backgroundColor: isDark ? '#334155' : '#e2e8f0', borderRadius: 2, alignSelf: 'center', marginBottom: 14 }} />
+            <View style={{ width: 42, height: 4.5, borderRadius: 3, backgroundColor: cardBorder, alignSelf: 'center', marginBottom: 14 }} />
 
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <View>
-                <Text style={{ fontSize: 18, fontWeight: '900', color: textPrimary }}>📲 Alışveriş Widget'ı</Text>
-                <Text style={{ fontSize: 12, color: textSecondary, marginTop: 1 }}>
-                  Telefonunuzdan listeyi anında takip edin & işaretleyin
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 14 }}>
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 14,
+                  backgroundColor: isDark ? `${colors.primary}26` : `${colors.primary}14`,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <LayoutGrid size={20} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 18, fontWeight: '900', color: textPrimary }}>Alışveriş Widget'ı</Text>
+                <Text style={{ fontSize: 12, color: textMuted, fontWeight: '600', marginTop: 1 }}>
+                  Listeyi ana ekranda veya bildirim çubuğunda takip edin
                 </Text>
               </View>
               <TouchableOpacity
                 onPress={() => setIsWidgetModalOpen(false)}
-                style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', alignItems: 'center', justifyContent: 'center' }}
+                accessibilityLabel="Kapat"
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 12,
+                  backgroundColor: appTheme.cardSubtle,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
               >
-                <X size={16} color={textSecondary} />
+                <X size={17} color={textSecondary} />
               </TouchableOpacity>
             </View>
 
-            {/* List Picker Chips if 2+ lists */}
-            {sortedLists.length > 1 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, marginBottom: 12 }}>
-                {sortedLists.map((l) => {
-                  const active = widgetTargetList?.id === l.id;
-                  return (
-                    <TouchableOpacity
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 4 }}>
+              {sortedLists.length > 1 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingVertical: 1 }}>
+                  {sortedLists.map((l) => (
+                    <Chip
                       key={l.id}
+                      label={l.name}
+                      active={widgetTargetList?.id === l.id}
+                      color={colors.primary}
                       onPress={() => setWidgetListId(l.id)}
-                      style={{
-                        paddingHorizontal: 11,
-                        paddingVertical: 6,
-                        borderRadius: 10,
-                        backgroundColor: active ? '#6366f1' : isDark ? '#1e293b' : '#f1f5f9',
-                      }}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : textSecondary }}>{l.name}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
+                    />
+                  ))}
+                </ScrollView>
+              )}
 
-            {/* Live Interactive Android Widget Preview */}
-            {widgetTargetList && (
-              <LinearGradient
-                colors={(LIST_THEMES[widgetTargetList.colorId || 'indigo'] || LIST_THEMES.indigo).gradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={{ borderRadius: 22, padding: 12, marginBottom: 16 }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <Text style={{ color: '#fff', fontWeight: '900', fontSize: 14.5 }} numberOfLines={1}>
-                    🛒 {widgetTargetList.name}
-                  </Text>
-                  <View style={{ backgroundColor: 'rgba(255,255,255,0.22)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 }}>
-                    <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>
-                      {(widgetTargetList.items || []).filter((i) => !i.isBought).length} ürün
+              {widgetTargetList && (
+                <LinearGradient
+                  colors={(LIST_THEMES[widgetTargetList.colorId || 'indigo'] || LIST_THEMES.indigo).gradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{ borderRadius: 22, padding: 12, overflow: 'hidden' }}
+                >
+                  <View
+                    pointerEvents="none"
+                    style={{ position: 'absolute', top: -30, right: -24, width: 96, height: 96, borderRadius: 48, backgroundColor: 'rgba(255,255,255,0.1)' }}
+                  />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 9 }}>
+                    <Text style={{ color: '#ffffff', fontWeight: '900', fontSize: 14.5, flex: 1 }} numberOfLines={1}>
+                      {widgetTargetList.name}
                     </Text>
+                    <View style={{ backgroundColor: 'rgba(255,255,255,0.22)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 }}>
+                      <Text style={{ color: '#ffffff', fontSize: 11, fontWeight: '800' }}>
+                        {(widgetTargetList.items || []).filter((i) => !i.isBought).length} ürün
+                      </Text>
+                    </View>
                   </View>
-                </View>
 
-                <View style={{ backgroundColor: isDark ? '#0f1624' : '#ffffff', borderRadius: 15, padding: 8, maxHeight: 175 }}>
-                  {(widgetTargetList.items || []).filter((i) => !i.isBought).length === 0 ? (
-                    <Text style={{ textAlign: 'center', paddingVertical: 18, color: textMuted, fontWeight: '700', fontSize: 12.5 }}>
-                      Liste boş veya tümü alındı ✓
-                    </Text>
-                  ) : (
-                    <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
-                      {(widgetTargetList.items || [])
-                        .filter((i) => !i.isBought)
-                        .slice(0, 6)
-                        .map((item, idx, arr) => (
-                          <TouchableOpacity
-                            key={item.id}
-                            onPress={() => moveItemToBought(widgetTargetList.id, item.id)}
-                            activeOpacity={0.75}
-                            style={{
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              gap: 9,
-                              paddingVertical: 7,
-                              paddingHorizontal: 6,
-                              borderBottomWidth: idx < arr.length - 1 ? 1 : 0,
-                              borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
-                            }}
-                          >
-                            <View style={{ width: 17, height: 17, borderRadius: 8.5, borderWidth: 1.5, borderColor: '#6366f1', backgroundColor: isDark ? '#1e293b' : '#f8fafc' }} />
-                            <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: textPrimary }} numberOfLines={1}>
-                              {item.name}
-                            </Text>
-                            {item.quantity ? (
-                              <Text style={{ fontSize: 11, fontWeight: '800', color: '#6366f1' }}>{item.quantity}</Text>
-                            ) : null}
-                          </TouchableOpacity>
-                        ))}
-                    </ScrollView>
-                  )}
-                </View>
-              </LinearGradient>
-            )}
+                  <View style={{ backgroundColor: cardBg, borderRadius: 15, padding: 8, maxHeight: 175 }}>
+                    {(widgetTargetList.items || []).filter((i) => !i.isBought).length === 0 ? (
+                      <Text style={{ textAlign: 'center', paddingVertical: 18, color: textMuted, fontWeight: '700', fontSize: 12.5 }}>
+                        Liste boş veya tümü alındı ✓
+                      </Text>
+                    ) : (
+                      <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
+                        {(widgetTargetList.items || [])
+                          .filter((i) => !i.isBought)
+                          .slice(0, 6)
+                          .map((item, idx, arr) => (
+                            <TouchableOpacity
+                              key={item.id}
+                              onPress={() => moveItemToBought(widgetTargetList.id, item.id)}
+                              activeOpacity={0.75}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 9,
+                                paddingVertical: 8,
+                                paddingHorizontal: 6,
+                                borderBottomWidth: idx < arr.length - 1 ? 1 : 0,
+                                borderBottomColor: cardBorder,
+                              }}
+                            >
+                              <View
+                                style={{
+                                  width: 18,
+                                  height: 18,
+                                  borderRadius: 9,
+                                  borderWidth: 1.5,
+                                  borderColor: colors.primary,
+                                  backgroundColor: isDark ? appTheme.cardSubtle : '#f8fafc',
+                                }}
+                              />
+                              <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: textPrimary }} numberOfLines={1}>
+                                {item.name}
+                              </Text>
+                              {item.quantity ? (
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: colors.primary }}>{item.quantity}</Text>
+                              ) : null}
+                            </TouchableOpacity>
+                          ))}
+                      </ScrollView>
+                    )}
+                  </View>
+                </LinearGradient>
+              )}
 
-            {/* Action 1: Native Android Home Screen Widget */}
-            <TouchableOpacity
-              onPress={handleRequestPinAndroidWidget}
-              activeOpacity={0.85}
-              style={{ marginBottom: 10 }}
-            >
-              <LinearGradient
-                colors={['#4f46e5', '#7c3aed']}
-                style={{ height: 48, borderRadius: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
-              >
-                <LayoutGrid size={17} color="#fff" />
-                <Text style={{ color: '#fff', fontWeight: '900', fontSize: 14 }}>Ana Ekrana Widget Ekle (Android)</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-
-            {/* Action 2: Live Pinned Notification Widget (Works right now in Expo Go too!) */}
-            <TouchableOpacity
-              onPress={() => handleToggleStickyNotification(widgetTargetList)}
-              activeOpacity={0.85}
-              style={{
-                height: 48,
-                borderRadius: 15,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                backgroundColor:
-                  widgetTargetList && pinnedNotifListId === widgetTargetList.id
-                    ? 'rgba(16, 185, 129, 0.14)'
-                    : isDark
-                    ? '#1e293b'
-                    : '#f1f5f9',
-                borderWidth: 1.5,
-                borderColor:
-                  widgetTargetList && pinnedNotifListId === widgetTargetList.id ? '#10b981' : cardBorder,
-              }}
-            >
-              <BellRing
-                size={17}
-                color={widgetTargetList && pinnedNotifListId === widgetTargetList.id ? '#10b981' : textPrimary}
+              <AppButton
+                title="Ana Ekrana Widget Ekle (Android)"
+                icon={<LayoutGrid size={17} color="#ffffff" />}
+                onPress={handleRequestPinAndroidWidget}
               />
-              <Text
+
+              <TouchableOpacity
+                onPress={() => handleToggleStickyNotification(widgetTargetList)}
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                accessibilityLabel="Bildirim çubuğuna sabitle"
                 style={{
-                  fontWeight: '800',
-                  fontSize: 13.5,
-                  color: widgetTargetList && pinnedNotifListId === widgetTargetList.id ? '#10b981' : textPrimary,
+                  minHeight: 48,
+                  borderRadius: 16,
+                  paddingHorizontal: 14,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  backgroundColor:
+                    widgetTargetList && pinnedNotifListId === widgetTargetList.id
+                      ? isDark
+                        ? 'rgba(16,185,129,0.16)'
+                        : 'rgba(16,185,129,0.1)'
+                      : appTheme.cardSubtle,
+                  borderWidth: 1.5,
+                  borderColor: widgetTargetList && pinnedNotifListId === widgetTargetList.id ? '#10b981' : cardBorder,
                 }}
               >
-                {widgetTargetList && pinnedNotifListId === widgetTargetList.id
-                  ? '✓ Bildirim Çubuğunda Sabit (Kaldır)'
-                  : 'Bildirim Çubuğuna Sabitle (Canlı Takip)'}
-              </Text>
-            </TouchableOpacity>
+                <BellRing
+                  size={17}
+                  color={widgetTargetList && pinnedNotifListId === widgetTargetList.id ? '#10b981' : textSecondary}
+                />
+                <Text
+                  style={{
+                    fontWeight: '800',
+                    fontSize: 13.5,
+                    color: widgetTargetList && pinnedNotifListId === widgetTargetList.id ? '#10b981' : textPrimary,
+                  }}
+                >
+                  {widgetTargetList && pinnedNotifListId === widgetTargetList.id
+                    ? 'Bildirim Çubuğundan Kaldır'
+                    : 'Bildirim Çubuğuna Sabitle (Canlı Takip)'}
+                </Text>
+              </TouchableOpacity>
 
-            <Text style={{ fontSize: 11, color: textMuted, textAlign: 'center', marginTop: 10, lineHeight: 16 }}>
-              Not: Ana ekran widget'ı Android APK derlemesinde doğrudan eklenir; Expo Go'da anlık takip için Bildirim Çubuğuna Sabitle özelliğini kullanabilirsiniz.
-            </Text>
+              <Text style={{ fontSize: 11.5, color: textMuted, textAlign: 'center', lineHeight: 17 }}>
+                Ana ekran widget'ı Android APK derlemesinde eklenir. Expo Go'da anlık takip için bildirim çubuğuna sabitlemeyi
+                kullanabilirsiniz.
+              </Text>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -2809,39 +3473,55 @@ export default function ShoppingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  headerGradient: {
-    paddingTop: 6,
-    paddingBottom: 10,
-    paddingHorizontal: 14,
-    borderBottomLeftRadius: 22,
-    borderBottomRightRadius: 22,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.16,
-    shadowRadius: 8,
-    gap: 8,
-    overflow: 'hidden',
-  },
-  headerCircleBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fabGradient: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 8,
-  },
-});
+function sortedPendingAllSelected(pendingItems: ShoppingItem[], striked: Set<string>) {
+  if (pendingItems.length === 0) return false;
+  return pendingItems.every((item) => striked.has(item.id));
+}
+
+function SheetActionRow({
+  icon,
+  label,
+  onPress,
+  danger = false,
+}: {
+  icon: ReactNode;
+  label: string;
+  onPress?: () => void;
+  danger?: boolean;
+}) {
+  const { theme, isDark } = useAppTheme();
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.75}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 11,
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        borderRadius: 15,
+        backgroundColor: danger ? (isDark ? 'rgba(239,68,68,0.12)' : 'rgba(239,68,68,0.07)') : theme.cardSubtle,
+      }}
+    >
+      <View
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: 11,
+          backgroundColor: danger ? 'rgba(239,68,68,0.14)' : theme.card,
+          borderWidth: 1,
+          borderColor: danger ? 'rgba(239,68,68,0.2)' : theme.cardBorder,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {icon}
+      </View>
+      <Text style={{ fontSize: 14, fontWeight: '800', color: danger ? '#ef4444' : theme.textPrimary, flex: 1 }}>{label}</Text>
+      <ChevronRight size={16} color={danger ? '#ef4444' : theme.textMuted} />
+    </TouchableOpacity>
+  );
+}

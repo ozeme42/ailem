@@ -18,7 +18,8 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useColorScheme } from 'nativewind';
+import { useAppTheme } from '../constants/theme';
+import { Chip, HeaderAction, ScreenHeader, SegmentedControl, TextField } from '../components/ui';
 import { Stack, useRouter } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { addDays, format, isSameDay, parseISO, startOfDay, subDays } from 'date-fns';
@@ -33,6 +34,7 @@ import {
   Circle,
   Edit2,
   Flame,
+  ListChecks,
   Minus,
   Plus,
   RotateCcw,
@@ -181,13 +183,13 @@ export default function TasksScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, familyMembers, familyId, loading: authLoading } = useAuth();
-  const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const { theme, isDark, colors } = useAppTheme();
 
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const onRefresh = () => {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 900);
+    setRefreshNonce((n) => n + 1);
   };
 
   // Data
@@ -246,6 +248,14 @@ export default function TasksScreen() {
     }, onUndo ? 5200 : 2500);
   };
 
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
   const rollbackRecords = async (key: string) => {
     const ids = sessionRecordIdsRef.current[key] || [];
     delete sessionRecordIdsRef.current[key];
@@ -291,12 +301,23 @@ export default function TasksScreen() {
       unsubTasks = onTasksUpdate((data) => {
         setTasks(data);
         setLoading(false);
+        setRefreshing(false);
       }, familyId);
-      unsubMI = onMemorizationItemsUpdate(setMemorizationItems, familyId);
-      unsubMP = onMemorizationProgressUpdate(setMemorizationProgress, familyId);
-      unsubPP = onPrayerProgressUpdate(setPrayerProgress, familyId);
+      unsubMI = onMemorizationItemsUpdate((data) => {
+        setMemorizationItems(data);
+        setRefreshing(false);
+      }, familyId);
+      unsubMP = onMemorizationProgressUpdate((data) => {
+        setMemorizationProgress(data);
+        setRefreshing(false);
+      }, familyId);
+      unsubPP = onPrayerProgressUpdate((data) => {
+        setPrayerProgress(data);
+        setRefreshing(false);
+      }, familyId);
     } catch {
       setLoading(false);
+      setRefreshing(false);
     }
     return () => {
       if (typeof unsubTasks === 'function') unsubTasks();
@@ -304,7 +325,7 @@ export default function TasksScreen() {
       if (typeof unsubMP === 'function') unsubMP();
       if (typeof unsubPP === 'function') unsubPP();
     };
-  }, [familyId]);
+  }, [familyId, refreshNonce]);
 
   const getMember = (id: string) => familyMembers.find((m) => m.id === id);
   const todayStr = format(new Date(), 'yyyy-MM-dd');
@@ -330,6 +351,7 @@ export default function TasksScreen() {
       const recId = await addBehaviorRecord(familyId, memberId, {
         type: 'positive',
         title: label,
+        emoji: '✅',
         stars,
         createdBy: user?.displayName || user?.email || 'Görevler',
         memberName: m.name,
@@ -362,13 +384,14 @@ export default function TasksScreen() {
     if (!m) return;
     const penalty = getTaskPenaltyStars(task);
     if (penalty <= 0) {
-      Alert.alert('Ceza Yıldızı Yok', 'Bu görev için ceza yıldızı 0 olarak ayarlı.');
+      notify('Ceza Yıldızı Yok', 'Bu görev için ceza yıldızı 0 olarak ayarlı.');
       return;
     }
     try {
       const recId = await addBehaviorRecord(familyId, task.assigneeId, {
         type: 'negative',
         title: `${isHabit ? 'Alışkanlık Yapılmadı' : 'Görev Yapılmadı'}: ${task.title}`,
+        emoji: '⚠️',
         stars: penalty,
         createdBy: user?.displayName || user?.email || 'Görevler',
         memberName: m.name,
@@ -384,7 +407,7 @@ export default function TasksScreen() {
         handleUndoMissedTask(task, missKey)
       );
     } catch {
-      Alert.alert('Hata', 'Yıldız düşülemedi.');
+      notify('Hata', 'Yıldız düşülemedi.');
     }
   };
 
@@ -538,7 +561,7 @@ export default function TasksScreen() {
     if (!quickTitle.trim() || savingQuick) return;
     const assigneeId = defaultAssignee?.id || '';
     if (!assigneeId) {
-      Alert.alert('Hata', 'Sorumlu aile üyesi bulunamadı.');
+      notify('Hata', 'Sorumlu aile üyesi bulunamadı.');
       return;
     }
     setSavingQuick(true);
@@ -570,7 +593,7 @@ export default function TasksScreen() {
         'green'
       );
     } catch {
-      Alert.alert('Hata', 'Görev eklenemedi.');
+      notify('Hata', 'Görev eklenemedi.');
     } finally {
       setSavingQuick(false);
     }
@@ -620,12 +643,12 @@ export default function TasksScreen() {
 
   const handleSaveTask = async () => {
     if (!formTitle.trim()) {
-      Alert.alert('Hata', 'Lütfen görev başlığı girin.');
+      notify('Hata', 'Lütfen görev başlığı girin.');
       return;
     }
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(formStartDate) || !dateRegex.test(formDueDate)) {
-      Alert.alert('Hata', 'Lütfen geçerli başlangıç ve bitiş tarihleri seçin.');
+      notify('Hata', 'Lütfen geçerli başlangıç ve bitiş tarihleri seçin.');
       return;
     }
     const normalizedDue = formDueDate < formStartDate ? formStartDate : formDueDate;
@@ -669,23 +692,26 @@ export default function TasksScreen() {
       }
       setFormOpen(false);
     } catch {
-      Alert.alert('Hata', 'Görev kaydedilemedi.');
+      notify('Hata', 'Görev kaydedilemedi.');
     }
   };
 
   const handleDeleteTask = (id: string) => {
-    Alert.alert('Görevi Sil', 'Bu görevi silmek istediğinize emin misiniz?', [
-      { text: 'İptal', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteTask(id);
-          } catch {}
-        },
-      },
-    ]);
+    const remove = async () => {
+      try {
+        await deleteTask(id);
+      } catch {
+        notify('Hata', 'Görev silinemedi.');
+      }
+    };
+    if (Platform.OS === 'web') {
+      if (window.confirm('Bu görevi silmek istediğinize emin misiniz?')) void remove();
+    } else {
+      Alert.alert('Görevi Sil', 'Bu görevi silmek istediğinize emin misiniz?', [
+        { text: 'İptal', style: 'cancel' },
+        { text: 'Sil', style: 'destructive', onPress: () => { void remove(); } },
+      ]);
+    }
   };
 
   const handleToggleTaskCompletion = async (task: Task) => {
@@ -745,7 +771,7 @@ export default function TasksScreen() {
 
   const recentDays = useMemo(() => Array.from({ length: 5 }).map((_, i) => startOfDay(subDays(new Date(), 4 - i))), []);
   const isHabitCompletedOnDay = (habit: Task, day: Date) =>
-    habit.completedDates?.some((d) => isSameDay(new Date(d), day)) || false;
+    habit.completedDates?.some((d) => isSameDay(parseISO(d.slice(0, 10)), day)) || false;
 
   const calculateHabitStats = (habit: Task) => {
     const streak = computeStreakFromDates(habit, habit.completedDates || []);
@@ -753,7 +779,7 @@ export default function TasksScreen() {
     const bestStreak = streak > best ? streak : best;
     const totalCompletions = habit.completedDates?.length || 0;
     const thirtyDaysAgo = subDays(new Date(), 30);
-    const completionsLast30 = habit.completedDates?.filter((d) => new Date(d) >= thirtyDaysAgo).length || 0;
+    const completionsLast30 = habit.completedDates?.filter((d) => parseISO(d.slice(0, 10)) >= thirtyDaysAgo).length || 0;
     const score = Math.round((completionsLast30 / 30) * 100);
     return { streak, bestStreak, totalCompletions, score };
   };
@@ -879,6 +905,7 @@ export default function TasksScreen() {
         const recId = await addBehaviorRecord(familyId, target.assigneeId, {
           type: 'negative',
           title: `${target.isRecurring ? 'Alışkanlık Yapılmadı' : 'Görev Yapılmadı'}: ${target.title}`,
+          emoji: '⚠️',
           stars: penalty,
           createdBy: user?.displayName || user?.email || 'Görevler',
           memberName: m.name,
@@ -895,20 +922,20 @@ export default function TasksScreen() {
       }
       setActionTask(null);
     } catch {
-      Alert.alert('Hata', 'Ceza yıldızı kaydedilemedi.');
+      notify('Hata', 'Ceza yıldızı kaydedilemedi.');
     } finally {
       setActionBusy(false);
     }
   };
 
   // Editorial Theme Tokens
-  const canvasBg = isDark ? '#090B12' : '#F4F5F9';
-  const cardBg = isDark ? '#131624' : '#FFFFFF';
-  const subtleBg = isDark ? '#1B1F33' : '#F1F5F9';
-  const borderCol = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)';
-  const textMain = isDark ? '#F8FAFC' : '#0F172A';
-  const textMuted = isDark ? '#94A3B8' : '#64748B';
-  const accent = '#6D28D9';
+  const canvasBg = theme.bg;
+  const cardBg = theme.card;
+  const subtleBg = theme.cardSubtle;
+  const borderCol = theme.cardBorder;
+  const textMain = theme.textPrimary;
+  const textMuted = theme.textMuted;
+  const accent = colors.primary;
 
   if (loading || authLoading) {
     return (
@@ -923,96 +950,86 @@ export default function TasksScreen() {
     <View style={{ flex: 1, backgroundColor: canvasBg }}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      {/* ─── CALM EDITORIAL HEADER ─── */}
-      <View
-        style={{
-          paddingTop: insets.top + 8,
-          paddingBottom: 10,
-          paddingHorizontal: 16,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          backgroundColor: canvasBg,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 19,
-              backgroundColor: cardBg,
-              borderWidth: 1,
-              borderColor: borderCol,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ChevronLeft size={20} color={textMain} />
-          </TouchableOpacity>
-          <View>
-            <Text style={{ fontSize: 19, fontWeight: '900', color: textMain, letterSpacing: -0.4 }}>
-              Görevler
-            </Text>
-            <Text style={{ fontSize: 11.5, color: textMuted, fontWeight: '600' }}>
-              {totalPendingCount} bekleyen • {habitsList.length} alışkanlık
-            </Text>
-          </View>
-        </View>
+      {/* HERO HEADER */}
+      <ScreenHeader
+        title="Görevler"
+        subtitle={`${totalPendingCount} bekleyen • ${habitsList.length} alışkanlık`}
+        icon={<ListChecks size={19} color="#FFFFFF" />}
+        iconColors={['#6366f1', '#7c3aed']}
+        onBack={() => router.back()}
+        right={
+          <>
+            <HeaderAction onPress={() => router.push('/rewards')} label="Ödüller" tint={colors.primary} variant="soft">
+              <Star size={18} color={colors.primary} />
+            </HeaderAction>
+            <HeaderAction
+              onPress={() => setShowSearch((s) => !s)}
+              label="Görev ara"
+              tint={colors.primary}
+              variant={showSearch ? 'solid' : 'soft'}
+            >
+              <Search size={18} color={showSearch ? '#FFFFFF' : colors.primary} />
+            </HeaderAction>
+            <HeaderAction onPress={handleOpenAddModal} label="Yeni görev ekle" tint={colors.primary} variant="solid">
+              <Plus size={19} color="#FFFFFF" />
+            </HeaderAction>
+          </>
+        }
+      />
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-          <TouchableOpacity
-            onPress={() => router.push('/rewards')}
-            activeOpacity={0.82}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 5,
-              paddingHorizontal: 11,
-              height: 38,
-              borderRadius: 19,
-              backgroundColor: isDark ? 'rgba(245,158,11,0.18)' : '#FEF3C7',
-              borderWidth: 1,
-              borderColor: isDark ? 'rgba(245,158,11,0.35)' : '#FDE68A',
-            }}
-          >
-            <Star size={14} color="#D97706" fill="#F59E0B" />
-            <Text style={{ fontSize: 12, fontWeight: '800', color: isDark ? '#FDE68A' : '#B45309' }}>Ödüller</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setShowSearch((s) => !s)}
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 19,
-              backgroundColor: showSearch ? accent : cardBg,
-              borderWidth: 1,
-              borderColor: showSearch ? accent : borderCol,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Search size={17} color={showSearch ? '#fff' : textMain} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={handleOpenAddModal}
-            activeOpacity={0.85}
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 19,
-              backgroundColor: accent,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Plus size={19} color="#fff" strokeWidth={2.5} />
-          </TouchableOpacity>
-        </View>
+      {/* Hero stat strip */}
+      <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 2 }}>
+        <LinearGradient
+          colors={isDark ? ['#312e81', '#4c1d95'] : ['#6366f1', '#7c3aed']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            flexDirection: 'row',
+            gap: 8,
+            borderRadius: 20,
+            padding: 10,
+            shadowColor: '#4f46e5',
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.22,
+            shadowRadius: 12,
+            elevation: 5,
+          }}
+        >
+          {[
+            { label: 'Bekleyen', value: totalPendingCount, icon: ListChecks, tint: '#fde68a' },
+            { label: 'Alışkanlık', value: habitsList.length, icon: Flame, tint: '#a7f3d0' },
+            { label: 'Tamamlanan', value: completedTasks.length + completedModTasks.length, icon: CheckCircle2, tint: '#bae6fd' },
+          ].map((s) => {
+            const StatIcon = s.icon;
+            return (
+              <View
+                key={s.label}
+                style={{
+                  flex: 1,
+                  backgroundColor: 'rgba(255,255,255,0.13)',
+                  borderRadius: 14,
+                  paddingVertical: 9,
+                  paddingHorizontal: 8,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.18)',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 7,
+                }}
+              >
+                <View style={{ width: 26, height: 26, borderRadius: 9, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
+                  <StatIcon size={13} color={s.tint} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#fff', fontWeight: '900', fontSize: 15.5, lineHeight: 19 }} numberOfLines={1}>{s.value}</Text>
+                  <Text style={{ color: 'rgba(255,255,255,0.78)', fontWeight: '700', fontSize: 9.5 }} numberOfLines={1}>{s.label}</Text>
+                </View>
+              </View>
+            );
+          })}
+        </LinearGradient>
       </View>
+
 
       {/* ─── FLOATING STAR & UNDO TOAST BANNER ─── */}
       {toast && (
@@ -1082,62 +1099,37 @@ export default function TasksScreen() {
       {/* Optional Search Strip */}
       {showSearch && (
         <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              backgroundColor: cardBg,
-              borderRadius: 14,
-              paddingHorizontal: 12,
-              height: 40,
-              borderWidth: 1,
-              borderColor: borderCol,
-            }}
-          >
-            <Search size={15} color={textMuted} />
-            <TextInput
-              placeholder="Görev veya kişi ara..."
-              placeholderTextColor={textMuted}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoFocus
-              style={{ flex: 1, fontSize: 13.5, fontWeight: '600', color: textMain, paddingVertical: 0 }}
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <X size={15} color={textMuted} />
-              </TouchableOpacity>
-            )}
-          </View>
+          <TextField
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Görev veya kişi ara..."
+            icon={<Search size={15} color={textMuted} />}
+            right={
+              searchQuery.length > 0 ? (
+                <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8} accessibilityLabel="Aramayı temizle">
+                  <X size={15} color={textMuted} />
+                </TouchableOpacity>
+              ) : null
+            }
+            autoFocus
+            containerStyle={{ marginBottom: 0 }}
+          />
         </View>
       )}
 
       {/* ─── MEMBER FILTER STRIP (Showing Star Balance + Pending Count) ─── */}
-      <View style={{ paddingBottom: 10 }}>
+      <View style={{ paddingTop: 12, paddingBottom: 10 }}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
         >
-          <TouchableOpacity
+          <Chip
+            label="Tümü"
+            active={!selectedMemberId}
+            color={accent}
             onPress={() => setSelectedMemberId(null)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              paddingHorizontal: 13,
-              paddingVertical: 8,
-              borderRadius: 18,
-              backgroundColor: !selectedMemberId ? accent : cardBg,
-              borderWidth: 1,
-              borderColor: !selectedMemberId ? accent : borderCol,
-            }}
-          >
-            <Text style={{ fontSize: 12.5, fontWeight: '800', color: !selectedMemberId ? '#fff' : textMain }}>
-              Tümü
-            </Text>
-          </TouchableOpacity>
+          />
 
           {familyMembers.map((m, idx) => {
             const active = selectedMemberId === m.id;
@@ -1146,101 +1138,59 @@ export default function TasksScreen() {
               tasks.filter((t) => !t.isRecurring && !t.completed && t.assigneeId === m.id).length +
               modTasks.filter((mt) => mt.assigneeId === m.id).length;
             return (
-              <TouchableOpacity
+              <Chip
                 key={m.id}
+                label={`${m.avatar || m.name[0]} ${m.name.split(' ')[0]} · ${memberPending} • ${m.starBalance ?? 0}⭐`}
+                active={active}
+                color={col}
                 onPress={() => setSelectedMemberId(active ? null : m.id)}
-                activeOpacity={0.82}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 8,
-                  paddingHorizontal: 11,
-                  paddingVertical: 7,
-                  borderRadius: 18,
-                  backgroundColor: cardBg,
-                  borderWidth: active ? 2 : 1,
-                  borderColor: active ? col : borderCol,
-                }}
-              >
-                <View
-                  style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 13,
-                    backgroundColor: active ? `${col}22` : subtleBg,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ fontSize: 14 }}>{m.avatar || m.name[0]}</Text>
-                </View>
-                <View>
-                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: textMain }}>{m.name.split(' ')[0]}</Text>
-                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: active ? col : textMuted }}>
-                    {memberPending} görev • {m.starBalance ?? 0}⭐
-                  </Text>
-                </View>
-              </TouchableOpacity>
+              />
             );
           })}
         </ScrollView>
       </View>
 
-      {/* ─── SEGMENTED TABS ─── */}
-      <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            backgroundColor: cardBg,
-            borderRadius: 15,
-            padding: 4,
-            borderWidth: 1,
-            borderColor: borderCol,
-          }}
-        >
-          {(
-            [
-              { key: 'tasks', label: `Görevler (${totalPendingCount})` },
-              { key: 'habits', label: `Alışkanlık (${habitsList.length})` },
-              { key: 'completed', label: `Biten (${completedTasks.length + completedModTasks.length})` },
-            ] as const
-          ).map((t) => {
-            const active = tab === t.key;
-            return (
-              <TouchableOpacity
-                key={t.key}
-                onPress={() => setTab(t.key)}
-                style={{
-                  flex: 1,
-                  paddingVertical: 8,
-                  borderRadius: 11,
-                  alignItems: 'center',
-                  backgroundColor: active ? accent : 'transparent',
-                }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '800', color: active ? '#fff' : textMuted }}>
-                  {t.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+      {/* Segmented Tabs */}
+      <View style={{ paddingHorizontal: 16, marginBottom: 12 }}>
+        <SegmentedControl
+          options={[
+            { key: 'tasks', label: `Görevler (${totalPendingCount})` },
+            { key: 'habits', label: `Alışkanlık (${habitsList.length})` },
+            { key: 'completed', label: `Biten (${completedTasks.length + completedModTasks.length})` },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
       </View>
+
 
       {/* ─── QUICK ADD TASK BAR WITH REWARD STAR PICKER ─── */}
       {tab !== 'completed' && (
-        <View style={{ paddingHorizontal: 16, marginBottom: 12 }}>
+        <View style={{ paddingHorizontal: 16, marginBottom: 14 }}>
           <View
             style={{
               backgroundColor: cardBg,
-              borderRadius: 16,
+              borderRadius: 22,
               borderWidth: 1,
               borderColor: borderCol,
-              padding: 8,
-              gap: 7,
+              padding: 12,
+              gap: 10,
+              shadowColor: '#4f46e5',
+              shadowOffset: { width: 0, height: 5 },
+              shadowOpacity: isDark ? 0.28 : 0.06,
+              shadowRadius: 12,
+              elevation: 4,
             }}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+              <LinearGradient
+                colors={['#6366f1', '#8b5cf6']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={{ width: 36, height: 36, borderRadius: 13, alignItems: 'center', justifyContent: 'center' }}
+              >
+                {tab === 'habits' ? <Flame size={17} color="#fff" /> : <Plus size={18} color="#fff" strokeWidth={2.5} />}
+              </LinearGradient>
               <TextInput
                 value={quickTitle}
                 onChangeText={setQuickTitle}
@@ -1257,33 +1207,41 @@ export default function TasksScreen() {
                   fontSize: 13.5,
                   fontWeight: '600',
                   color: textMain,
-                  paddingHorizontal: 6,
-                  height: 36,
+                  paddingHorizontal: 2,
+                  height: 38,
                 }}
               />
               <TouchableOpacity
                 onPress={handleQuickAdd}
                 disabled={!quickTitle.trim() || savingQuick}
-                style={{
-                  height: 34,
-                  paddingHorizontal: 12,
-                  borderRadius: 11,
-                  backgroundColor: quickTitle.trim() ? accent : subtleBg,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
+                activeOpacity={0.85}
+                style={{ borderRadius: 12, overflow: 'hidden' }}
               >
-                <Plus size={15} color={quickTitle.trim() ? '#fff' : textMuted} strokeWidth={2.5} />
-                <Text style={{ fontSize: 12, fontWeight: '800', color: quickTitle.trim() ? '#fff' : textMuted }}>
-                  Ekle
-                </Text>
+                <LinearGradient
+                  colors={
+                    quickTitle.trim()
+                      ? ['#4f46e5', '#7c3aed']
+                      : isDark
+                      ? ['#1e293b', '#1e293b']
+                      : ['#f1f5f9', '#f1f5f9']
+                  }
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{ height: 36, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <Text style={{ fontSize: 12.5, fontWeight: '900', color: quickTitle.trim() ? '#fff' : textMuted }}>
+                    Ekle
+                  </Text>
+                </LinearGradient>
               </TouchableOpacity>
             </View>
 
             {/* Quick Reward Star Selector Row */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 }}>
-              <Text style={{ fontSize: 11, fontWeight: '700', color: textMuted }}>Ödül yıldızı:</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 2 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Star size={11} color="#f59e0b" />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: textMuted }}>Ödül yıldızı</Text>
+              </View>
               <View style={{ flexDirection: 'row', gap: 5 }}>
                 {[0, 1, 2, 3, 5].map((s) => {
                   const active = quickStars === s;
@@ -1291,14 +1249,17 @@ export default function TasksScreen() {
                     <TouchableOpacity
                       key={s}
                       onPress={() => setQuickStars(s)}
+                      activeOpacity={0.82}
                       style={{
-                        paddingHorizontal: 8,
-                        paddingVertical: 3.5,
-                        borderRadius: 8,
-                        backgroundColor: active ? (s === 0 ? '#64748B' : '#F59E0B') : subtleBg,
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: 9,
+                        backgroundColor: active ? (s === 0 ? '#64748b' : '#f59e0b') : subtleBg,
+                        borderWidth: 1,
+                        borderColor: active ? (s === 0 ? '#64748b' : '#f59e0b') : borderCol,
                       }}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#fff' : textMuted }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '900', color: active ? '#fff' : textMuted }}>
                         {s === 0 ? 'Yok' : `+${s}⭐`}
                       </Text>
                     </TouchableOpacity>
@@ -1322,20 +1283,55 @@ export default function TasksScreen() {
               <View
                 style={{
                   backgroundColor: cardBg,
-                  borderRadius: 24,
-                  padding: 36,
+                  borderRadius: 26,
+                  padding: 26,
                   alignItems: 'center',
                   borderWidth: 1,
                   borderColor: borderCol,
+                  shadowColor: '#10b981',
+                  shadowOffset: { width: 0, height: 6 },
+                  shadowOpacity: isDark ? 0.3 : 0.08,
+                  shadowRadius: 14,
+                  elevation: 4,
                 }}
               >
-                <Text style={{ fontSize: 44, marginBottom: 10 }}>🎉</Text>
-                <Text style={{ fontSize: 17, fontWeight: '900', color: textMain, marginBottom: 4 }}>
+                <LinearGradient
+                  colors={['#34d399', '#059669']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{
+                    width: 66,
+                    height: 66,
+                    borderRadius: 22,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 14,
+                    shadowColor: '#10b981',
+                    shadowOffset: { width: 0, height: 6 },
+                    shadowOpacity: 0.32,
+                    shadowRadius: 12,
+                    elevation: 7,
+                  }}
+                >
+                  <CheckCircle2 size={30} color="#fff" />
+                </LinearGradient>
+                <Text style={{ fontSize: 17, fontWeight: '900', color: textMain, marginBottom: 5 }}>
                   Bekleyen görev yok!
                 </Text>
-                <Text style={{ fontSize: 13, color: textMuted, textAlign: 'center', lineHeight: 19 }}>
-                  Yukarıdan yıldız ödüllü yeni görev ekleyebilir veya alışkanlıklara göz atabilirsiniz.
+                <Text style={{ fontSize: 12.5, color: textMuted, textAlign: 'center', lineHeight: 19, paddingHorizontal: 4 }}>
+                  Yukarıdan yıldız ödüllü yeni bir görev ekleyebilir veya alışkanlıklara göz atabilirsiniz.
                 </Text>
+                <TouchableOpacity onPress={handleOpenAddModal} activeOpacity={0.85} style={{ marginTop: 16, borderRadius: 14, overflow: 'hidden' }}>
+                  <LinearGradient
+                    colors={['#4f46e5', '#7c3aed']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, height: 42 }}
+                  >
+                    <Plus size={16} color="#fff" strokeWidth={2.5} />
+                    <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12.5 }}>Yeni Görev Ekle</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
               </View>
             ) : (
               <View style={{ gap: 10 }}>
@@ -1360,20 +1356,55 @@ export default function TasksScreen() {
               <View
                 style={{
                   backgroundColor: cardBg,
-                  borderRadius: 24,
-                  padding: 36,
+                  borderRadius: 26,
+                  padding: 26,
                   alignItems: 'center',
                   borderWidth: 1,
                   borderColor: borderCol,
+                  shadowColor: '#f97316',
+                  shadowOffset: { width: 0, height: 6 },
+                  shadowOpacity: isDark ? 0.3 : 0.08,
+                  shadowRadius: 14,
+                  elevation: 4,
                 }}
               >
-                <Text style={{ fontSize: 44, marginBottom: 10 }}>🔥</Text>
-                <Text style={{ fontSize: 17, fontWeight: '900', color: textMain, marginBottom: 4 }}>
+                <LinearGradient
+                  colors={['#fb923c', '#f97316', '#ef4444']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={{
+                    width: 66,
+                    height: 66,
+                    borderRadius: 22,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: 14,
+                    shadowColor: '#f97316',
+                    shadowOffset: { width: 0, height: 6 },
+                    shadowOpacity: 0.32,
+                    shadowRadius: 12,
+                    elevation: 7,
+                  }}
+                >
+                  <Flame size={30} color="#fff" />
+                </LinearGradient>
+                <Text style={{ fontSize: 17, fontWeight: '900', color: textMain, marginBottom: 5 }}>
                   Henüz alışkanlık eklenmemiş
                 </Text>
-                <Text style={{ fontSize: 13, color: textMuted, textAlign: 'center', lineHeight: 19 }}>
+                <Text style={{ fontSize: 12.5, color: textMuted, textAlign: 'center', lineHeight: 19, paddingHorizontal: 4 }}>
                   Düzenli yapılan işleri alışkanlık olarak ekleyin; her gün işaretlendikçe otomatik yıldız kazanılsın.
                 </Text>
+                <TouchableOpacity onPress={handleOpenAddModal} activeOpacity={0.85} style={{ marginTop: 16, borderRadius: 14, overflow: 'hidden' }}>
+                  <LinearGradient
+                    colors={['#f97316', '#ea580c']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, height: 42 }}
+                  >
+                    <Plus size={16} color="#fff" strokeWidth={2.5} />
+                    <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12.5 }}>Alışkanlık Ekle</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
               </View>
             ) : (
               habitsList.map((h) => {

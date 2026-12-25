@@ -28,7 +28,6 @@ import { tr } from 'date-fns/locale';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import {
-  ArrowLeft,
   Bell,
   Briefcase,
   Calendar as CalendarIcon,
@@ -65,10 +64,10 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Chip, HeaderAction, ScreenHeader, SegmentedControl, TextField } from '../components/ui';
+import { useAppTheme } from '../constants/theme';
 import { Bill, CalendarEvent } from '../lib/data';
 import {
   addCalendarEvent,
@@ -243,30 +242,27 @@ const safeParseTime = (timeStr?: string): Date => {
 
 export default function CalendarScreen() {
   const router = useRouter();
-  const isDark = useColorScheme() === 'dark';
+  const { theme, isDark, colors } = useAppTheme();
 
-  const palette = useMemo(
-    () => ({
-      bg: isDark ? '#090B12' : '#F4F5F9',
-      surface: isDark ? '#131624' : '#FFFFFF',
-      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
-      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
-      text: isDark ? '#F8FAFC' : '#0F172A',
-      muted: isDark ? '#94A3B8' : '#64748B',
-      subtle: isDark ? '#64748B' : '#94A3B8',
-      accent: '#6D28D9',
-      accentLight: isDark ? 'rgba(109, 40, 217, 0.24)' : '#EDE9FE',
-      accentText: isDark ? '#C4B5FD' : '#6D28D9',
-      pink: '#EC4899',
-      danger: '#E11D48',
-      dangerBg: isDark ? 'rgba(225, 29, 72, 0.18)' : '#FFE4E6',
-      emerald: '#10B981',
-      emeraldBg: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-      amber: '#F59E0B',
-      amberBg: isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
-    }),
-    [isDark]
-  );
+  const palette = {
+    bg: theme.bg,
+    surface: theme.card,
+    surfaceSubtle: theme.cardSubtle,
+    border: theme.cardBorder,
+    text: theme.textPrimary,
+    muted: theme.textSecondary,
+    subtle: theme.textMuted,
+    accent: colors.primary,
+    accentLight: isDark ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.1)',
+    accentText: isDark ? '#a5b4fc' : colors.primaryDark,
+    pink: '#EC4899',
+    danger: theme.semantic.danger,
+    dangerBg: isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.08)',
+    emerald: theme.semantic.success,
+    emeraldBg: isDark ? 'rgba(16,185,129,0.16)' : 'rgba(16,185,129,0.1)',
+    amber: theme.semantic.warning,
+    amberBg: isDark ? 'rgba(245,158,11,0.14)' : 'rgba(245,158,11,0.1)',
+  };
 
   // Core data state
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
@@ -701,16 +697,24 @@ export default function CalendarScreen() {
     if (tpl.startTime) setFormStartTime(tpl.startTime);
   };
 
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
   const handleSaveEvent = async () => {
     const cleanTitle = formTitle.trim();
     if (!cleanTitle) {
-      Alert.alert('Eksik Bilgi', 'Lütfen etkinlik başlığı girin.');
+      notify('Eksik Bilgi', 'Lütfen etkinlik başlığı girin.');
       return;
     }
 
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(formStartDate)) {
-      Alert.alert('Geçersiz Tarih', 'Lütfen geçerli bir başlangıç tarihi seçin.');
+      notify('Geçersiz Tarih', 'Lütfen geçerli bir başlangıç tarihi seçin.');
       return;
     }
 
@@ -718,7 +722,7 @@ export default function CalendarScreen() {
       const sd = safeParseISO(formStartDate);
       const ed = safeParseISO(formEndDate);
       if (sd && ed && isBefore(ed, sd)) {
-        Alert.alert('Tarih Hatası', 'Bitiş tarihi başlangıç tarihinden önce olamaz.');
+        notify('Tarih Hatası', 'Bitiş tarihi başlangıç tarihinden önce olamaz.');
         return;
       }
     }
@@ -755,13 +759,27 @@ export default function CalendarScreen() {
       setIsModalOpen(false);
     } catch (e) {
       console.warn('Error saving event:', e);
-      Alert.alert('Hata', 'Etkinlik kaydedilirken bir sorun oluştu.');
+      notify('Hata', 'Etkinlik kaydedilirken bir sorun oluştu.');
     } finally {
       setSaving(false);
     }
   };
 
   const confirmDeleteEvent = (event: CalendarEvent) => {
+    const runDelete = async () => {
+      try {
+        await deleteCalendarEvent(event.id);
+        setIsModalOpen(false);
+        setActionTarget(null);
+      } catch (e) {
+        console.warn('Delete error:', e);
+        notify('Hata', 'Etkinlik silinemedi.');
+      }
+    };
+    if (Platform.OS === 'web') {
+      if (window.confirm(`"${event.title}" takvimden silinsin mi?`)) void runDelete();
+      return;
+    }
     Alert.alert(
       'Etkinliği Sil',
       `"${event.title}" takvimden silinsin mi?`,
@@ -770,16 +788,7 @@ export default function CalendarScreen() {
         {
           text: 'Sil',
           style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteCalendarEvent(event.id);
-              setIsModalOpen(false);
-              setActionTarget(null);
-            } catch (e) {
-              console.warn('Delete error:', e);
-              Alert.alert('Hata', 'Etkinlik silinemedi.');
-            }
-          },
+          onPress: () => { void runDelete(); },
         },
       ]
     );
@@ -1046,82 +1055,57 @@ export default function CalendarScreen() {
   ];
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={['top']}>
+    <View style={[styles.safe, { backgroundColor: palette.bg }]}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      {/* Top Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={[
-            styles.iconBtn,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <ArrowLeft size={20} color={palette.text} />
-        </TouchableOpacity>
-
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.headerTitle, { color: palette.text }]}>Etkinlikler</Text>
-          <Text style={[styles.headerSub, { color: palette.muted }]}>
-            Aile takvimi & hatırlatıcılar
-          </Text>
-        </View>
-
-        <TouchableOpacity
-          onPress={() => {
-            setSearchOpen((v) => !v);
-            if (searchOpen) setSearchQuery('');
-          }}
-          style={[
-            styles.iconBtn,
-            {
-              backgroundColor: searchOpen ? palette.accentLight : palette.surface,
-              borderColor: searchOpen ? palette.accent : palette.border,
-            },
-          ]}
-        >
-          {searchOpen ? (
-            <X size={19} color={palette.accentText} />
-          ) : (
-            <Search size={19} color={palette.text} />
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => openAddModal()}
-          activeOpacity={0.85}
-          style={[styles.addBtn, { backgroundColor: palette.accent }]}
-        >
-          <Plus size={18} color="#FFFFFF" />
-          <Text style={styles.addBtnText}>Ekle</Text>
-        </TouchableOpacity>
-      </View>
+      <ScreenHeader
+        title="Etkinlikler"
+        subtitle="Aile takvimi & hatırlatıcılar"
+        icon={<CalendarDays size={19} color="#FFFFFF" />}
+        iconColors={['#6366f1', '#7c3aed']}
+        onBack={() => router.back()}
+        right={
+          <>
+            <HeaderAction
+              onPress={() => {
+                setSearchOpen((v) => !v);
+                if (searchOpen) setSearchQuery('');
+              }}
+              label={searchOpen ? 'Aramayı kapat' : 'Etkinliklerde ara'}
+              tint={colors.primary}
+              variant={searchOpen ? 'solid' : 'soft'}
+            >
+              {searchOpen ? (
+                <X size={18} color="#FFFFFF" />
+              ) : (
+                <Search size={18} color={colors.primary} />
+              )}
+            </HeaderAction>
+            <HeaderAction onPress={() => openAddModal()} label="Yeni etkinlik ekle" tint={colors.primary} variant="solid">
+              <Plus size={19} color="#FFFFFF" />
+            </HeaderAction>
+          </>
+        }
+      />
 
       {/* Expandable Search Bar */}
       {searchOpen ? (
-        <View style={styles.searchWrap}>
-          <View
-            style={[
-              styles.searchBox,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Search size={16} color={palette.muted} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Etkinlik veya konum ara..."
-              placeholderTextColor={palette.subtle}
-              autoFocus
-              style={[styles.searchInput, { color: palette.text }]}
-            />
-            {searchQuery.length > 0 ? (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <X size={16} color={palette.muted} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+          <TextField
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Etkinlik veya konum ara..."
+            icon={<Search size={16} color={theme.textMuted} />}
+            right={
+              searchQuery.length > 0 ? (
+                <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8} accessibilityLabel="Aramayı temizle">
+                  <X size={16} color={theme.textMuted} />
+                </TouchableOpacity>
+              ) : null
+            }
+            autoFocus
+            containerStyle={{ marginBottom: 0 }}
+          />
         </View>
       ) : null}
 
@@ -1135,22 +1119,43 @@ export default function CalendarScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >
-          {/* Hero Spotlight Card */}
+          {/* Sıradaki Etkinlik Özeti */}
           <LinearGradient
-            colors={['#4F46E5', '#7C3AED', '#DB2777']}
+            colors={isDark ? ['#312e81', '#4c1d95'] : ['#6366f1', '#7c3aed']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={styles.heroCard}
+            style={{
+              borderRadius: 24,
+              padding: 16,
+              gap: 12,
+              shadowColor: '#4f46e5',
+              shadowOffset: { width: 0, height: 8 },
+              shadowOpacity: isDark ? 0.4 : 0.24,
+              shadowRadius: 16,
+              elevation: 6,
+            }}
           >
-            <View style={styles.heroTopRow}>
-              <View style={styles.heroBadge}>
-                <Sparkles size={13} color="#FDE68A" />
-                <Text style={styles.heroBadgeText}>SIRADAKİ ETKİNLİK</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  backgroundColor: 'rgba(255,255,255,0.16)',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 99,
+                }}
+              >
+                <Sparkles size={12} color="#FDE68A" />
+                <Text style={{ color: '#FFFFFF', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 }}>
+                  SIRADAKİ ETKİNLİK
+                </Text>
               </View>
 
               {nextSpotlight ? (
-                <View style={styles.heroCountdown}>
-                  <Text style={styles.heroCountdownText}>
+                <View style={{ backgroundColor: '#FFFFFF', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99 }}>
+                  <Text style={{ color: colors.primaryDark, fontSize: 11, fontWeight: '900' }}>
                     {nextSpotlight.daysLeft === 0
                       ? 'Bugün!'
                       : nextSpotlight.daysLeft === 1
@@ -1169,10 +1174,10 @@ export default function CalendarScreen() {
                   else openEditModal(nextSpotlight);
                 }}
               >
-                <Text style={styles.heroTitle} numberOfLines={1}>
+                <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '900', letterSpacing: -0.3 }} numberOfLines={1}>
                   {nextSpotlight.title}
                 </Text>
-                <Text style={styles.heroMeta} numberOfLines={1}>
+                <Text style={{ color: 'rgba(255,255,255,0.84)', fontSize: 12, fontWeight: '600', marginTop: 2 }} numberOfLines={1}>
                   {format(nextSpotlight.displayDate, 'd MMMM EEEE', { locale: tr })}
                   {nextSpotlight.startTime ? ` • ${nextSpotlight.startTime}` : ''}
                   {nextSpotlight.location ? ` • ${nextSpotlight.location}` : ''}
@@ -1180,97 +1185,66 @@ export default function CalendarScreen() {
               </TouchableOpacity>
             ) : (
               <TouchableOpacity activeOpacity={0.9} onPress={() => openAddModal()}>
-                <Text style={styles.heroTitle}>Takvim şu an boş ✨</Text>
-                <Text style={styles.heroMeta}>
+                <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '900', letterSpacing: -0.3 }}>
+                  Takvim şu an boş ✨
+                </Text>
+                <Text style={{ color: 'rgba(255,255,255,0.84)', fontSize: 12, fontWeight: '600', marginTop: 2 }}>
                   Aile planı veya doğum günü eklemek için dokunun
                 </Text>
               </TouchableOpacity>
             )}
 
-            <View style={styles.heroStatsRow}>
-              <View style={styles.heroStatPill}>
-                <Text style={styles.heroStatValue}>{stats.today}</Text>
-                <Text style={styles.heroStatLabel}>Bugün</Text>
-              </View>
-              <View style={styles.heroStatPill}>
-                <Text style={styles.heroStatValue}>{stats.thisMonth}</Text>
-                <Text style={styles.heroStatLabel}>Bu Ay</Text>
-              </View>
-              <View style={styles.heroStatPill}>
-                <Text style={styles.heroStatValue}>{stats.upcoming}</Text>
-                <Text style={styles.heroStatLabel}>Yaklaşan</Text>
-              </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[
+                { value: stats.today, label: 'Bugün' },
+                { value: stats.thisMonth, label: 'Bu Ay' },
+                { value: stats.upcoming, label: 'Yaklaşan' },
+              ].map((s) => (
+                <View
+                  key={s.label}
+                  style={{
+                    flex: 1,
+                    backgroundColor: 'rgba(255,255,255,0.13)',
+                    borderRadius: 14,
+                    paddingVertical: 8,
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255,255,255,0.12)',
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '900' }}>{s.value}</Text>
+                  <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '800' }}>{s.label}</Text>
+                </View>
+              ))}
             </View>
           </LinearGradient>
 
-          {/* Segmented View Switcher: Ay / Hafta / Ajanda */}
-          <View
-            style={[
-              styles.segmentWrap,
-              { backgroundColor: palette.surface, borderColor: palette.border },
+          {/* Görünüm Seçici */}
+          <SegmentedControl
+            options={[
+              { key: 'month' as ViewMode, label: 'Ay', icon: <CalendarIcon size={14} color={viewMode === 'month' ? colors.primary : theme.textMuted} /> },
+              { key: 'week' as ViewMode, label: 'Hafta', icon: <CalendarDays size={14} color={viewMode === 'week' ? colors.primary : theme.textMuted} /> },
+              { key: 'agenda' as ViewMode, label: 'Ajanda', icon: <List size={14} color={viewMode === 'agenda' ? colors.primary : theme.textMuted} /> },
             ]}
-          >
-            {[
-              { id: 'month' as ViewMode, label: 'Ay', icon: CalendarIcon },
-              { id: 'week' as ViewMode, label: 'Hafta', icon: CalendarDays },
-              { id: 'agenda' as ViewMode, label: 'Ajanda', icon: List },
-            ].map((tab) => {
-              const active = viewMode === tab.id;
-              const IconComp = tab.icon;
-              return (
-                <TouchableOpacity
-                  key={tab.id}
-                  onPress={() => setViewMode(tab.id)}
-                  style={[
-                    styles.segmentBtn,
-                    active && { backgroundColor: palette.accent },
-                  ]}
-                >
-                  <IconComp size={15} color={active ? '#FFFFFF' : palette.muted} />
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      { color: active ? '#FFFFFF' : palette.muted },
-                    ]}
-                  >
-                    {tab.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+            value={viewMode}
+            onChange={setViewMode}
+          />
 
-          {/* Filter Chips */}
+          {/* Kategori Filtreleri */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterStrip}
+            contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
           >
-            {filterChips.map((chip) => {
-              const active = activeFilter === chip.id;
-              return (
-                <TouchableOpacity
-                  key={chip.id}
-                  onPress={() => setActiveFilter(chip.id)}
-                  style={[
-                    styles.filterChip,
-                    {
-                      backgroundColor: active ? palette.accent : palette.surface,
-                      borderColor: active ? palette.accent : palette.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      { color: active ? '#FFFFFF' : palette.muted },
-                    ]}
-                  >
-                    {chip.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+            {filterChips.map((chip) => (
+              <Chip
+                key={chip.id}
+                label={chip.label}
+                active={activeFilter === chip.id}
+                color={colors.primary}
+                onPress={() => setActiveFilter(chip.id)}
+              />
+            ))}
           </ScrollView>
 
           {/* Main View Body */}
@@ -1280,7 +1254,7 @@ export default function CalendarScreen() {
 
               {/* Selected Day Agenda */}
               <View style={styles.sectionHeader}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={[styles.sectionTitle, { color: palette.text }]}>
                     {isToday(selectedDate)
                       ? 'Bugünün Planı'
@@ -1295,10 +1269,31 @@ export default function CalendarScreen() {
 
                 <TouchableOpacity
                   onPress={() => openAddModal(selectedDate)}
-                  style={[styles.inlineAddBtn, { backgroundColor: palette.accentLight }]}
+                  activeOpacity={0.85}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 13,
+                    overflow: 'hidden',
+                  }}
                 >
-                  <Plus size={14} color={palette.accentText} />
-                  <Text style={[styles.inlineAddText, { color: palette.accentText }]}>
+                  <LinearGradient
+                    colors={['#4f46e5', '#9333ea']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                    }}
+                  />
+                  <Plus size={14} color="#FFFFFF" strokeWidth={2.6} />
+                  <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#FFFFFF' }}>
                     Bu Güne Ekle
                   </Text>
                 </TouchableOpacity>
@@ -1306,14 +1301,29 @@ export default function CalendarScreen() {
 
               {selectedDayEvents.length === 0 ? (
                 <TouchableOpacity
-                  activeOpacity={0.8}
+                  activeOpacity={0.85}
                   onPress={() => openAddModal(selectedDate)}
                   style={[
                     styles.emptyCard,
-                    { backgroundColor: palette.surface, borderColor: palette.border },
+                    {
+                      backgroundColor: palette.surface,
+                      borderColor: palette.border,
+                      shadowColor: '#7c3aed',
+                      shadowOffset: { width: 0, height: 5 },
+                      shadowOpacity: isDark ? 0.25 : 0.07,
+                      shadowRadius: 12,
+                      elevation: 3,
+                    },
                   ]}
                 >
-                  <CalendarIcon size={26} color={palette.subtle} />
+                  <LinearGradient
+                    colors={['#818cf8', '#a855f7', '#ec4899']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.emptyIconTile}
+                  >
+                    <CalendarIcon size={26} color="#FFFFFF" />
+                  </LinearGradient>
                   <Text style={[styles.emptyTitle, { color: palette.text }]}>
                     Seçili gün serbest
                   </Text>
@@ -1330,7 +1340,7 @@ export default function CalendarScreen() {
           ) : (
             <>
               <View style={styles.sectionHeader}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={[styles.sectionTitle, { color: palette.text }]}>
                     Yaklaşan Tüm Planlar
                   </Text>
@@ -1338,18 +1348,56 @@ export default function CalendarScreen() {
                     {upcomingEvents.length} etkinlik listeleniyor
                   </Text>
                 </View>
+                <TouchableOpacity
+                  onPress={() => openAddModal()}
+                  activeOpacity={0.85}
+                  style={{ borderRadius: 13, overflow: 'hidden' }}
+                >
+                  <LinearGradient
+                    colors={['#4f46e5', '#9333ea']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <Plus size={14} color="#FFFFFF" strokeWidth={2.6} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#FFFFFF' }}>
+                      Yeni Etkinlik
+                    </Text>
+                  </LinearGradient>
+                </TouchableOpacity>
               </View>
 
               {upcomingEvents.length === 0 ? (
                 <TouchableOpacity
-                  activeOpacity={0.8}
+                  activeOpacity={0.85}
                   onPress={() => openAddModal()}
                   style={[
                     styles.emptyCard,
-                    { backgroundColor: palette.surface, borderColor: palette.border },
+                    {
+                      backgroundColor: palette.surface,
+                      borderColor: palette.border,
+                      shadowColor: '#7c3aed',
+                      shadowOffset: { width: 0, height: 5 },
+                      shadowOpacity: isDark ? 0.25 : 0.07,
+                      shadowRadius: 12,
+                      elevation: 3,
+                    },
                   ]}
                 >
-                  <Sparkles size={26} color={palette.subtle} />
+                  <LinearGradient
+                    colors={['#818cf8', '#a855f7', '#ec4899']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.emptyIconTile}
+                  >
+                    <Sparkles size={26} color="#FFFFFF" />
+                  </LinearGradient>
                   <Text style={[styles.emptyTitle, { color: palette.text }]}>
                     Etkinlik bulunamadı
                   </Text>
@@ -1858,7 +1906,7 @@ export default function CalendarScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -1935,13 +1983,18 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 18,
-    paddingBottom: 42,
+    paddingBottom: 130,
     gap: 14,
   },
   heroCard: {
     borderRadius: 24,
     padding: 18,
     gap: 12,
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.24,
+    shadowRadius: 16,
+    elevation: 6,
   },
   heroTopRow: {
     flexDirection: 'row',
@@ -2043,9 +2096,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   calendarCard: {
-    borderRadius: 22,
+    borderRadius: 24,
     borderWidth: 1,
     padding: 14,
+    shadowColor: '#4f46e5',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 3,
   },
   calendarNav: {
     flexDirection: 'row',
@@ -2150,11 +2208,16 @@ const styles = StyleSheet.create({
   eventCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
     padding: 13,
     gap: 12,
     overflow: 'hidden',
+    shadowColor: '#4f46e5',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+    elevation: 2,
   },
   eventAccentBar: {
     position: 'absolute',
@@ -2212,12 +2275,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   emptyCard: {
-    borderRadius: 20,
+    borderRadius: 24,
     borderWidth: 1,
-    paddingVertical: 28,
+    paddingVertical: 30,
     paddingHorizontal: 20,
     alignItems: 'center',
     gap: 6,
+  },
+  emptyIconTile: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+    shadowColor: '#9333ea',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 5,
   },
   emptyTitle: {
     fontSize: 15,

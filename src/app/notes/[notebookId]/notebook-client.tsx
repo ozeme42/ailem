@@ -106,25 +106,51 @@ export default function NotebookClient() {
     };
 
     if (!details) return (
-        <div className="flex h-[100dvh] items-center justify-center bg-[#F8FAFC]">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-slate-900"></div>
+        <div className="flex h-[100dvh] items-center justify-center bg-[#F8FAFC] dark:bg-slate-950">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 dark:border-indigo-400"></div>
         </div>
     );
 
     return (
-        <div className="flex h-full min-h-[100dvh] flex-col bg-[#F8FAFC] font-sans selection:bg-indigo-200 relative overflow-x-hidden pb-24">
-             
-             <div className="px-3 py-2 md:px-6 md:py-4 border-b border-black/5 bg-white/80 backdrop-blur-xl supports-[backdrop-filter]:bg-white/60 sticky top-0 z-20 flex-shrink-0 flex items-center justify-between">
-                <Button variant="ghost" size="icon" className="text-indigo-600 hover:bg-indigo-50 active:bg-indigo-100 rounded-full active:scale-90 transition-all w-10 h-10" onClick={() => router.push('/notes')}>
-                    <ChevronLeft className="w-8 h-8" />
-                </Button>
-                
-                <div className="absolute left-1/2 -translate-x-1/2 text-center flex flex-col items-center">
-                    <h1 className="text-[17px] font-bold tracking-tight text-slate-900 truncate max-w-[150px] md:max-w-xs">{details.notebook.title}</h1>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{details.notes.length} Not</span>
-                </div>
+        <div className="flex h-full min-h-[100dvh] flex-col bg-[#F8FAFC] dark:bg-slate-950 font-sans selection:bg-indigo-200 dark:selection:bg-indigo-800 relative overflow-x-hidden pb-24">
 
-                <div className="w-10 h-10 flex items-center justify-center"></div>
+             {/* Premium Gradient Hero Header */}
+             <div className="bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 text-white rounded-b-[32px] shadow-xl relative overflow-hidden mb-3 flex-shrink-0">
+                <div className="absolute -top-20 -right-16 w-56 h-56 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+                <div className="absolute -bottom-24 -left-10 w-48 h-48 rounded-full bg-white/[0.07] pointer-events-none" />
+                <div className="relative z-10 max-w-7xl mx-auto w-full px-4 md:px-6 pt-4 pb-5">
+                    <div className="flex items-center justify-between gap-3">
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/20 backdrop-blur-md active:scale-90 transition-all"
+                            onClick={() => router.push('/notes')}
+                            aria-label="Notlara dön"
+                        >
+                            <ChevronLeft className="w-6 h-6" />
+                        </Button>
+
+                        <div className="flex-1 min-w-0 text-center">
+                            <h1 className="text-lg md:text-2xl font-black tracking-tight truncate text-white drop-shadow-sm">
+                                {details.notebook.title}
+                            </h1>
+                            <div className="mt-1 inline-flex items-center gap-1.5 bg-white/15 border border-white/20 rounded-full px-2.5 py-0.5 backdrop-blur-md">
+                                <PenLine className="w-3 h-3 text-indigo-100" />
+                                <span className="text-[10.5px] font-bold text-white/90 uppercase tracking-wider">{details.notes.length} Not</span>
+                            </div>
+                        </div>
+
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="w-10 h-10 rounded-full bg-white hover:bg-white/90 text-indigo-700 shadow-lg active:scale-90 transition-all"
+                            onClick={() => { setEditingNote({} as Note); setIsFormOpen(true); }}
+                            aria-label="Yeni not ekle"
+                        >
+                            <Plus className="w-5 h-5" strokeWidth={2.75} />
+                        </Button>
+                    </div>
+                </div>
             </div>
 
             <div className="flex-1 p-3 md:p-6 overflow-y-auto max-w-7xl mx-auto w-full relative z-10">
@@ -142,11 +168,17 @@ export default function NotebookClient() {
 
                 {details.notes.length === 0 && (
                      <div className="flex flex-col items-center justify-center h-[50vh] text-center px-4">
-                         <div className="w-20 h-20 bg-indigo-50 rounded-full flex items-center justify-center mb-4 border border-indigo-100/50 shadow-inner">
-                             <PenLine className="w-8 h-8 text-indigo-400" />
+                         <div className="w-20 h-20 bg-indigo-50 dark:bg-indigo-500/10 rounded-3xl flex items-center justify-center mb-4 border border-indigo-100/70 dark:border-indigo-500/20 shadow-inner">
+                             <PenLine className="w-8 h-8 text-indigo-400 dark:text-indigo-300" />
                          </div>
-                         <p className="text-xl font-bold text-slate-800 mb-2">Henüz not yok</p>
-                         <p className="text-sm font-medium text-slate-500 max-w-[250px]">Aklına gelenleri hemen not almaya başla.</p>
+                         <p className="text-xl font-black text-slate-800 dark:text-slate-100 mb-2">Henüz not yok</p>
+                         <p className="text-sm font-medium text-slate-500 dark:text-slate-400 max-w-[250px]">Aklına gelenleri hemen not almaya başla.</p>
+                         <Button
+                            className="mt-5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 h-10 shadow-lg active:scale-95 transition-all"
+                            onClick={() => { setEditingNote({} as Note); setIsFormOpen(true); }}
+                         >
+                             <Plus className="w-4 h-4 mr-1.5" strokeWidth={2.75} /> İlk Notu Ekle
+                         </Button>
                      </div>
                 )}
             </div>
@@ -257,26 +289,26 @@ function StickyNoteCard({ note, onEdit, onDelete }: { note: Note, onEdit: () => 
                             <MoreHorizontal className="w-5 h-5 opacity-40" />
                         </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-40 rounded-2xl bg-white border-slate-100 p-1.5 shadow-xl">
-                        <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onEdit(); }} className="cursor-pointer font-bold text-slate-700 py-2.5 px-3 rounded-xl hover:bg-slate-50">
+                    <DropdownMenuContent align="end" className="w-40 rounded-2xl bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 p-1.5 shadow-xl">
+                        <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onEdit(); }} className="cursor-pointer font-bold text-slate-700 dark:text-slate-200 py-2.5 px-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800">
                             Düzenle
                         </DropdownMenuItem>
-                        <DropdownMenuSeparator className="bg-slate-100 my-1" />
+                        <DropdownMenuSeparator className="bg-slate-100 dark:bg-slate-800 my-1" />
                         <AlertDialog>
                             <AlertDialogTrigger asChild>
                                 <DropdownMenuItem onSelect={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} className="text-rose-600 font-bold cursor-pointer focus:bg-rose-50 rounded-xl py-2.5 px-3">
                                     <Trash2 className="w-4 h-4 mr-2" /> Sil
                                 </DropdownMenuItem>
                             </AlertDialogTrigger>
-                            <AlertDialogContent className="w-[85%] max-w-sm rounded-[2rem] bg-white border-none shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+                            <AlertDialogContent className="w-[85%] max-w-sm rounded-[2rem] bg-white dark:bg-slate-900 border-none shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
                                 <AlertDialogHeader>
-                                    <AlertDialogTitle className="text-xl font-black text-slate-900">Notu Sil?</AlertDialogTitle>
-                                    <AlertDialogDescription className="text-slate-500 font-medium text-sm">
+                                    <AlertDialogTitle className="text-xl font-black text-slate-900 dark:text-slate-100">Notu Sil?</AlertDialogTitle>
+                                    <AlertDialogDescription className="text-slate-500 dark:text-slate-400 font-medium text-sm">
                                         Bu not kalıcı olarak silinecektir. Emin misiniz?
                                     </AlertDialogDescription>
                                 </AlertDialogHeader>
                                 <AlertDialogFooter className="mt-6 flex-row gap-2">
-                                    <AlertDialogCancel className="flex-1 rounded-xl h-12 bg-slate-100 border-none hover:bg-slate-200 text-slate-700 font-bold m-0 active:scale-95 transition-transform">Vazgeç</AlertDialogCancel>
+                                    <AlertDialogCancel className="flex-1 rounded-xl h-12 bg-slate-100 dark:bg-slate-800 border-none hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold m-0 active:scale-95 transition-transform">Vazgeç</AlertDialogCancel>
                                     <AlertDialogAction onClick={(e) => { e.stopPropagation(); onDelete(); }} className="flex-1 rounded-xl h-12 bg-rose-500 hover:bg-rose-600 active:bg-rose-700 text-white font-bold m-0 active:scale-95 transition-transform">Sil</AlertDialogAction>
                                 </AlertDialogFooter>
                             </AlertDialogContent>

@@ -2,15 +2,14 @@
 "use client";
 
 import * as React from "react";
-import Image from "next/image";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowUpDown, Edit, Loader2, Plus, Search, X, Filter, SlidersHorizontal } from "lucide-react";
+import { ArrowUpDown, BookOpen, Loader2, Plus, Search, Trash2, X } from "lucide-react";
 import { z } from "zod";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { onBooksUpdate, addBook, updateBook, updateTags, onTagsUpdate } from "@/lib/dataService";
+import { onBooksUpdate, addBook, updateBook, deleteBook, updateTags, onTagsUpdate } from "@/lib/dataService";
 import type { Book } from "@/lib/data";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -21,11 +20,8 @@ import { BookForm, BookFormData, bookFormSchema, normalizeBookCoverUri } from "@
 import { BookCoverImage } from "@/components/book-cover-image";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 
 type SortKey = keyof Book | null;
 
@@ -138,8 +134,8 @@ export function AllBooksClient() {
             book.title.toLowerCase().includes(searchLower) ||
             (book.author && book.author.toLowerCase().includes(searchLower));
           
-          // Children's book filter
-          const childrenMatch = book.isForChildren === showOnlyChildrenBooks;
+          // Children's book filter (legacy books without the field count as adult)
+          const childrenMatch = Boolean(book.isForChildren) === showOnlyChildrenBooks;
 
           // Tags filter
           const tagsMatch = selectedTags.length === 0 || 
@@ -193,6 +189,36 @@ export function AllBooksClient() {
     );
   };
 
+  const hasActiveFilters =
+    searchTerm.trim().length > 0 || showOnlyChildrenBooks || selectedTags.length > 0;
+
+  const clearFilters = () => {
+    setSearchTerm("");
+    setShowOnlyChildrenBooks(false);
+    setSelectedTags([]);
+  };
+
+  const sortedTags = React.useMemo(
+    () => Array.from(new Set(allTags.map(t => String(t).trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'tr')),
+    [allTags]
+  );
+
+  const handleDeleteEditingBook = async () => {
+    if (!editingBook) return;
+    const message = `"${editingBook.title}" kitabını kütüphaneden ve tüm üyelerin okuma listelerinden tamamen silmek istediğinize emin misiniz?`;
+    if (!window.confirm(message)) return;
+    setIsSubmitting(true);
+    try {
+      await deleteBook(editingBook.id);
+      toast({ title: "Kitap Silindi", description: `"${editingBook.title}" kaldırıldı.` });
+      setEditingBook(null);
+    } catch {
+      toast({ title: "❌ Hata", description: "Kitap silinirken bir hata oluştu.", variant: "destructive" });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
 
   return (
     <>
@@ -204,74 +230,64 @@ export function AllBooksClient() {
         </PageHeader>
 
         <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row items-center gap-4">
-              <div className="relative w-full flex-grow">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input 
-                  placeholder="Başlık veya yazar ara..." 
-                  className="pl-10"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
-              </div>
-              <div className="flex items-center gap-4 self-stretch sm:self-center">
-                <div className="flex items-center space-x-2">
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                <div className="relative w-full flex-grow">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input 
+                    placeholder="Başlık veya yazar ara..." 
+                    className="pl-10"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                </div>
+                <div className="flex items-center justify-between sm:justify-start gap-4">
+                  <div className="flex items-center space-x-2">
                     <Switch 
                         id="children-books-only"
                         checked={showOnlyChildrenBooks}
                         onCheckedChange={setShowOnlyChildrenBooks}
                     />
                     <Label htmlFor="children-books-only">Sadece Çocuk</Label>
+                  </div>
+                  {hasActiveFilters && (
+                    <Button variant="ghost" size="sm" onClick={clearFilters} className="font-semibold">
+                      <X className="mr-1 h-4 w-4" /> Temizle
+                    </Button>
+                  )}
                 </div>
-                 <Popover>
-                    <PopoverTrigger asChild>
-                      <Button variant="outline">
-                        <SlidersHorizontal className="mr-2 h-4 w-4" />
-                        Raflar ({selectedTags.length})
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-64 p-0">
-                      <Command>
-                        <CommandInput placeholder="Raf ara..." />
-                        <CommandList>
-                          <CommandEmpty>Raf bulunamadı.</CommandEmpty>
-                          <CommandGroup>
-                            {allTags.sort().map(tag => (
-                              <CommandItem
-                                key={tag}
-                                onSelect={() => handleTagSelect(tag)}
-                                className="cursor-pointer"
-                              >
-                                <div className={cn(
-                                    "mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-primary",
-                                    selectedTags.includes(tag) ? "bg-primary text-primary-foreground" : "opacity-50 [&_svg]:invisible"
-                                )}>
-                                    <X className="h-4 w-4" />
-                                </div>
-                                <span>{tag}</span>
-                              </CommandItem>
-                            ))}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
               </div>
-            </div>
-            {selectedTags.length > 0 && (
-                <div className="flex flex-wrap gap-2 items-center">
-                    <span className="text-sm font-medium">Filtreler:</span>
-                    {selectedTags.map(tag => (
-                        <Badge key={tag} variant="secondary">
-                            {tag}
-                            <button onClick={() => handleTagSelect(tag)} className="ml-1.5 rounded-full p-0.5 hover:bg-background/50">
-                                <X className="h-3 w-3"/>
-                            </button>
-                        </Badge>
-                    ))}
-                    <Button variant="ghost" size="sm" onClick={() => setSelectedTags([])}>Tümünü Temizle</Button>
+
+              {sortedTags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mr-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">Raflar</span>
+                  {sortedTags.map(tag => {
+                    const active = selectedTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => handleTagSelect(tag)}
+                        className={cn(
+                          "inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                          active
+                            ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                            : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                        )}
+                      >
+                        {tag}
+                      </button>
+                    );
+                  })}
                 </div>
-            )}
+              )}
+            </div>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-medium text-muted-foreground">
+            {sortedAndFilteredBooks.length} kitap{hasActiveFilters ? " (filtreli)" : ""}
+          </p>
         </div>
         
         <Card>
@@ -306,10 +322,30 @@ export function AllBooksClient() {
                 </TableBody>
             </Table>
              {loading && (
-                <div className="p-8 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" /></div>
+                <div className="p-10 text-center"><Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" /></div>
             )}
             {!loading && sortedAndFilteredBooks.length === 0 && (
-                <div className="text-center text-muted-foreground p-8">Filtrelerle eşleşen sonuç bulunamadı.</div>
+                <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+                    <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
+                        <BookOpen className="h-7 w-7" />
+                    </div>
+                    <p className="text-base font-black text-slate-800 dark:text-slate-100">Kitap bulunamadı</p>
+                    <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                        {hasActiveFilters
+                            ? "Arama ve filtrelerle eşleşen bir kitap yok. Filtreleri temizleyip tekrar deneyin."
+                            : "Kataloğa henüz kitap eklenmemiş. İlk kitabı ekleyerek başlayın."}
+                    </p>
+                    <Button
+                        variant={hasActiveFilters ? "outline" : "default"}
+                        onClick={hasActiveFilters ? clearFilters : handleOpenNewDialog}
+                        className={cn(
+                            "mt-4 rounded-xl font-bold",
+                            !hasActiveFilters && "bg-emerald-600 text-white hover:bg-emerald-700"
+                        )}
+                    >
+                        {hasActiveFilters ? "Filtreleri Temizle" : "Yeni Kitap Ekle"}
+                    </Button>
+                </div>
             )}
         </Card>
 
@@ -329,7 +365,18 @@ export function AllBooksClient() {
                 <div className="overflow-y-auto p-6 flex-1 min-h-0">
                   <BookForm existingTags={allTags} isEditing={!!editingBook} />
                 </div>
-                <DialogFooter className="p-4 shrink-0 border-t border-slate-100 dark:border-slate-800 flex flex-row justify-end gap-2 sm:gap-3">
+                <DialogFooter className="p-4 shrink-0 border-t border-slate-100 dark:border-slate-800 flex flex-row items-center justify-end gap-2 sm:gap-3">
+                  {editingBook && (
+                    <Button
+                      variant="destructive"
+                      type="button"
+                      onClick={handleDeleteEditingBook}
+                      disabled={isSubmitting}
+                      className="rounded-xl font-bold sm:mr-auto"
+                    >
+                      <Trash2 className="mr-1.5 h-4 w-4" /> Kitabı Sil
+                    </Button>
+                  )}
                   <Button variant="ghost" type="button" onClick={() => { setEditingBook(null); setIsAddNewOpen(false); }} disabled={isSubmitting} className="rounded-xl font-bold px-5">İptal</Button>
                   <Button type="submit" disabled={isSubmitting} className="rounded-xl font-bold px-6 bg-emerald-600 text-white hover:bg-emerald-700 shadow-md">
                     {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {editingBook ? "Değişiklikleri Kaydet" : "Kitabı Ekle"}

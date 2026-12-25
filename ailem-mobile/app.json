@@ -6,7 +6,7 @@
     "orientation": "default",
     "icon": "./assets/images/ailem_app_icon.png",
     "scheme": "ailemmobile",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
     },
@@ -29,7 +29,14 @@
     "web": {
       "bundler": "metro",
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "name": "Ailem",
+      "shortName": "Ailem",
+      "lang": "tr",
+      "description": "Ailem — aileniz için görev, takvim, bütçe, kütüphane ve ödül yönetimi.",
+      "themeColor": "#6366f1",
+      "backgroundColor": "#f5f6fb",
+      "display": "standalone"
     },
     "plugins": [
       "expo-router",
@@ -38,7 +45,11 @@
         {
           "image": "./assets/images/splash-icon.png",
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#ffffff",
+          "dark": {
+            "image": "./assets/images/splash-icon.png",
+            "backgroundColor": "#090d16"
+          }
         }
       ],
       "expo-audio",

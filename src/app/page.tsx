@@ -1,1050 +1,1433 @@
 "use client";
 
 import * as React from "react";
-import {
-  Calendar, BookOpen, ShoppingCart, UtensilsCrossed,
-  PlusCircle, ListChecks, Check, Users, Target, User, Flame,
-  BookCheck, LayoutDashboard, Settings2, Sparkles, Trophy, Star,
-  Menu, Sun, Moon, PlaySquare, Wallet, Timer, Music, HeartPulse,
-  ArrowUpRight, Clock
-} from "lucide-react";
-import { useTheme } from "next-themes";
-import { useAuth } from "@/components/auth-provider";
-import {
-  FamilyMember, ShoppingList, MealPlan, CalendarEvent, Task,
-  UserLibrary, Book, Goal, GoalSection, MemorizationProgress,
-  MemorizationItem, PrayerProgress, Video, ReadingSession
-} from "@/lib/data";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { NewFamilyMemberForm } from "@/components/new-family-member-form";
-import { EditFamilyMemberForm } from "@/components/edit-family-member-form";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle,
-  DialogDescription, DialogFooter
-} from "@/components/ui/dialog";
-import {
-  onShoppingListsUpdate, onMealPlanUpdate, onCalendarEventsUpdate,
-  onTasksUpdate, onUserLibrariesUpdate, onBooksUpdate, onGoalsUpdate,
-  updateGoal, addBookToMemberLibrary, onMemorizationItemsUpdate,
-  onMemorizationProgressUpdate, onPrayerProgressUpdate, onVideosUpdate,
-  onReadingSessionsUpdate, updateBook, updateTags, onTagsUpdate
-} from "@/lib/dataService";
-import { format, parseISO, compareAsc, isFuture, differenceInDays, isToday, addDays } from "date-fns";
 import Link from "next/link";
-import { SidebarTrigger } from "@/components/ui/sidebar";
-import { cn } from "@/lib/utils";
+import { useTheme } from "next-themes";
+import {
+  format,
+  isSameDay,
+  parseISO,
+  isAfter,
+  startOfDay,
+  compareAsc,
+} from "date-fns";
 import { tr } from "date-fns/locale";
-import { BookDetailDialog } from "@/components/book-detail-dialog";
-import { BookCoverImage, normalizeBookCoverUri } from "@/components/book-cover-image";
-import { useToast } from "@/hooks/use-toast";
-import { useForm, FormProvider } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+import {
+  Sparkles,
+  CheckCircle2,
+  Circle,
+  ShoppingCart,
+  UtensilsCrossed,
+  Calendar as CalendarIcon,
+  Target,
+  Trophy,
+  BookOpen,
+  Flame,
+  Star,
+  Timer,
+  Bot,
+  Activity,
+  Headphones,
+  Notebook,
+  Wallet,
+  Youtube,
+  Columns3,
+  PackagePlus,
+  Grid,
+  ChevronRight,
+  Pin,
+  PinOff,
+  Plus,
+  Minus,
+  Check,
+  Crown,
+  Sun,
+  Moon,
+  ArrowUpRight,
+  Clock,
+  Award,
+  HeartHandshake,
+} from "lucide-react";
+
+import { useAuth } from "@/components/auth-provider";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { MemberDashboardCard } from "@/components/member-dashboard-card";
-import { Carousel, CarouselContent, CarouselItem } from "@/components/ui/carousel";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { BookForm, BookFormData, bookFormSchema } from "@/components/new-book-form";
+import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+import type {
+  Task,
+  ShoppingList,
+  MealPlan,
+  CalendarEvent,
+  Book,
+  UserLibrary,
+  Goal,
+  ReadingSession,
+  Need,
+  Video,
+  MemorizationItem,
+  MemorizationProgress,
+  PrayerProgress,
+} from "@/lib/data";
+import { getLevelInfo, getTaskStars } from "@/lib/data";
+import {
+  onTasksUpdate,
+  updateTask,
+  onShoppingListsUpdate,
+  onMealPlanUpdate,
+  onCalendarEventsUpdate,
+  onBooksUpdate,
+  onUserLibrariesUpdate,
+  onGoalsUpdate,
+  updateGoal,
+  onReadingSessionsUpdate,
+  onNeedsUpdate,
+  onVideosUpdate,
+  onMemorizationItemsUpdate,
+  onMemorizationProgressUpdate,
+  onPrayerProgressUpdate,
+  addBehaviorRecord,
+  updateUserBookStatus,
+} from "@/lib/dataService";
 
-const themeClasses = {
-  PAGE_BG: "bg-slate-50 dark:bg-slate-950",
-  HEADER_BG: "bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/70",
-  CARD_BG: "bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 shadow-sm",
-  CARD_HOVER: "hover:shadow-md hover:-translate-y-0.5 transition-all duration-200",
-  TEXT_MAIN: "text-slate-900 dark:text-slate-50",
-  TEXT_MUTED: "text-slate-500 dark:text-slate-400",
-};
+const PINNED_WIDGETS_KEY = "ailem_pinned_reading_widgets";
 
-const progressFormSchema = z.object({
-  progress: z.coerce.number().min(1, "En az 1 birim ilerleme girilmelidir."),
-});
+interface PinnedReadingWidget {
+  bookId: string;
+  memberId: string;
+}
 
-export default function Home() {
-  const { setTheme } = useTheme();
+function AuroraProgressRing({
+  percent,
+  size = 104,
+  stroke = 9,
+}: {
+  percent: number;
+  size?: number;
+  stroke?: number;
+}) {
+  const radius = (size - stroke) / 2;
+  const circ = 2 * Math.PI * radius;
+  const safe = Math.max(0, Math.min(100, percent));
+  const offset = circ - (safe / 100) * circ;
+
+  return (
+    <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90 drop-shadow-[0_0_16px_rgba(129,140,248,0.35)]">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="rgba(255,255,255,0.12)"
+          strokeWidth={stroke}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="url(#auroraRingGrad)"
+          strokeWidth={stroke}
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+          className="transition-all duration-700"
+        />
+        <defs>
+          <linearGradient id="auroraRingGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#38bdf8" />
+            <stop offset="50%" stopColor="#a78bfa" />
+            <stop offset="100%" stopColor="#f472b6" />
+          </linearGradient>
+        </defs>
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-white">
+        <span className="text-2xl font-black tracking-tight leading-none">{Math.round(safe)}%</span>
+        <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-200/80 mt-1">
+          Odak
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const ALL_TOOL_SECTIONS = [
+  {
+    title: "Planlama & Verimlilik",
+    items: [
+      { href: "/tasks", label: "Görevler", desc: "Yıldız ödüllü aile işleri", icon: CheckCircle2, color: "from-indigo-500 to-blue-600" },
+      { href: "/habits", label: "Alışkanlıklar", desc: "Seri & günlük takip", icon: Flame, color: "from-amber-500 to-orange-600" },
+      { href: "/calendar", label: "Takvim", desc: "Etkinlikler & faturalar", icon: CalendarIcon, color: "from-violet-500 to-purple-600" },
+      { href: "/goals", label: "Yol Haritaları", desc: "Adım adım hedefler", icon: Target, color: "from-cyan-500 to-sky-600" },
+      { href: "/pomodoro", label: "Pomodoro", desc: "Derin odak sayacı", icon: Timer, color: "from-rose-500 to-pink-600" },
+      { href: "/tracking", label: "Takip Tablosu", desc: "Haftalık kontrol", icon: Columns3, color: "from-slate-600 to-slate-800" },
+    ],
+  },
+  {
+    title: "Ev, Mutfak & Finans",
+    items: [
+      { href: "/shopping", label: "Alışveriş", desc: "Market listeleri", icon: ShoppingCart, color: "from-emerald-500 to-teal-600" },
+      { href: "/needs", label: "İhtiyaçlar", desc: "Acil ev eksikleri", icon: PackagePlus, color: "from-teal-500 to-cyan-600" },
+      { href: "/yemek", label: "Yemek Planı", desc: "Haftalık menü & tarif", icon: UtensilsCrossed, color: "from-orange-500 to-amber-600" },
+      { href: "/calories", label: "Kalori & Sağlık", desc: "Makro & aktivite", icon: Activity, color: "from-emerald-600 to-green-700" },
+      { href: "/budget", label: "Aile Bütçesi", desc: "Gelir, gider & hesaplar", icon: Wallet, color: "from-rose-500 to-red-600" },
+      { href: "/ai-assistant", label: "Akıllı Asistan", desc: "Metinden liste & kitap", icon: Bot, color: "from-fuchsia-500 to-purple-600" },
+    ],
+  },
+  {
+    title: "Kültür, İbadet & Ödüller",
+    items: [
+      { href: "/rewards", label: "Davranış & Ödül", desc: "Yıldızlar & etiket albümü", icon: Star, color: "from-yellow-500 to-amber-600" },
+      { href: "/library", label: "Kütüphane", desc: "Aile kitaplığı & okuma", icon: BookOpen, color: "from-indigo-600 to-violet-700" },
+      { href: "/videos", label: "Aile Videoları", desc: "Ders & eğitim rafları", icon: Youtube, color: "from-red-500 to-rose-600" },
+      { href: "/prayers", label: "Namaz Takibi", desc: "5 vakit çetelesi", icon: HeartHandshake, color: "from-teal-600 to-emerald-700" },
+      { href: "/memorization", label: "Ezber Takibi", desc: "Sure & dua ezberleri", icon: Award, color: "from-sky-500 to-indigo-600" },
+      { href: "/ambient-sounds", label: "Odak Sesleri", desc: "Yağmur & beyaz gürültü", icon: Headphones, color: "from-teal-500 to-cyan-700" },
+      { href: "/notes", label: "Notlar & Kasa", desc: "Defterler & notlar", icon: Notebook, color: "from-violet-600 to-indigo-700" },
+    ],
+  },
+];
+
+export default function HomeDashboardPage() {
   const { user, familyId, familyMembers, loading } = useAuth();
+  const { resolvedTheme, setTheme } = useTheme();
   const { toast } = useToast();
 
-  // UI States
-  const [isMemberFormOpen, setIsMemberFormOpen] = React.useState(false);
-  const [editingMember, setEditingMember] = React.useState<FamilyMember | null>(null);
-  const [activeMemberId, setActiveMemberId] = React.useState<string>("");
-
-  // Data States
+  const [mounted, setMounted] = React.useState(false);
+  const [tasks, setTasks] = React.useState<Task[]>([]);
   const [shoppingLists, setShoppingLists] = React.useState<ShoppingList[]>([]);
   const [mealPlan, setMealPlan] = React.useState<MealPlan>({});
-  const [calendarEvents, setCalendarEvents] = React.useState<CalendarEvent[]>([]);
-  const [tasks, setTasks] = React.useState<Task[]>([]);
-  const [userLibraries, setUserLibraries] = React.useState<UserLibrary[]>([]);
+  const [events, setEvents] = React.useState<CalendarEvent[]>([]);
   const [books, setBooks] = React.useState<Book[]>([]);
-  const [videos, setVideos] = React.useState<Video[]>([]);
+  const [userLibraries, setUserLibraries] = React.useState<UserLibrary[]>([]);
   const [goals, setGoals] = React.useState<Goal[]>([]);
+  const [readingSessions, setReadingSessions] = React.useState<ReadingSession[]>([]);
+  const [needs, setNeeds] = React.useState<Need[]>([]);
+  const [videos, setVideos] = React.useState<Video[]>([]);
   const [memorizationItems, setMemorizationItems] = React.useState<MemorizationItem[]>([]);
   const [memorizationProgress, setMemorizationProgress] = React.useState<MemorizationProgress[]>([]);
   const [prayerProgress, setPrayerProgress] = React.useState<PrayerProgress[]>([]);
-  const [, setReadingSessions] = React.useState<ReadingSession[]>([]);
 
-  const [viewingBook, setViewingBook] = React.useState<Book | null>(null);
-  const [isAddBookDialogOpen, setIsAddBookDialogOpen] = React.useState(false);
-  const [editingBook, setEditingBook] = React.useState<Book | null>(null);
-  const [editingGoal, setEditingGoal] = React.useState<{ goal: Goal; section: GoalSection } | null>(null);
-  const [allTags, setAllTags] = React.useState<string[]>([]);
-  const [isSubmittingBook, setIsSubmittingBook] = React.useState(false);
-
-  const progressForm = useForm<z.infer<typeof progressFormSchema>>({
-    resolver: zodResolver(progressFormSchema),
-    defaultValues: { progress: "" as any },
-  });
-
-  const bookFormMethods = useForm<BookFormData>({ resolver: zodResolver(bookFormSchema) });
+  // Interactive dashboard states
+  const [hubTab, setHubTab] = React.useState<"goals" | "leaders" | "pinned">("goals");
+  const [toolsOpen, setToolsOpen] = React.useState(false);
+  const [pinModalOpen, setPinModalOpen] = React.useState(false);
+  const [pinnedWidgets, setPinnedWidgets] = React.useState<PinnedReadingWidget[]>([]);
+  const [selectedMemberFocus, setSelectedMemberFocus] = React.useState<string>("all");
 
   React.useEffect(() => {
-    if (familyMembers.length > 0 && !activeMemberId) {
-      const childMember = familyMembers.find((m) => m.role.includes("Çocuk"));
-      setActiveMemberId(childMember ? childMember.id : familyMembers[0].id);
-    }
-  }, [familyMembers, activeMemberId]);
+    setMounted(true);
+    try {
+      const saved = localStorage.getItem(PINNED_WIDGETS_KEY);
+      if (saved) setPinnedWidgets(JSON.parse(saved));
+    } catch {}
+  }, []);
+
+  React.useEffect(() => {
+    const unsubs = [
+      onTasksUpdate(setTasks),
+      onShoppingListsUpdate(setShoppingLists),
+      onMealPlanUpdate(setMealPlan),
+      onCalendarEventsUpdate(setEvents),
+      onBooksUpdate(setBooks),
+      onGoalsUpdate(setGoals),
+      onReadingSessionsUpdate(setReadingSessions),
+      onNeedsUpdate(setNeeds),
+      onVideosUpdate(setVideos),
+      onMemorizationItemsUpdate(setMemorizationItems),
+      onMemorizationProgressUpdate(setMemorizationProgress),
+      onPrayerProgressUpdate(setPrayerProgress),
+    ];
+    return () => unsubs.forEach((u) => u());
+  }, []);
 
   React.useEffect(() => {
     if (!familyId) return;
-
-    const unsubShopping = onShoppingListsUpdate(setShoppingLists);
-    const unsubMeal = onMealPlanUpdate(setMealPlan);
-    const unsubCalendar = onCalendarEventsUpdate(setCalendarEvents);
-    const unsubTasks = onTasksUpdate(setTasks);
-    const unsubBooks = onBooksUpdate(setBooks);
-    const unsubVideos = onVideosUpdate(setVideos);
-    const unsubGoals = onGoalsUpdate(setGoals);
-    const unsubMemorizationItems = onMemorizationItemsUpdate(setMemorizationItems);
-    const unsubMemorizationProgress = onMemorizationProgressUpdate(setMemorizationProgress);
-    const unsubPrayerProgress = onPrayerProgressUpdate(setPrayerProgress);
-    const unsubSessions = onReadingSessionsUpdate(setReadingSessions);
-    const unsubLibraries = onUserLibrariesUpdate(familyId, setUserLibraries);
-    const unsubTags = onTagsUpdate("libraryTags", setAllTags);
-
-    return () => {
-      unsubShopping(); unsubMeal(); unsubCalendar(); unsubTasks();
-      unsubLibraries(); unsubBooks(); unsubVideos(); unsubGoals();
-      unsubMemorizationItems(); unsubMemorizationProgress();
-      unsubPrayerProgress(); unsubSessions(); unsubTags();
-    };
+    const unsub = onUserLibrariesUpdate(familyId, setUserLibraries);
+    return () => unsub();
   }, [familyId]);
 
-  const handleProgressSubmit = async (values: z.infer<typeof progressFormSchema>) => {
-    if (!editingGoal) return;
-    const { goal, section } = editingGoal;
-    const newCompletedUnits = (section.completedUnits || 0) + values.progress;
-    const sectionProgress = Math.min(newCompletedUnits, section.sectionTotalUnits);
-    const newSections = goal.sections.map((s) =>
-      s.id === section.id ? { ...s, completedUnits: sectionProgress } : s
-    );
-
+  const savePinned = (next: PinnedReadingWidget[]) => {
+    setPinnedWidgets(next);
     try {
-      await updateGoal(goal.id, { sections: newSections });
-      toast({
-        title: "Harika Gidiyorsun! 🚀",
-        description: `${values.progress} ${goal.unitName} daha eklendi.`,
-      });
-      setEditingGoal(null);
-      progressForm.reset({ progress: "" as any });
-    } catch {
-      toast({ title: "Hata", variant: "destructive" });
-    }
+      localStorage.setItem(PINNED_WIDGETS_KEY, JSON.stringify(next));
+    } catch {}
   };
 
-  const shoppingSummary = React.useMemo(() => {
-    const allPendingItems = shoppingLists.flatMap(
-      (list) => list.items?.filter((item) => !item.isBought) || []
+  const today = new Date();
+  const todayStr = format(today, "yyyy-MM-dd");
+
+  const greeting = React.useMemo(() => {
+    const hour = today.getHours();
+    if (hour < 12) return "Günaydın";
+    if (hour < 18) return "İyi Günler";
+    return "İyi Akşamlar";
+  }, [today]);
+
+  const firstName = user?.name?.split(" ")[0] || "Ailem";
+
+  // 1. Focus Progress Calculations (Tasks + Habits)
+  const focusMetrics = React.useMemo(() => {
+    const oneOffTasks = tasks.filter((t) => !t.isRecurring);
+    const habits = tasks.filter((t) => t.isRecurring);
+    const pendingTasks = oneOffTasks.filter((t) => !t.completed);
+    const completedTodayTasks = oneOffTasks.filter((t) => t.completed);
+    const completedTodayHabits = habits.filter((h) => h.completedDates?.includes(todayStr));
+
+    const totalItems = oneOffTasks.length + habits.length;
+    const completedItems = completedTodayTasks.length + completedTodayHabits.length;
+    const percent = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
+
+    return {
+      percent,
+      pendingTasksCount: pendingTasks.length,
+      habitsDone: completedTodayHabits.length,
+      habitsTotal: habits.length,
+      pendingTasksList: pendingTasks.slice(0, 6),
+    };
+  }, [tasks, todayStr]);
+
+  // 2. Shopping & Needs
+  const shoppingMetrics = React.useMemo(() => {
+    const pendingItems = shoppingLists.reduce((acc, l) => acc + (l.items?.length || 0), 0);
+    const urgentNeeds = needs.filter((n) => !n.isPurchased && n.isUrgent).length;
+    const activeNeeds = needs.filter((n) => !n.isPurchased).length;
+    const previewNames = shoppingLists
+      .flatMap((l) => (l.items || []).map((i) => i.name))
+      .slice(0, 3);
+    return { pendingItems, urgentNeeds, activeNeeds, previewNames };
+  }, [shoppingLists, needs]);
+
+  // 3. Today's Meal Plan
+  const todayMeals = React.useMemo(() => {
+    const dayPlan = mealPlan[todayStr] || {};
+    const entries = Object.entries(dayPlan).filter(
+      ([key, val]) => key !== "id" && key !== "familyId" && val && typeof val === "object" && (val as any).title
     );
-    return { totalPending: allPendingItems.length, itemsToShow: allPendingItems.slice(0, 3) };
-  }, [shoppingLists]);
+    return entries.map(([mealName, recipe]) => ({
+      mealName,
+      title: (recipe as any).title as string,
+    }));
+  }, [mealPlan, todayStr]);
 
-  const calendarSummary = React.useMemo(() => {
-    const today = new Date();
-    const upcoming = calendarEvents
-      .map((event) => ({
-        ...event,
-        date: parseISO(event.startDate),
-        daysLeft: differenceInDays(parseISO(event.startDate), today),
-      }))
-      .filter((event) => isFuture(event.date) || isToday(event.date))
-      .sort((a, b) => compareAsc(a.date, b.date));
-    return { upcomingEvents: upcoming };
-  }, [calendarEvents]);
+  // 4. Upcoming Events
+  const upcomingEvents = React.useMemo(() => {
+    const todayStart = startOfDay(new Date());
+    return events
+      .map((ev) => ({ ...ev, dateObj: parseISO(ev.startDate) }))
+      .filter((ev) => isAfter(ev.dateObj, todayStart) || isSameDay(ev.dateObj, todayStart))
+      .sort((a, b) => compareAsc(a.dateObj, b.dateObj));
+  }, [events]);
 
-  const latestBooks = React.useMemo(() => {
-    return [...books]
-      .sort((a, b) => {
-        const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        return dateB - dateA;
-      })
-      .slice(0, 12);
-  }, [books]);
-
-  const activeGoals = React.useMemo(() => {
-    return goals
-      .filter((goal) => goal.status === "in-progress")
-      .map((goal) => {
-        const sortedSections = [...(goal.sections || [])].sort((a, b) => a.order - b.order);
-        const currentSection =
-          sortedSections.find((s) => s.status !== "completed") || sortedSections[sortedSections.length - 1];
-        const totalCompletedUnits = (goal.sections || []).reduce(
-          (sum, section) => sum + (section.completedUnits || 0),
-          0
-        );
-        const overallProgress =
-          (goal.totalUnits || 0) > 0 ? (totalCompletedUnits / goal.totalUnits!) * 100 : 0;
-        const sectionProgress =
-          currentSection && currentSection.sectionTotalUnits > 0
-            ? ((currentSection.completedUnits || 0) / currentSection.sectionTotalUnits) * 100
-            : 0;
-        return {
-          ...goal,
-          currentSection,
-          totalCompletedUnits,
-          overallProgress,
-          sectionProgress,
-          assignee: familyMembers.find((m) => m.id === goal.assigneeId),
-        };
-      });
-  }, [goals, familyMembers]);
-
-  const pendingTasksList = React.useMemo(
-    () => tasks.filter((t) => !t.completed).slice(0, 6),
-    [tasks]
+  // 5. Active Goals
+  const activeGoals = React.useMemo(
+    () => goals.filter((g) => g.status !== "completed"),
+    [goals]
   );
 
-  const childMembers = React.useMemo(() => {
-    const kids = familyMembers.filter((m) => m.role.includes("Çocuk"));
-    return kids.length > 0 ? kids : familyMembers;
-  }, [familyMembers]);
-
-  const readingStats = React.useMemo(() => {
+  // 6. Reading Stats & Hall of Fame
+  const readingLeaderboard = React.useMemo(() => {
+    const bookMap = new Map(books.map((b) => [b.id, b]));
     return familyMembers
-      .map((member) => {
-        const memberLib = userLibraries.find((lib) => lib.memberId === member.id);
-        if (!memberLib)
-          return { memberId: member.id, name: member.name, color: member.color, finishedBooks: 0, pagesRead: 0 };
-        let pagesRead = 0;
-        const finishedBooks = memberLib.books.filter((b) => {
-          if (b.status === "finished") {
-            const bookDetail = books.find((bd) => bd.id === b.bookId);
-            if (bookDetail?.pageCount) pagesRead += bookDetail.pageCount;
-            return true;
-          }
-          return false;
-        });
+      .map((m) => {
+        const lib = userLibraries.find((l) => l.memberId === m.id);
+        const memberBooks = lib?.books || [];
+        const finishedCount = memberBooks.filter((b) => b.status === "finished").length;
+        const readingCount = memberBooks.filter((b) => b.status === "reading").length;
+        const memberSessions = readingSessions.filter((s) => s.memberId === m.id);
+        const pagesFromSessions = memberSessions.reduce((sum, s) => sum + (s.pagesRead || 0), 0);
+        const minutesRead = Math.round(
+          memberSessions.reduce((sum, s) => sum + (s.durationSeconds || 0), 0) / 60
+        );
+        const pagesFromBooks = memberBooks.reduce((sum, ub) => {
+          const bk = bookMap.get(ub.bookId);
+          if (!bk?.pageCount) return sum;
+          if (ub.status === "finished") return sum + bk.pageCount;
+          return sum + Math.round(((ub.progress || 0) / 100) * bk.pageCount);
+        }, 0);
+        const totalPages = Math.max(pagesFromSessions, pagesFromBooks);
+        const score = finishedCount * 200 + totalPages + minutesRead;
+
         return {
-          memberId: member.id,
-          name: member.name,
-          color: member.color,
-          finishedBooks: finishedBooks.length,
-          pagesRead,
+          member: m,
+          finishedCount,
+          readingCount,
+          totalPages,
+          minutesRead,
+          score,
         };
       })
-      .sort((a, b) => b.finishedBooks - a.finishedBooks || b.pagesRead - a.pagesRead);
-  }, [familyMembers, userLibraries, books]);
+      .sort((a, b) => b.score - a.score);
+  }, [familyMembers, userLibraries, books, readingSessions]);
 
-  const activeMember = familyMembers.find((m) => m.id === activeMemberId) || familyMembers[0];
-  const upcomingDays = React.useMemo(() => Array.from({ length: 7 }).map((_, i) => addDays(new Date(), i)), []);
+  const activeReadingCount = React.useMemo(() => {
+    return userLibraries.reduce(
+      (acc, lib) => acc + (lib.books || []).filter((b) => b.status === "reading").length,
+      0
+    );
+  }, [userLibraries]);
 
-  const handleOpenEditDialog = (bookToEdit: Book) => {
-    setEditingBook(bookToEdit);
-    bookFormMethods.reset({
-      title: bookToEdit.title,
-      author: bookToEdit.author,
-      pageCount: bookToEdit.pageCount,
-      image: normalizeBookCoverUri(bookToEdit.image) || bookToEdit.image || "",
-      isForChildren: bookToEdit.isForChildren,
-      tags: bookToEdit.tags || [],
-      description: bookToEdit.description || "",
-      rating: bookToEdit.rating || 0,
-    });
-    setIsAddBookDialogOpen(true);
+  // Quick Task Toggle Handler
+  const handleQuickToggleTask = async (task: Task) => {
+    const nextDone = !task.completed;
+    try {
+      await updateTask(task.id, { completed: nextDone });
+      if (nextDone && familyId && task.assigneeId) {
+        const stars = getTaskStars(task);
+        const m = familyMembers.find((fm) => fm.id === task.assigneeId);
+        if (stars > 0 && m) {
+          await addBehaviorRecord(familyId, {
+            familyId,
+            memberId: m.id,
+            memberName: m.name,
+            type: "positive",
+            title: `Görev: ${task.title}`,
+            emoji: "⭐",
+            stars,
+            createdBy: user?.name || "Ana Sayfa",
+          });
+          toast({
+            title: `🎉 ${m.name.split(" ")[0]} +${stars} ⭐ kazandı!`,
+            description: task.title,
+          });
+          return;
+        }
+      }
+      toast({ title: nextDone ? "Görev tamamlandı ✓" : "Görev yeniden açıldı" });
+    } catch {
+      toast({ title: "Güncellenemedi", variant: "destructive" });
+    }
   };
 
-  const handleUpdateBook = async (formData: BookFormData) => {
-    if (!editingBook) return;
-    setIsSubmittingBook(true);
-    try {
-      const bookData: any = {
-        ...formData,
-        image:
-          normalizeBookCoverUri(formData.image) ||
-          (formData.image?.startsWith("data:image/") ? formData.image : "") ||
-          "https://placehold.co/300x450.png",
+  // Quick Goal Increment Handler (+1 / +5 / Complete)
+  const handleGoalStep = async (goal: Goal, delta: number, completeSection = false) => {
+    const targetSecIdx = goal.sections.findIndex((s) => s.status !== "completed");
+    if (targetSecIdx === -1) return;
+
+    const updatedSections = goal.sections.map((sec, idx) => {
+      if (idx !== targetSecIdx) return sec;
+      const nextUnits = completeSection
+        ? sec.sectionTotalUnits
+        : Math.min(sec.sectionTotalUnits, Math.max(0, (sec.completedUnits || 0) + delta));
+      return {
+        ...sec,
+        completedUnits: nextUnits,
+        status: nextUnits >= sec.sectionTotalUnits ? ("completed" as const) : ("unlocked" as const),
       };
-      if (bookData.pageCount === undefined) delete bookData.pageCount;
+    });
 
-      const newTags = new Set([...allTags, ...(bookData.tags || [])]);
-      await updateTags("libraryTags", Array.from(newTags));
-      await updateBook(editingBook.id, bookData);
-
-      toast({ title: "Başarılı", description: "Kitap güncellendi." });
-      setIsAddBookDialogOpen(false);
-      setEditingBook(null);
-    } catch {
-      toast({ title: "Hata", description: "Güncellenirken bir sorun oluştu", variant: "destructive" });
-    } finally {
-      setIsSubmittingBook(false);
-    }
-  };
-
-  const handleAddToLibrary = async (bookId: string, memberId: string) => {
-    if (!familyId) return;
+    const allCompleted = updatedSections.every((s) => s.status === "completed");
     try {
-      await addBookToMemberLibrary(familyId, memberId, bookId);
-      toast({ title: "Başarılı", description: "Kitap kütüphaneye eklendi." });
+      await updateGoal(goal.id, {
+        sections: updatedSections,
+        status: allCompleted ? "completed" : "in-progress",
+      });
+      toast({
+        title: allCompleted ? `🏆 Hedef Tamamlandı: ${goal.title}` : "İlerleme kaydedildi",
+      });
     } catch {
-      toast({ title: "Hata", variant: "destructive" });
+      toast({ title: "Hedef güncellenemedi", variant: "destructive" });
     }
   };
+
+  // Pinned reading progress adjuster
+  const handleAdjustReadingProgress = async (
+    memberId: string,
+    bookId: string,
+    currentPct: number,
+    delta: number
+  ) => {
+    if (!familyId) return;
+    const nextPct = Math.max(0, Math.min(100, currentPct + delta));
+    const nextStatus = nextPct >= 100 ? "finished" : nextPct > 0 ? "reading" : "to-read";
+    try {
+      await updateUserBookStatus(familyId, memberId, bookId, nextStatus, nextPct);
+      toast({ title: `Okuma ilerlemesi %${nextPct}` });
+    } catch {
+      toast({ title: "Güncellenemedi", variant: "destructive" });
+    }
+  };
+
+  const recentBooks = React.useMemo(() => {
+    return [...books]
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+      .slice(0, 6);
+  }, [books]);
+
+  const displayedMembers = React.useMemo(() => {
+    if (selectedMemberFocus === "all") return familyMembers;
+    return familyMembers.filter((m) => m.id === selectedMemberFocus);
+  }, [familyMembers, selectedMemberFocus]);
 
   if (loading) {
     return (
-      <div className="p-8 flex items-center justify-center min-h-screen bg-slate-50 dark:bg-slate-950">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600" />
+      <div className="space-y-6 animate-pulse">
+        <div className="h-56 rounded-[2.25rem] bg-slate-200 dark:bg-slate-800" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-28 rounded-3xl bg-slate-200 dark:bg-slate-800" />
+          ))}
+        </div>
       </div>
     );
   }
 
-  const greetingText =
-    new Date().getHours() < 12
-      ? "Günaydın ☀️"
-      : new Date().getHours() < 18
-      ? "İyi günler 🌤️"
-      : "İyi akşamlar 🌙";
-
   return (
-    <div className={cn("min-h-screen font-sans pb-28 md:pb-12 relative overflow-x-hidden transition-colors duration-300", themeClasses.PAGE_BG, themeClasses.TEXT_MAIN)}>
-      {/* Ambient Background Blobs */}
-      <div className="fixed inset-0 z-0 pointer-events-none opacity-25 dark:opacity-15">
-        <div className="absolute top-[-10%] left-[-8%] w-[460px] h-[460px] bg-indigo-300/60 dark:bg-indigo-900/40 rounded-full blur-[120px]" />
-        <div className="absolute bottom-[15%] right-[-6%] w-[420px] h-[420px] bg-fuchsia-300/60 dark:bg-fuchsia-900/40 rounded-full blur-[110px]" />
-      </div>
+    <div className="space-y-7 pb-28 md:pb-12">
+      {/* =====================================================================
+          1. AURORA MIDNIGHT HERO COVER
+      ===================================================================== */}
+      <section className="relative overflow-hidden rounded-[2.25rem] bg-gradient-to-br from-[#090d16] via-[#121942] to-[#3b0a45] p-6 sm:p-8 text-white shadow-2xl border border-white/10">
+        {/* Ambient Aurora Glow Orbs */}
+        <div className="pointer-events-none absolute -top-28 -right-24 h-80 w-80 rounded-full bg-fuchsia-500/25 blur-3xl" />
+        <div className="pointer-events-none absolute top-1/2 -left-24 h-72 w-72 rounded-full bg-sky-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 right-1/3 h-64 w-64 rounded-full bg-violet-500/25 blur-3xl" />
 
-      {/* ──────────────────────────────
-          TOP WEB COMMAND HEADER
-      ────────────────────────────── */}
-      <header className={cn("sticky top-0 z-50 w-full", themeClasses.HEADER_BG)}>
-        <div className="max-w-[1440px] mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <SidebarTrigger className="md:hidden text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 p-2 rounded-xl">
-              <Menu className="w-5 h-5" />
-            </SidebarTrigger>
-            <SidebarTrigger className="hidden md:flex p-2 rounded-xl text-white bg-gradient-to-br from-indigo-500 to-purple-600 shadow-md shadow-indigo-500/20">
-              <Sparkles className="w-4 h-4" />
-            </SidebarTrigger>
-            <div>
-              <h1 className="text-base md:text-lg font-black tracking-tight text-slate-900 dark:text-white leading-none">
-                Özgürdere Ailesi
-              </h1>
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 capitalize">
-                {format(new Date(), "d MMMM yyyy, EEEE", { locale: tr })}
+        {/* Top Bar */}
+        <div className="relative flex flex-wrap items-center justify-between gap-3 mb-7">
+          <div className="flex items-center gap-2.5">
+            <SidebarTrigger className="rounded-xl border border-white/15 bg-white/10 text-white hover:bg-white/20" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 backdrop-blur-md px-3 py-1 text-xs font-bold text-indigo-100">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              {format(today, "d MMMM EEEE", { locale: tr })}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {mounted && (
+              <button
+                onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+                className="h-9 w-9 rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
+                title={resolvedTheme === "dark" ? "Açık Tema" : "Koyu Tema"}
+              >
+                {resolvedTheme === "dark" ? (
+                  <Sun className="w-4 h-4 text-amber-300" />
+                ) : (
+                  <Moon className="w-4 h-4 text-indigo-200" />
+                )}
+              </button>
+            )}
+            <Link
+              href={user ? `/profile/${user.uid}` : "/login"}
+              className="flex items-center gap-2 rounded-full border border-white/15 bg-white/10 hover:bg-white/20 backdrop-blur-md pl-1.5 pr-3 py-1 transition-all"
+            >
+              <span className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-400 to-pink-500 flex items-center justify-center text-xs font-black">
+                {firstName[0]}
               </span>
+              <span className="text-xs font-bold">{firstName}</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* Hero Split */}
+        <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+          <div className="space-y-3 max-w-2xl">
+            <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-[1.08]">
+              {greeting},{" "}
+              <span className="bg-gradient-to-r from-sky-300 via-violet-200 to-pink-300 bg-clip-text text-transparent">
+                {firstName}
+              </span>
+            </h1>
+            <p className="text-sm sm:text-base text-indigo-100/80 font-medium leading-relaxed">
+              Bugün{" "}
+              <span className="text-white font-black">{focusMetrics.pendingTasksCount} bekleyen görev</span>,{" "}
+              <span className="text-white font-black">
+                {focusMetrics.habitsDone}/{focusMetrics.habitsTotal} alışkanlık
+              </span>{" "}
+              ve{" "}
+              <span className="text-white font-black">{shoppingMetrics.pendingItems} alışveriş ürünü</span> seni
+              bekliyor.
+            </p>
+
+            <div className="flex flex-wrap gap-2.5 pt-2">
+              <Link href="/tasks">
+                <Button className="rounded-xl bg-white text-slate-950 hover:bg-indigo-50 font-black shadow-lg">
+                  <CheckCircle2 className="w-4 h-4 mr-1.5 text-indigo-600" /> Görevlere Git
+                </Button>
+              </Link>
+              <Link href="/rewards">
+                <Button className="rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/15 font-bold backdrop-blur-md">
+                  <Star className="w-4 h-4 mr-1.5 text-amber-300" /> Yıldız & Ödüller
+                </Button>
+              </Link>
+              <Button
+                onClick={() => setToolsOpen(true)}
+                className="rounded-xl bg-gradient-to-r from-fuchsia-500/80 to-indigo-500/80 hover:from-fuchsia-500 hover:to-indigo-500 text-white border border-white/15 font-bold"
+              >
+                <Grid className="w-4 h-4 mr-1.5" /> Tüm Modüller
+              </Button>
             </div>
           </div>
 
-          {/* Desktop Quick Tools Bar */}
-          <nav className="hidden lg:flex items-center gap-1.5 bg-slate-100/80 dark:bg-slate-800/70 p-1 rounded-2xl border border-slate-200/70 dark:border-slate-700/70">
-            {[
-              { href: "/budget", label: "Bütçe", icon: Wallet, color: "text-emerald-600" },
-              { href: "/habits", label: "Alışkanlıklar", icon: Flame, color: "text-orange-500" },
-              { href: "/calories", label: "Kalori", icon: HeartPulse, color: "text-rose-500" },
-              { href: "/pomodoro", label: "Odak", icon: Timer, color: "text-indigo-500" },
-              { href: "/ambient-sounds", label: "Ambiyans", icon: Music, color: "text-cyan-600" },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-900 hover:shadow-xs flex items-center gap-1.5 transition-all"
-                >
-                  <Icon className={cn("w-3.5 h-3.5", item.color)} />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-
-          {/* Right Controls */}
-          <div className="flex items-center gap-2">
-            <Link href="/ai-assistant" className="hidden sm:block">
-              <Button variant="outline" size="sm" className="rounded-xl h-9 text-xs font-bold border-indigo-200 text-indigo-600 dark:border-indigo-900 dark:text-indigo-300">
-                <Sparkles className="w-3.5 h-3.5 mr-1.5" /> AI Asistan
-              </Button>
-            </Link>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="rounded-xl h-9 w-9 text-slate-500">
-                  <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-                  <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="rounded-2xl shadow-xl">
-                <DropdownMenuItem onClick={() => setTheme("light")} className="rounded-xl">Açık</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setTheme("dark")} className="rounded-xl">Koyu</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setTheme("system")} className="rounded-xl">Sistem</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <div className="h-9 w-9 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 p-[2px] shadow-sm">
-              <div className="h-full w-full rounded-full bg-white dark:bg-slate-900 flex items-center justify-center">
-                <span className="text-transparent bg-clip-text bg-gradient-to-br from-indigo-500 to-purple-600 font-black text-xs">
-                  {user?.name?.charAt(0) || "A"}
-                </span>
+          {/* Aurora Focus Glass Card */}
+          <div className="rounded-[1.75rem] border border-white/15 bg-white/10 backdrop-blur-2xl p-5 flex items-center gap-5 shrink-0 shadow-xl">
+            <AuroraProgressRing percent={focusMetrics.percent} size={104} stroke={9} />
+            <div className="space-y-2 text-xs">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest text-indigo-200/75">
+                  Günlük Durum
+                </p>
+                <p className="text-sm font-black text-white mt-0.5">
+                  {focusMetrics.habitsDone}/{focusMetrics.habitsTotal} Alışkanlık
+                </p>
+              </div>
+              <div className="h-px bg-white/10" />
+              <div className="flex items-center gap-4">
+                <div>
+                  <span className="text-white/65 block">Aktif Hedef</span>
+                  <span className="text-sm font-black text-sky-300">{activeGoals.length}</span>
+                </div>
+                <div>
+                  <span className="text-white/65 block">Okunan Kitap</span>
+                  <span className="text-sm font-black text-pink-300">{activeReadingCount}</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </header>
+      </section>
 
-      <main className="relative z-10 max-w-[1440px] mx-auto px-4 md:px-8 pt-6 space-y-6">
-        {/* ──────────────────────────────
-            ROW 1: HERO + REWARD SYSTEM (WEB 12-COL SPLIT)
-        ────────────────────────────── */}
-        <section className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-          {/* Welcome + KPI Hero (8 cols on XL) */}
-          <div className="xl:col-span-8 relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 p-6 md:p-7 text-white shadow-xl shadow-indigo-500/15 flex flex-col justify-between">
-            <div className="absolute -top-12 -right-12 w-56 h-56 bg-white/10 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-10 -left-10 w-44 h-44 bg-white/10 rounded-full blur-3xl pointer-events-none" />
-
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <p className="text-white/75 text-xs font-bold uppercase tracking-wider mb-1">
-                  Aile Kontrol Merkezi
-                </p>
-                <h2 className="text-2xl md:text-3xl font-black leading-tight">
-                  {greetingText} {user?.name ? `${user.name.split(" ")[0]}!` : ""}
-                </h2>
-                <p className="text-white/80 text-sm font-medium mt-1">
-                  Bugünkü görevler, menü, kitaplık ve bütçe durumu tek ekranda.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2 shrink-0">
-                <Link href="/tasks">
-                  <Button size="sm" className="bg-white text-indigo-700 hover:bg-white/90 font-bold rounded-xl h-9 px-3.5 shadow-md text-xs">
-                    + Görev Ekle
-                  </Button>
-                </Link>
-                <Link href="/shopping">
-                  <Button size="sm" className="bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold rounded-xl h-9 px-3.5 backdrop-blur-sm text-xs">
-                    🛒 Alışveriş
-                  </Button>
-                </Link>
-              </div>
+      {/* =====================================================================
+          2. AİLE NABZI (4-TILE PULSE STRIP)
+      ===================================================================== */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <Link
+          href="/tasks"
+          className="group rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm hover:shadow-xl hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-all"
+        >
+          <div className="flex items-center justify-between">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20">
+              <CheckCircle2 className="w-5 h-5" />
             </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-indigo-500 transition-colors" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white mt-3.5">
+            {focusMetrics.pendingTasksCount}
+          </p>
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Bekleyen Görev</p>
+        </Link>
 
-            {/* 4 KPI Strip */}
-            <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
-              {[
-                { label: "Bekleyen Görev", value: tasks.filter((t) => !t.completed).length, emoji: "📋", href: "/tasks" },
-                { label: "Aktif Hedef", value: activeGoals.length, emoji: "🎯", href: "/goals" },
-                { label: "Alınacak Ürün", value: shoppingSummary.totalPending, emoji: "🛒", href: "/shopping" },
-                { label: "Kitap Arşivi", value: books.length, emoji: "📚", href: "/library/archive" },
-              ].map((stat) => (
-                <Link
-                  key={stat.label}
-                  href={stat.href}
-                  className="flex items-center gap-3 px-3.5 py-3 rounded-2xl border border-white/20 bg-white/15 hover:bg-white/20 backdrop-blur-sm transition-colors"
+        <Link
+          href="/shopping"
+          className="group rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm hover:shadow-xl hover:border-emerald-300 dark:hover:border-emerald-500/40 transition-all"
+        >
+          <div className="flex items-center justify-between">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20">
+              <ShoppingCart className="w-5 h-5" />
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-emerald-500 transition-colors" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white mt-3.5">
+            {shoppingMetrics.pendingItems}
+            {shoppingMetrics.urgentNeeds > 0 && (
+              <span className="ml-1.5 text-xs font-black text-rose-500">
+                +{shoppingMetrics.urgentNeeds} acil
+              </span>
+            )}
+          </p>
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Alışveriş & İhtiyaç</p>
+        </Link>
+
+        <Link
+          href="/library"
+          className="group rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm hover:shadow-xl hover:border-amber-300 dark:hover:border-amber-500/40 transition-all"
+        >
+          <div className="flex items-center justify-between">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-md shadow-amber-500/20">
+              <BookOpen className="w-5 h-5" />
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-amber-500 transition-colors" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white mt-3.5">{books.length}</p>
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+            Kütüphane ({activeReadingCount} okunuyor)
+          </p>
+        </Link>
+
+        <Link
+          href="/calendar"
+          className="group rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 p-4 sm:p-5 shadow-sm hover:shadow-xl hover:border-violet-300 dark:hover:border-violet-500/40 transition-all"
+        >
+          <div className="flex items-center justify-between">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white flex items-center justify-center shadow-md shadow-violet-500/20">
+              <CalendarIcon className="w-5 h-5" />
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-violet-500 transition-colors" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white mt-3.5">
+            {upcomingEvents.length}
+          </p>
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Yaklaşan Etkinlik</p>
+        </Link>
+      </section>
+
+      {/* =====================================================================
+          3. GÜNÜN AKIŞI (TIMELINE) + HIZLI BAŞLAT DARK CONSOLE
+      ===================================================================== */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Günün Akışı */}
+        <div className="lg:col-span-6 rounded-[2rem] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 p-6 shadow-sm space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-indigo-500">Canlı Özet</p>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">Günün Akışı</h2>
+            </div>
+            <span className="text-xs font-bold text-slate-400">{format(today, "d MMM", { locale: tr })}</span>
+          </div>
+
+          <div className="relative pl-6 space-y-5 before:content-[''] before:absolute before:left-[9px] before:top-2 before:bottom-2 before:w-0.5 before:bg-gradient-to-b before:from-emerald-400 before:via-amber-400 before:to-violet-500">
+            {/* Node 1: Market & İhtiyaçlar */}
+            <Link href="/shopping" className="block relative group">
+              <span className="absolute -left-6 top-1 w-5 h-5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 flex items-center justify-center">
+                <ShoppingCart className="w-2.5 h-2.5 text-white" />
+              </span>
+              <div className="rounded-2xl border border-slate-100 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 p-3.5 group-hover:border-emerald-300 transition-colors">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">
+                    Alışveriş & İhtiyaçlar
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </div>
+                <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">
+                  {shoppingMetrics.pendingItems > 0
+                    ? `${shoppingMetrics.pendingItems} ürün listede (${shoppingMetrics.previewNames.join(", ")}${
+                        shoppingMetrics.pendingItems > 3 ? "..." : ""
+                      })`
+                    : "Market listesi güncel ✓"}
+                </p>
+              </div>
+            </Link>
+
+            {/* Node 2: Günün Menüsü */}
+            <Link href="/yemek" className="block relative group">
+              <span className="absolute -left-6 top-1 w-5 h-5 rounded-full bg-amber-500 ring-4 ring-amber-500/20 flex items-center justify-center">
+                <UtensilsCrossed className="w-2.5 h-2.5 text-white" />
+              </span>
+              <div className="rounded-2xl border border-slate-100 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 p-3.5 group-hover:border-amber-300 transition-colors">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-amber-600 dark:text-amber-400">
+                    Günün Menüsü
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </div>
+                <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">
+                  {todayMeals.length > 0
+                    ? todayMeals.map((m) => `${m.mealName}: ${m.title}`).join(" · ")
+                    : "Bugün için henüz menü planlanmadı"}
+                </p>
+              </div>
+            </Link>
+
+            {/* Node 3: Takvim & Etkinlik */}
+            <Link href="/calendar" className="block relative group">
+              <span className="absolute -left-6 top-1 w-5 h-5 rounded-full bg-violet-500 ring-4 ring-violet-500/20 flex items-center justify-center">
+                <CalendarIcon className="w-2.5 h-2.5 text-white" />
+              </span>
+              <div className="rounded-2xl border border-slate-100 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 p-3.5 group-hover:border-violet-300 transition-colors">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-violet-600 dark:text-violet-400">
+                    Sıradaki Etkinlik
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </div>
+                <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">
+                  {upcomingEvents.length > 0
+                    ? `${upcomingEvents[0].title} · ${format(upcomingEvents[0].dateObj, "d MMMM", { locale: tr })}`
+                    : "Yaklaşan etkinlik bulunmuyor"}
+                </p>
+              </div>
+            </Link>
+          </div>
+        </div>
+
+        {/* Hızlı Başlat Dark Console */}
+        <div className="lg:col-span-6 rounded-[2rem] bg-gradient-to-br from-[#0b1124] via-[#131936] to-[#1e153a] p-6 text-white shadow-xl border border-white/10 flex flex-col justify-between space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-sky-300">Komut Konsolu</p>
+              <h2 className="text-xl font-black">Hızlı Başlat</h2>
+            </div>
+            <button
+              onClick={() => setToolsOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black border border-white/10 transition-colors"
+            >
+              Tümü (18)
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { href: "/pomodoro", label: "Pomodoro", icon: Timer, grad: "from-rose-500 to-pink-600" },
+              { href: "/ai-assistant", label: "AI Asistan", icon: Bot, grad: "from-fuchsia-500 to-purple-600" },
+              { href: "/habits", label: "Alışkanlık", icon: Flame, grad: "from-amber-500 to-orange-600" },
+              { href: "/calories", label: "Kalori", icon: Activity, grad: "from-emerald-500 to-teal-600" },
+              { href: "/ambient-sounds", label: "Odak Sesi", icon: Headphones, grad: "from-cyan-500 to-teal-600" },
+              { href: "/notes", label: "Notlar", icon: Notebook, grad: "from-indigo-500 to-blue-600" },
+              { href: "/yemek", label: "Yemek", icon: UtensilsCrossed, grad: "from-orange-500 to-red-500" },
+              { href: "/needs", label: "İhtiyaçlar", icon: PackagePlus, grad: "from-teal-400 to-emerald-600" },
+            ].map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="group rounded-2xl border border-white/10 bg-white/[0.06] hover:bg-white/[0.14] p-3.5 flex flex-col items-center text-center gap-2.5 transition-all hover:-translate-y-0.5"
+              >
+                <div
+                  className={cn(
+                    "w-11 h-11 rounded-2xl bg-gradient-to-br flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform",
+                    item.grad
+                  )}
                 >
-                  <span className="text-xl leading-none">{stat.emoji}</span>
-                  <div className="min-w-0">
-                    <p className="text-lg font-black leading-none">{stat.value}</p>
-                    <p className="text-[11px] font-bold text-white/80 mt-0.5 truncate">{stat.label}</p>
+                  <item.icon className="w-5 h-5 text-white" />
+                </div>
+                <span className="text-xs font-bold text-slate-100">{item.label}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* =====================================================================
+          4. BUGÜNÜN GÖREVLERİ + ÖDÜL SPOTU
+      ===================================================================== */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Bugünün Görevleri */}
+        <div className="lg:col-span-7 rounded-[2rem] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-indigo-500">Hızlı İşlem</p>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">
+                Bugünün Görevleri ({focusMetrics.pendingTasksCount})
+              </h2>
+            </div>
+            <Link href="/tasks" className="text-xs font-black text-indigo-600 dark:text-indigo-400 hover:underline">
+              Tümünü Yönet →
+            </Link>
+          </div>
+
+          {focusMetrics.pendingTasksList.length === 0 ? (
+            <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 p-6 text-center">
+              <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
+              <p className="text-sm font-black text-emerald-800 dark:text-emerald-200">
+                Harika! Bekleyen görevlerin tamamlandı.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {focusMetrics.pendingTasksList.map((t) => {
+                const assignee = familyMembers.find((m) => m.id === t.assigneeId);
+                const stars = getTaskStars(t);
+                return (
+                  <div
+                    key={t.id}
+                    onClick={() => handleQuickToggleTask(t)}
+                    className="cursor-pointer flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-100 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-all"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Circle className="w-5 h-5 text-slate-400 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{t.title}</p>
+                        <p className="text-[11px] text-slate-500 font-semibold">
+                          {t.category}
+                          {t.dueDate ? ` · ${format(parseISO(t.dueDate), "d MMM", { locale: tr })}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {stars > 0 && (
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 text-[11px] font-black">
+                          +{stars}⭐
+                        </span>
+                      )}
+                      {assignee && (
+                        <span
+                          className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black text-white"
+                          style={{ backgroundColor: assignee.color || "#6366f1" }}
+                          title={assignee.name}
+                        >
+                          {assignee.name[0]}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Ödül Spotu */}
+        <div className="lg:col-span-5 rounded-[2rem] border border-amber-200/70 dark:border-amber-500/20 bg-gradient-to-br from-amber-50/90 via-white to-orange-50/70 dark:from-[#1f160c] dark:via-slate-900 dark:to-[#24130b] p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400">
+                Yıldız Kasası
+              </p>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">Ödül Spotu</h2>
+            </div>
+            <Link href="/rewards" className="text-xs font-black text-amber-600 dark:text-amber-400 hover:underline">
+              Panoya Git →
+            </Link>
+          </div>
+
+          <div className="space-y-2.5">
+            {familyMembers.map((m) => {
+              const stars = m.starBalance ?? 0;
+              const stickers = m.stickerBalance ?? 0;
+              const lvl = getLevelInfo(m.totalStarsEarned ?? stars);
+              return (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/85 dark:bg-white/5 border border-amber-100 dark:border-white/10"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black text-white shrink-0 shadow-sm"
+                      style={{ backgroundColor: m.color || "#f59e0b" }}
+                    >
+                      {m.name[0]}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-black text-slate-900 dark:text-white truncate">{m.name}</p>
+                      <p className="text-[11px] font-bold text-slate-500">
+                        {lvl.emoji} {lvl.label}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-xs font-black">
+                      ⭐ {stars}
+                    </span>
+                    <span className="px-2 py-1 rounded-xl bg-purple-100 text-purple-800 dark:bg-purple-500/20 dark:text-purple-300 text-xs font-black">
+                      🏅 {stickers}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* =====================================================================
+          5. AİLE MERKEZİ HUB (HEDEFLER / OKUMA LİDERLERİ / SABİTLENEN OKUMA)
+      ===================================================================== */}
+      <section className="rounded-[2rem] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 p-6 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-widest text-violet-500">Etkileşimli Merkez</p>
+            <h2 className="text-xl font-black text-slate-900 dark:text-white">Aile Merkezi</h2>
+          </div>
+
+          <div className="inline-flex p-1 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200/70 dark:border-white/10">
+            <button
+              onClick={() => setHubTab("goals")}
+              className={cn(
+                "px-3.5 py-1.5 rounded-xl text-xs font-black transition-all",
+                hubTab === "goals"
+                  ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+                  : "text-slate-500"
+              )}
+            >
+              🎯 Hedefler ({activeGoals.length})
+            </button>
+            <button
+              onClick={() => setHubTab("leaders")}
+              className={cn(
+                "px-3.5 py-1.5 rounded-xl text-xs font-black transition-all",
+                hubTab === "leaders"
+                  ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+                  : "text-slate-500"
+              )}
+            >
+              👑 Okuma Liderleri
+            </button>
+            <button
+              onClick={() => setHubTab("pinned")}
+              className={cn(
+                "px-3.5 py-1.5 rounded-xl text-xs font-black transition-all",
+                hubTab === "pinned"
+                  ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+                  : "text-slate-500"
+              )}
+            >
+              📌 Sabit Okuma ({pinnedWidgets.length})
+            </button>
+          </div>
+        </div>
+
+        {hubTab === "goals" && (
+          <div className="space-y-3">
+            {activeGoals.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/10 p-8 text-center space-y-2">
+                <Target className="w-8 h-8 text-slate-400 mx-auto" />
+                <p className="text-sm font-bold text-slate-500">Aktif yol haritası bulunmuyor.</p>
+                <Link href="/goals">
+                  <Button size="sm" variant="outline" className="rounded-xl font-bold mt-1">
+                    Yol Haritası Oluştur
+                  </Button>
+                </Link>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {activeGoals.slice(0, 4).map((g) => {
+                  const totalCompleted = g.sections.reduce((acc, s) => acc + (s.completedUnits || 0), 0);
+                  const pct = g.totalUnits > 0 ? Math.min(100, Math.round((totalCompleted / g.totalUnits) * 100)) : 0;
+                  const assignee = familyMembers.find((m) => m.id === g.assigneeId);
+                  return (
+                    <div
+                      key={g.id}
+                      className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.04] p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <Link
+                            href={`/goals/${g.id}`}
+                            className="font-black text-sm text-slate-900 dark:text-white hover:text-indigo-600 truncate block"
+                          >
+                            {g.title}
+                          </Link>
+                          <p className="text-[11px] font-bold text-slate-500">
+                            {assignee?.name.split(" ")[0] || "Aile"} · {totalCompleted}/{g.totalUnits} {g.unitName}
+                          </p>
+                        </div>
+                        <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 shrink-0">
+                          %{pct}
+                        </span>
+                      </div>
+
+                      <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all duration-500"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <button
+                          onClick={() => handleGoalStep(g, 1)}
+                          className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-black hover:border-indigo-400"
+                        >
+                          +1
+                        </button>
+                        <button
+                          onClick={() => handleGoalStep(g, 5)}
+                          className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-black hover:border-indigo-400"
+                        >
+                          +5
+                        </button>
+                        <button
+                          onClick={() => handleGoalStep(g, 0, true)}
+                          className="ml-auto px-3 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black flex items-center gap-1"
+                        >
+                          <Check className="w-3.5 h-3.5" /> Bölüm Bitir
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {hubTab === "leaders" && (
+          <div className="space-y-4">
+            {readingLeaderboard.length === 0 ? (
+              <p className="text-sm text-slate-500 text-center py-8">Okuma verisi henüz yok.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {readingLeaderboard.map((entry, idx) => {
+                  const isChamp = idx === 0 && entry.score > 0;
+                  return (
+                    <div
+                      key={entry.member.id}
+                      className={cn(
+                        "rounded-3xl border p-5 transition-all",
+                        isChamp
+                          ? "bg-gradient-to-br from-amber-500/15 via-yellow-500/10 to-orange-500/15 border-amber-400/50 shadow-lg"
+                          : "bg-slate-50/70 dark:bg-white/[0.04] border-slate-200/70 dark:border-white/10"
+                      )}
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-black text-white shadow"
+                            style={{ backgroundColor: entry.member.color || "#6366f1" }}
+                          >
+                            {entry.member.name[0]}
+                          </div>
+                          <div>
+                            <p className="font-black text-sm text-slate-900 dark:text-white">{entry.member.name}</p>
+                            <p className="text-[11px] font-bold text-slate-500">#{idx + 1} Sıra</p>
+                          </div>
+                        </div>
+                        {isChamp ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500 text-white text-[10px] font-black">
+                            <Crown className="w-3 h-3" /> ŞAMPİYON
+                          </span>
+                        ) : (
+                          <Trophy className="w-4 h-4 text-slate-400" />
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-center pt-2 border-t border-slate-200/60 dark:border-white/10">
+                        <div>
+                          <p className="text-base font-black text-slate-900 dark:text-white">{entry.finishedCount}</p>
+                          <p className="text-[10px] font-bold text-slate-500">Biten</p>
+                        </div>
+                        <div>
+                          <p className="text-base font-black text-indigo-600 dark:text-indigo-400">
+                            {entry.totalPages}
+                          </p>
+                          <p className="text-[10px] font-bold text-slate-500">Sayfa</p>
+                        </div>
+                        <div>
+                          <p className="text-base font-black text-emerald-600 dark:text-emerald-400">
+                            {entry.minutesRead} dk
+                          </p>
+                          <p className="text-[10px] font-bold text-slate-500">Süre</p>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {hubTab === "pinned" && (
+          <div className="space-y-4">
+            <div className="flex justify-end">
+              <Button size="sm" onClick={() => setPinModalOpen(true)} className="rounded-xl font-bold">
+                <Pin className="w-3.5 h-3.5 mr-1.5" /> Kitap Sabitle
+              </Button>
+            </div>
+            {pinnedWidgets.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/10 p-8 text-center space-y-2">
+                <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
+                <p className="text-sm font-bold text-slate-500">
+                  Ana sayfadan hızlı takip etmek için okuduğun kitapları sabitleyebilirsin.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {pinnedWidgets.map((pw) => {
+                  const book = books.find((b) => b.id === pw.bookId);
+                  const member = familyMembers.find((m) => m.id === pw.memberId);
+                  const lib = userLibraries.find((l) => l.memberId === pw.memberId);
+                  const ub = lib?.books?.find((b) => b.bookId === pw.bookId);
+                  const pct = ub?.progress ?? 0;
+                  if (!book || !member) return null;
+
+                  return (
+                    <div
+                      key={`${pw.memberId}_${pw.bookId}`}
+                      className="rounded-3xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.04] p-4 flex gap-3.5 items-center"
+                    >
+                      <img
+                        src={book.image || "https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=200"}
+                        alt={book.title}
+                        className="w-12 h-16 rounded-xl object-cover shrink-0 shadow"
+                      />
+                      <div className="flex-1 min-w-0 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-black text-sm text-slate-900 dark:text-white truncate">{book.title}</p>
+                            <p className="text-[11px] font-bold text-slate-500">{member.name.split(" ")[0]}</p>
+                          </div>
+                          <button
+                            onClick={() =>
+                              savePinned(
+                                pinnedWidgets.filter(
+                                  (x) => !(x.bookId === pw.bookId && x.memberId === pw.memberId)
+                                )
+                              )
+                            }
+                            className="p-1 text-slate-400 hover:text-rose-500"
+                            title="Sabitlemeyi Kaldır"
+                          >
+                            <PinOff className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-500"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-black w-10 text-right">%{pct}</span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => handleAdjustReadingProgress(member.id, book.id, pct, -5)}
+                            className="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-black"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => handleAdjustReadingProgress(member.id, book.id, pct, 5)}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-black"
+                          >
+                            +5%
+                          </button>
+                          <button
+                            onClick={() => handleAdjustReadingProgress(member.id, book.id, pct, 15)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-black"
+                          >
+                            +15%
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* =====================================================================
+          6. SON EKLENEN KİTAPLAR (KÜTÜPHANE RAFI)
+      ===================================================================== */}
+      {recentBooks.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between px-1">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-amber-500">Kütüphane Rafı</p>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">Son Eklenen Kitaplar</h2>
+            </div>
+            <Link href="/library" className="text-xs font-black text-indigo-600 dark:text-indigo-400 hover:underline">
+              Kütüphaneye Git →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            {recentBooks.map((book) => {
+              const readerStates = userLibraries
+                .map((l) => l.books?.find((b) => b.bookId === book.id))
+                .filter(Boolean);
+              const avgProg =
+                readerStates.length > 0
+                  ? Math.round(
+                      readerStates.reduce((acc, s) => acc + (s?.progress || 0), 0) / readerStates.length
+                    )
+                  : 0;
+              return (
+                <Link
+                  key={book.id}
+                  href={`/library/${book.id}`}
+                  className="group rounded-3xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/90 overflow-hidden shadow-sm hover:shadow-xl transition-all flex flex-col"
+                >
+                  <div className="relative aspect-[3/4] bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <img
+                      src={book.image || "https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=400"}
+                      alt={book.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                    {avgProg > 0 && (
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-2.5">
+                        <div className="flex items-center justify-between text-[10px] font-black text-white mb-1">
+                          <span>Okuma</span>
+                          <span>%{avgProg}</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-white/25 overflow-hidden">
+                          <div className="h-full bg-amber-400 rounded-full" style={{ width: `${avgProg}%` }} />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-3">
+                    <h3 className="font-black text-xs text-slate-900 dark:text-white line-clamp-1">{book.title}</h3>
+                    <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">{book.author}</p>
                   </div>
                 </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* =====================================================================
+          7. KİŞİSEL PANOLAR (MEMBER DASHBOARD CARDS)
+      ===================================================================== */}
+      {familyMembers.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-widest text-indigo-500">Üye Detayları</p>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white">Kişisel Panolar</h2>
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <button
+                onClick={() => setSelectedMemberFocus("all")}
+                className={cn(
+                  "px-3 py-1.5 rounded-xl text-xs font-black border shrink-0",
+                  selectedMemberFocus === "all"
+                    ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950 border-transparent"
+                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-white/10"
+                )}
+              >
+                Tümü ({familyMembers.length})
+              </button>
+              {familyMembers.map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => setSelectedMemberFocus(m.id)}
+                  className={cn(
+                    "px-3 py-1.5 rounded-xl text-xs font-black border shrink-0",
+                    selectedMemberFocus === m.id
+                      ? "bg-indigo-600 text-white border-indigo-600"
+                      : "bg-white dark:bg-slate-900 border-slate-200 dark:border-white/10"
+                  )}
+                >
+                  {m.name.split(" ")[0]}
+                </button>
               ))}
             </div>
           </div>
 
-          {/* Rewards & Stars Card (4 cols on XL) */}
-          <Link href="/rewards" className="xl:col-span-4 group block">
-            <div className="relative h-full overflow-hidden rounded-3xl bg-gradient-to-br from-purple-600 via-pink-600 to-amber-500 p-6 text-white shadow-xl shadow-purple-500/15 flex flex-col justify-between group-hover:-translate-y-0.5 transition-transform">
-              <div className="absolute -top-8 -right-8 w-40 h-40 bg-white/15 rounded-full blur-2xl pointer-events-none" />
-              <div className="relative z-10 flex items-start justify-between gap-3">
-                <div>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase tracking-wider mb-2">
-                    ⭐ Ödül & Market
-                  </span>
-                  <h3 className="text-xl font-black leading-snug">Davranış & Yıldız Panosu</h3>
-                  <p className="text-xs text-white/85 mt-1">Yıldız ver, etiket biriktir ve ödüle dönüştür.</p>
-                </div>
-                <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
-                  <ArrowUpRight className="w-5 h-5" />
-                </div>
-              </div>
-
-              {/* Children Stars & Stickers Quick Glance */}
-              <div className="relative z-10 grid grid-cols-2 gap-2.5 mt-4">
-                {childMembers.slice(0, 2).map((m) => (
-                  <div key={m.id} className="rounded-2xl bg-black/20 backdrop-blur-sm border border-white/15 p-3">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-base">{m.avatar || m.name[0]}</span>
-                      <span className="text-xs font-extrabold truncate">{m.name.split(" ")[0]}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs font-black">
-                      <span className="text-amber-200">{m.starBalance ?? 0} ⭐</span>
-                      <span className="text-white/90">{m.stickerBalance ?? 0} 🌟</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Link>
-        </section>
-
-        {/* ──────────────────────────────
-            ROW 2: 6-MODULE WEB DOCK GRID
-        ────────────────────────────── */}
-        <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
-          {/* Shopping */}
-          <Link href="/shopping" className="group block">
-            <div className={cn("rounded-3xl p-4 h-full flex flex-col justify-between min-h-[132px]", themeClasses.CARD_BG, themeClasses.CARD_HOVER)}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center text-white shadow-sm">
-                  <ShoppingCart className="w-5 h-5" />
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-emerald-500 transition-colors" />
-              </div>
-              <div>
-                <h3 className="font-black text-sm">Alışveriş</h3>
-                <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">
-                  {shoppingSummary.totalPending > 0 ? `${shoppingSummary.totalPending} ürün bekliyor` : "Liste tamam"}
-                </p>
-              </div>
-            </div>
-          </Link>
-
-          {/* Menu */}
-          <div className={cn("rounded-3xl min-h-[132px] overflow-hidden", themeClasses.CARD_BG, themeClasses.CARD_HOVER)}>
-            <Carousel opts={{ loop: true }} className="w-full h-full">
-              <CarouselContent className="h-full">
-                {upcomingDays.map((day, idx) => {
-                  const plan = mealPlan[format(day, "yyyy-MM-dd")];
-                  const isTodayDay = isToday(day);
-                  return (
-                    <CarouselItem key={idx} className="h-full">
-                      <Link href="/yemek" className="p-4 h-full flex flex-col justify-between min-h-[132px]">
-                        <div className="flex items-center justify-between mb-2">
-                          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center text-white shadow-sm">
-                            <UtensilsCrossed className="w-5 h-5" />
-                          </div>
-                          <span className="text-[10px] font-bold text-orange-500 bg-orange-50 dark:bg-orange-950/40 px-2 py-0.5 rounded-full">
-                            {isTodayDay ? "Bugün" : format(day, "EEE", { locale: tr })}
-                          </span>
-                        </div>
-                        <div>
-                          <h3 className="font-black text-sm">Günün Menüsü</h3>
-                          <p className={cn("text-xs font-semibold truncate mt-0.5", themeClasses.TEXT_MUTED)}>
-                            {plan?.["Akşam Yemeği"]?.title || "Planlanmadı"}
-                          </p>
-                        </div>
-                      </Link>
-                    </CarouselItem>
-                  );
-                })}
-              </CarouselContent>
-            </Carousel>
+          <div
+            className={cn(
+              "grid gap-6 items-stretch",
+              selectedMemberFocus === "all"
+                ? "grid-cols-1 lg:grid-cols-2"
+                : "grid-cols-1"
+            )}
+          >
+            {displayedMembers.map((member) => (
+              <MemberDashboardCard
+                key={member.id}
+                member={member}
+                tasks={tasks}
+                userLibraries={userLibraries}
+                books={books}
+                videos={videos}
+                memorizationItems={memorizationItems}
+                memorizationProgress={memorizationProgress}
+                prayerProgress={prayerProgress}
+                expanded={selectedMemberFocus !== "all"}
+              />
+            ))}
           </div>
-
-          {/* Calendar */}
-          <Link href="/calendar" className="group block">
-            <div className={cn("rounded-3xl p-4 h-full flex flex-col justify-between min-h-[132px]", themeClasses.CARD_BG, themeClasses.CARD_HOVER)}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-500 flex items-center justify-center text-white shadow-sm">
-                  <Calendar className="w-5 h-5" />
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-pink-500 transition-colors" />
-              </div>
-              <div>
-                <h3 className="font-black text-sm">Takvim</h3>
-                <p className="text-xs font-semibold text-pink-600 dark:text-pink-400 truncate mt-0.5">
-                  {calendarSummary.upcomingEvents.length > 0
-                    ? `${calendarSummary.upcomingEvents[0].title} (${calendarSummary.upcomingEvents[0].daysLeft === 0 ? "Bugün" : `${calendarSummary.upcomingEvents[0].daysLeft}g`})`
-                    : "Yaklaşan yok"}
-                </p>
-              </div>
-            </div>
-          </Link>
-
-          {/* Tasks */}
-          <Link href="/tasks" className="group block">
-            <div className={cn("rounded-3xl p-4 h-full flex flex-col justify-between min-h-[132px]", themeClasses.CARD_BG, themeClasses.CARD_HOVER)}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center text-white shadow-sm">
-                  <ListChecks className="w-5 h-5" />
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-violet-500 transition-colors" />
-              </div>
-              <div>
-                <h3 className="font-black text-sm">Görevler</h3>
-                <p className="text-xs font-bold text-violet-600 dark:text-violet-400 mt-0.5">
-                  {tasks.filter((t) => !t.completed).length} bekleyen · ⭐ kazan
-                </p>
-              </div>
-            </div>
-          </Link>
-
-          {/* Notes */}
-          <Link href="/notes" className="group block">
-            <div className={cn("rounded-3xl p-4 h-full flex flex-col justify-between min-h-[132px]", themeClasses.CARD_BG, themeClasses.CARD_HOVER)}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-white shadow-sm">
-                  <BookCheck className="w-5 h-5" />
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-amber-500 transition-colors" />
-              </div>
-              <div>
-                <h3 className="font-black text-sm">Notlar & Kasa</h3>
-                <p className={cn("text-xs font-medium mt-0.5 truncate", themeClasses.TEXT_MUTED)}>
-                  Kişisel & ortak notlar
-                </p>
-              </div>
-            </div>
-          </Link>
-
-          {/* Budget & Videos */}
-          <Link href="/budget" className="group block">
-            <div className={cn("rounded-3xl p-4 h-full flex flex-col justify-between min-h-[132px]", themeClasses.CARD_BG, themeClasses.CARD_HOVER)}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center text-white shadow-sm">
-                  <Wallet className="w-5 h-5" />
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-sky-500 transition-colors" />
-              </div>
-              <div>
-                <h3 className="font-black text-sm">Bütçe</h3>
-                <p className={cn("text-xs font-medium mt-0.5 truncate", themeClasses.TEXT_MUTED)}>
-                  Gelir, gider & faturalar
-                </p>
-              </div>
-            </div>
-          </Link>
         </section>
+      )}
 
-        {/* ──────────────────────────────
-            ROW 3: MAIN 2-COLUMN WEB WORKSPACE
-        ────────────────────────────── */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT PRIMARY WORKSPACE (8 cols) */}
-          <div className="lg:col-span-8 space-y-6">
-            {/* 1. Kişisel Panolar */}
-            <div className={cn("rounded-3xl p-5 md:p-6", themeClasses.CARD_BG)}>
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm bg-gradient-to-br from-indigo-500 to-purple-600">
-                    <LayoutDashboard className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h2 className="font-black text-base">Kişisel Panolar</h2>
-                    <p className={cn("text-[11px] font-bold", themeClasses.TEXT_MUTED)}>
-                      Aile üyelerinin günlük özetleri
-                    </p>
-                  </div>
-                </div>
+      {/* =====================================================================
+          ALL MODULES MODAL (MOBILE "MORE" PARITY)
+      ===================================================================== */}
+      <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
+        <DialogContent className="rounded-[2rem] max-w-3xl max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-950 border-slate-200 dark:border-white/10">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-black flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-indigo-500" /> Tüm Ailem Modülleri
+            </DialogTitle>
+            <DialogDescription>İstediğin araca tek tıkla geçiş yap.</DialogDescription>
+          </DialogHeader>
 
-                <div className="flex items-center gap-2">
-                  {activeMember && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setEditingMember(activeMember)}
-                      className="rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300"
+          <div className="space-y-6 pt-2">
+            {ALL_TOOL_SECTIONS.map((sec) => (
+              <div key={sec.title} className="space-y-2.5">
+                <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">{sec.title}</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {sec.items.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setToolsOpen(false)}
+                      className="flex items-center gap-3 p-3 rounded-2xl border border-slate-200/80 dark:border-white/10 hover:border-indigo-400 dark:hover:border-indigo-500/40 bg-slate-50/70 dark:bg-white/[0.04] transition-all"
                     >
-                      <Settings2 className="w-3.5 h-3.5 mr-1" /> Profili Düzenle
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setIsMemberFormOpen(true)}
-                    className="rounded-xl border-dashed text-xs font-bold h-8"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5 mr-1" /> Üye Ekle
-                  </Button>
+                      <div
+                        className={cn(
+                          "w-10 h-10 rounded-xl bg-gradient-to-br text-white flex items-center justify-center shrink-0 shadow",
+                          item.color
+                        )}
+                      >
+                        <item.icon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-black text-sm text-slate-900 dark:text-white">{item.label}</p>
+                        <p className="text-xs text-slate-500 truncate">{item.desc}</p>
+                      </div>
+                    </Link>
+                  ))}
                 </div>
               </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
 
-              {/* Clean Horizontal Member Pill Selector */}
-              <div className="flex gap-2 overflow-x-auto pb-3 mb-4 scrollbar-hide">
-                {familyMembers.map((member) => {
-                  const isActive = activeMemberId === member.id;
-                  const pendingCount = tasks.filter((t) => t.assigneeId === member.id && !t.completed).length;
+      {/* =====================================================================
+          PIN READING WIDGET MODAL
+      ===================================================================== */}
+      <Dialog open={pinModalOpen} onOpenChange={setPinModalOpen}>
+        <DialogContent className="rounded-[2rem] max-w-md max-h-[80vh] overflow-y-auto bg-white dark:bg-slate-950">
+          <DialogHeader>
+            <DialogTitle className="font-black">Ana Sayfaya Kitap Sabitle</DialogTitle>
+            <DialogDescription>Okunan kitaplardan birini hızlı ilerleme panosuna ekle.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2.5 pt-2">
+            {userLibraries.flatMap((lib) => {
+              const member = familyMembers.find((m) => m.id === lib.memberId);
+              if (!member) return [];
+              return (lib.books || [])
+                .filter((ub) => ub.status === "reading" || ub.status === "to-read")
+                .map((ub) => {
+                  const bk = books.find((b) => b.id === ub.bookId);
+                  if (!bk) return null;
+                  const already = pinnedWidgets.some(
+                    (pw) => pw.bookId === bk.id && pw.memberId === member.id
+                  );
                   return (
                     <button
-                      key={member.id}
-                      onClick={() => setActiveMemberId(member.id)}
+                      key={`${member.id}_${bk.id}`}
+                      onClick={() => {
+                        if (already) {
+                          savePinned(
+                            pinnedWidgets.filter(
+                              (x) => !(x.bookId === bk.id && x.memberId === member.id)
+                            )
+                          );
+                        } else {
+                          savePinned([...pinnedWidgets, { bookId: bk.id, memberId: member.id }]);
+                        }
+                      }}
                       className={cn(
-                        "shrink-0 flex items-center gap-2.5 px-3.5 py-2 rounded-2xl border transition-all text-left",
-                        isActive
-                          ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-md"
-                          : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
+                        "w-full flex items-center justify-between gap-3 p-3 rounded-2xl border text-left",
+                        already
+                          ? "bg-indigo-50 dark:bg-indigo-500/15 border-indigo-400"
+                          : "bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10"
                       )}
                     >
-                      <div
-                        className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black text-white shrink-0"
-                        style={{ backgroundColor: member.color || "#6366f1" }}
-                      >
-                        {member.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="text-xs font-black leading-none">{member.name.split(" ")[0]}</p>
-                        <p className={cn("text-[10px] font-bold mt-0.5", isActive ? "opacity-75" : "text-slate-400")}>
-                          {pendingCount} görev · {member.starBalance ?? 0}⭐
+                      <div className="min-w-0">
+                        <p className="font-black text-sm truncate">{bk.title}</p>
+                        <p className="text-xs text-slate-500">
+                          {member.name.split(" ")[0]} · %{ub.progress || 0}
                         </p>
                       </div>
+                      <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 shrink-0">
+                        {already ? "Sabit ✓" : "Sabitle +"}
+                      </span>
                     </button>
                   );
-                })}
-              </div>
-
-              {/* Active Member Dashboard Content */}
-              {activeMember ? (
-                <div className="space-y-4">
-                  <div
-                    className="rounded-2xl p-4 text-white flex items-center justify-between shadow-sm"
-                    style={{ background: `linear-gradient(135deg, ${activeMember.color}e6, ${activeMember.color}99)` }}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center text-lg font-black">
-                        {activeMember.avatar || activeMember.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <h3 className="font-black text-base leading-tight">{activeMember.name}</h3>
-                        <p className="text-white/80 text-xs font-semibold">{activeMember.role}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 text-xs font-black">
-                      <span className="bg-black/20 px-2.5 py-1 rounded-xl">⭐ {activeMember.starBalance ?? 0}</span>
-                      <span className="bg-black/20 px-2.5 py-1 rounded-xl">🌟 {activeMember.stickerBalance ?? 0}</span>
-                      {activeMember.xp ? <span className="hidden sm:inline bg-black/20 px-2.5 py-1 rounded-xl">✨ {activeMember.xp.toLocaleString()} XP</span> : null}
-                    </div>
-                  </div>
-
-                  <MemberDashboardCard
-                    member={activeMember}
-                    tasks={tasks}
-                    userLibraries={userLibraries}
-                    books={books}
-                    videos={videos}
-                    memorizationItems={memorizationItems}
-                    memorizationProgress={memorizationProgress}
-                    prayerProgress={prayerProgress}
-                  />
-                </div>
-              ) : (
-                <div className="text-center py-12 text-slate-400">
-                  <Users className="w-10 h-10 mx-auto mb-2 opacity-50" />
-                  <p className="text-sm font-bold">Üye eklemek için sağ üstteki + butonunu kullanın.</p>
-                </div>
-              )}
-            </div>
-
-            {/* 2. Kütüphane Arşivi Rafı */}
-            <div className={cn("rounded-3xl p-5 md:p-6", themeClasses.CARD_BG)}>
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm bg-gradient-to-br from-amber-500 to-orange-500">
-                    <BookOpen className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h2 className="font-black text-base">Son Eklenen Kitaplar</h2>
-                    <p className={cn("text-[11px] font-bold", themeClasses.TEXT_MUTED)}>
-                      Aile arşivinde toplam {books.length} kitap
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Link href="/library">
-                    <Button variant="ghost" size="sm" className="rounded-xl text-xs font-bold">
-                      Kişisel Kütüphane
-                    </Button>
-                  </Link>
-                  <Link href="/library/archive">
-                    <Button size="sm" variant="outline" className="rounded-xl text-xs font-bold border-amber-200 text-amber-700 bg-amber-50 hover:bg-amber-100">
-                      Arşive Git →
-                    </Button>
-                  </Link>
-                </div>
-              </div>
-
-              <div className="flex overflow-x-auto gap-3.5 pb-2 snap-x snap-mandatory scrollbar-hide">
-                {latestBooks.map((book) => (
-                  <div
-                    key={book.id}
-                    onClick={() => setViewingBook(book)}
-                    className="snap-start shrink-0 w-[104px] sm:w-[114px] cursor-pointer group/book flex flex-col gap-1.5"
-                  >
-                    <div className="relative aspect-[2/3] rounded-2xl overflow-hidden shadow-md ring-1 ring-slate-200 dark:ring-slate-700 group-hover/book:-translate-y-1 transition-transform duration-200">
-                      <BookCoverImage uri={book.image} title={book.title} author={book.author} />
-                    </div>
-                    <p className="text-[11px] font-bold text-slate-700 dark:text-slate-200 line-clamp-1 px-0.5" title={book.title}>
-                      {book.title}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
+                });
+            })}
           </div>
-
-          {/* RIGHT INTELLIGENCE SIDEBAR (4 cols) */}
-          <div className="lg:col-span-4 space-y-6">
-            {/* 1. Pending Tasks Quick Widget */}
-            <div className={cn("rounded-3xl p-5", themeClasses.CARD_BG)}>
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-violet-100 dark:bg-violet-500/20 text-violet-600 flex items-center justify-center">
-                    <Clock className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="font-black text-sm">Bekleyen Görevler</h2>
-                    <p className="text-[10px] font-bold text-slate-400">{tasks.filter((t) => !t.completed).length} adet açık</p>
-                  </div>
-                </div>
-                <Link href="/tasks" className="text-xs font-bold text-violet-600 hover:underline">
-                  Tümü →
-                </Link>
-              </div>
-
-              {pendingTasksList.length === 0 ? (
-                <div className="py-6 text-center rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700">
-                  <p className="text-xs font-bold text-slate-500">🎉 Tüm görevler tamamlandı!</p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {pendingTasksList.map((t) => {
-                    const assignee = familyMembers.find((m) => m.id === t.assigneeId);
-                    const rewardStars = typeof t.rewardStars === "number" ? t.rewardStars : 1;
-                    return (
-                      <Link
-                        key={t.id}
-                        href="/tasks"
-                        className="flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black text-white shrink-0"
-                            style={{ backgroundColor: assignee?.color || "#6366f1" }}
-                          >
-                            {assignee?.name?.[0] || "G"}
-                          </span>
-                          <span className="text-xs font-bold truncate">{t.title}</span>
-                        </div>
-                        {rewardStars > 0 && (
-                          <Badge className="bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 border-0 text-[10px] font-black shrink-0">
-                            +{rewardStars}⭐
-                          </Badge>
-                        )}
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* 2. Aktif Hedefler */}
-            <div className={cn("rounded-3xl p-5", themeClasses.CARD_BG)}>
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 flex items-center justify-center">
-                    <Target className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="font-black text-sm">Aktif Hedefler</h2>
-                    <p className="text-[10px] font-bold text-slate-400">{activeGoals.length} devam ediyor</p>
-                  </div>
-                </div>
-                <Link href="/goals" className="text-xs font-bold text-rose-600 hover:underline">
-                  Yol Haritası →
-                </Link>
-              </div>
-
-              <div className="space-y-3">
-                {activeGoals.length > 0 ? (
-                  activeGoals.slice(0, 4).map((goal) => (
-                    <div
-                      key={goal.id}
-                      className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 p-3.5"
-                    >
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="min-w-0">
-                          <Link href={`/goals/${goal.id}`} className="font-extrabold text-xs hover:text-rose-600 truncate block">
-                            {goal.title}
-                          </Link>
-                          <p className="text-[10px] text-slate-400 font-semibold flex items-center gap-1 mt-0.5">
-                            <User className="w-3 h-3" /> {goal.assignee?.name}
-                          </p>
-                        </div>
-                        {goal.currentSection && goal.currentSection.status !== "completed" && (
-                          <Button
-                            size="sm"
-                            className="bg-rose-600 hover:bg-rose-700 text-white rounded-xl h-7 px-2.5 text-[11px] font-bold shrink-0"
-                            onClick={() => setEditingGoal({ goal, section: goal.currentSection! })}
-                          >
-                            <Flame className="w-3 h-3 mr-1" /> Ekle
-                          </Button>
-                        )}
-                      </div>
-                      <div className="flex justify-between text-[10px] font-bold text-slate-400 mb-1">
-                        <span className="truncate pr-2">{goal.currentSection?.title || "İlerleme"}</span>
-                        <span className="text-rose-500">%{Math.round(goal.overallProgress)}</span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400"
-                          style={{ width: `${goal.overallProgress}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-center py-6 rounded-2xl bg-slate-50 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-700">
-                    <p className="text-xs font-medium text-slate-400">Henüz aktif hedef yok.</p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* 3. Okuma Liderleri & Videolar Link */}
-            <div className={cn("rounded-3xl p-5", themeClasses.CARD_BG)}>
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 flex items-center justify-center">
-                    <Trophy className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="font-black text-sm">Okuma Liderleri</h2>
-                    <p className="text-[10px] font-bold text-slate-400">Bitirilen kitap & sayfa</p>
-                  </div>
-                </div>
-                <Link href="/library/stats" className="text-xs font-bold text-amber-600 hover:underline">
-                  İstatistik →
-                </Link>
-              </div>
-              <div className="space-y-2">
-                {readingStats.map((stat, idx) => (
-                  <Link
-                    key={stat.memberId}
-                    href="/library"
-                    className="flex items-center gap-3 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                  >
-                    <div className="relative shrink-0">
-                      <div
-                        className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black text-white"
-                        style={{ backgroundColor: stat.color }}
-                      >
-                        {stat.name.charAt(0)}
-                      </div>
-                      {idx === 0 && (
-                        <div className="absolute -top-1 -right-1 bg-amber-400 text-white rounded-full p-0.5">
-                          <Star className="w-2.5 h-2.5 fill-current" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-xs truncate">{stat.name}</p>
-                      <p className="text-[10px] font-bold text-indigo-500">{stat.finishedBooks} kitap</p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="font-black text-sm block leading-none">{stat.pagesRead}</span>
-                      <span className="text-[9px] text-slate-400 font-bold uppercase">Sayfa</span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-
-              {/* Extra Videos shortcut */}
-              <Link
-                href="/videos"
-                className="mt-4 flex items-center justify-between p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/25 border border-rose-200/70 dark:border-rose-500/20 text-rose-700 dark:text-rose-300 hover:bg-rose-100 transition-colors"
-              >
-                <div className="flex items-center gap-2.5">
-                  <PlaySquare className="w-4 h-4" />
-                  <span className="text-xs font-black">Videolar ({videos.length})</span>
-                </div>
-                <ArrowUpRight className="w-4 h-4" />
-              </Link>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      {/* MODALS */}
-      <Dialog open={isAddBookDialogOpen} onOpenChange={setIsAddBookDialogOpen}>
-        <DialogContent className="w-[95vw] md:max-w-3xl flex flex-col max-h-[90dvh] bg-white dark:bg-slate-900 rounded-[2rem] border-slate-200 dark:border-slate-800 overflow-hidden p-0">
-          <FormProvider {...bookFormMethods}>
-            <form onSubmit={bookFormMethods.handleSubmit(handleUpdateBook)} className="flex flex-col min-h-0 flex-1">
-              <DialogHeader className="p-6 pb-4 shrink-0 border-b border-slate-100 dark:border-slate-800">
-                <DialogTitle className="text-xl font-black text-slate-800 dark:text-slate-100">
-                  {editingBook ? "Kitabı Düzenle" : "Yeni Kitap Ekle"}
-                </DialogTitle>
-              </DialogHeader>
-              <div className="overflow-y-auto p-6 flex-1 min-h-0">
-                <BookForm existingTags={allTags} isEditing={!!editingBook} />
-              </div>
-              <DialogFooter className="p-4 shrink-0 border-t border-slate-100 dark:border-slate-800 flex flex-row justify-end gap-2">
-                <Button variant="ghost" type="button" onClick={() => setIsAddBookDialogOpen(false)} disabled={isSubmittingBook} className="rounded-xl font-bold px-5">İptal</Button>
-                <Button type="submit" disabled={isSubmittingBook} className="rounded-xl font-bold px-6 bg-indigo-600 text-white hover:bg-indigo-700 shadow-md h-10">Kaydet</Button>
-              </DialogFooter>
-            </form>
-          </FormProvider>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={isMemberFormOpen} onOpenChange={setIsMemberFormOpen}>
-        <DialogContent className="w-[95%] max-w-md rounded-[2rem] bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 p-6">
-          <DialogHeader>
-            <DialogTitle className="text-xl font-black">Yeni Aile Üyesi Ekle</DialogTitle>
-            <DialogDescription className="text-sm text-slate-500">Ailenize yeni bir üye ekleyin.</DialogDescription>
-          </DialogHeader>
-          <div className="mt-2"><NewFamilyMemberForm onMemberAdded={() => setIsMemberFormOpen(false)} /></div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={!!editingMember} onOpenChange={(open) => !open && setEditingMember(null)}>
-        <DialogContent className="w-[95%] max-w-md rounded-[2rem] bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 p-6">
-          <DialogHeader><DialogTitle className="text-xl font-black">Profili Düzenle</DialogTitle></DialogHeader>
-          <div className="mt-2">{editingMember && <EditFamilyMemberForm member={editingMember} onMemberUpdated={() => setEditingMember(null)} />}</div>
-        </DialogContent>
-      </Dialog>
-
-      <BookDetailDialog
-        book={viewingBook}
-        isOpen={!!viewingBook}
-        onOpenChange={(open) => { if (!open) setViewingBook(null); }}
-        onEdit={handleOpenEditDialog}
-        onAddToLibrary={handleAddToLibrary}
-        familyMembers={familyMembers}
-      />
-
-      <Dialog open={!!editingGoal} onOpenChange={(open) => { if (!open) { setEditingGoal(null); progressForm.reset({ progress: "" as any }); } }}>
-        <DialogContent className="w-[95%] max-w-md rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-rose-600 text-xl font-black">
-              <Flame className="w-5 h-5 fill-rose-600" /> İlerleme Ekle
-            </DialogTitle>
-            <DialogDescription className="font-medium text-sm text-slate-500">{editingGoal?.section.title}</DialogDescription>
-          </DialogHeader>
-          <Form {...progressForm}>
-            <form onSubmit={progressForm.handleSubmit(handleProgressSubmit)} className="space-y-4 mt-2">
-              <FormField control={progressForm.control} name="progress" render={({ field }) => (
-                <FormItem>
-                  <FormLabel className="font-bold text-sm">Miktar ({editingGoal?.goal.unitName})</FormLabel>
-                  <FormControl><Input type="number" className="h-12 rounded-2xl text-lg font-bold" autoFocus {...field} /></FormControl>
-                  <FormMessage />
-                </FormItem>
-              )} />
-              <Button type="submit" className="w-full h-12 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl text-base font-black shadow-md">
-                Kaydet
-              </Button>
-            </form>
-          </Form>
         </DialogContent>
       </Dialog>
     </div>

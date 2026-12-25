@@ -1,3 +1,4 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Check,
   Edit3,
@@ -20,9 +21,9 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from 'react-native';
+import { cardShadow, useAppTheme } from '../constants/theme';
 import { Book } from '../lib/data';
 import {
   addLibraryCategory,
@@ -44,13 +45,13 @@ interface LibraryCategoryManagerModalProps {
 }
 
 const ACCENT_PALETTE = [
-  '#059669',
-  '#6366F1',
-  '#D97706',
-  '#E11D48',
-  '#0284C7',
-  '#7C3AED',
-  '#0D9488',
+  '#10b981',
+  '#6366f1',
+  '#f59e0b',
+  '#f43f5e',
+  '#0ea5e9',
+  '#8b5cf6',
+  '#14b8a6',
 ];
 
 const colorForCategory = (name: string) => {
@@ -72,27 +73,24 @@ export default function LibraryCategoryManagerModal({
   onCategoryDeleted,
   onCategoryAdded,
 }: LibraryCategoryManagerModalProps) {
-  const isDark = useColorScheme() === 'dark';
+  const { theme, isDark } = useAppTheme();
 
-  const palette = useMemo(
-    () => ({
-      bg: isDark ? '#090B12' : '#F4F5F9',
-      surface: isDark ? '#131624' : '#FFFFFF',
-      surfaceSubtle: isDark ? '#1B1F33' : '#F1F5F9',
-      border: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
-      text: isDark ? '#F8FAFC' : '#0F172A',
-      muted: isDark ? '#94A3B8' : '#64748B',
-      subtle: isDark ? '#64748B' : '#94A3B8',
-      emerald: '#059669',
-      emeraldLight: isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5',
-      emeraldText: isDark ? '#6EE7B7' : '#047857',
-      danger: '#E11D48',
-      dangerBg: isDark ? 'rgba(225, 29, 72, 0.16)' : '#FFE4E6',
-    }),
-    [isDark]
-  );
+  const emerald = '#10b981';
+  const emeraldText = isDark ? '#6ee7b7' : '#047857';
+  const emeraldSoft = isDark ? 'rgba(16,185,129,0.16)' : 'rgba(16,185,129,0.1)';
+  const danger = '#ef4444';
+  const dangerSoft = isDark ? 'rgba(239,68,68,0.14)' : 'rgba(239,68,68,0.08)';
+
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
 
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [addFocused, setAddFocused] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
@@ -148,7 +146,7 @@ export default function LibraryCategoryManagerModal({
         setNewCategoryName('');
       }
     } catch {
-      Alert.alert('Hata', 'Kategori eklenemedi.');
+      notify('Hata', 'Kategori eklenemedi.');
     } finally {
       setBusyKey(null);
     }
@@ -165,7 +163,7 @@ export default function LibraryCategoryManagerModal({
     if (!editingCategory) return;
     const cleanNew = editingDraft.trim();
     if (!cleanNew) {
-      Alert.alert('Hata', 'Kategori adı boş bırakılamaz.');
+      notify('Hata', 'Kategori adı boş bırakılamaz.');
       return;
     }
     if (cleanNew === editingCategory) {
@@ -180,7 +178,7 @@ export default function LibraryCategoryManagerModal({
       setEditingCategory(null);
       setEditingDraft('');
     } catch {
-      Alert.alert('Hata', 'Kategori adı değiştirilemedi.');
+      notify('Hata', 'Kategori adı değiştirilemedi.');
     } finally {
       setBusyKey(null);
     }
@@ -195,7 +193,7 @@ export default function LibraryCategoryManagerModal({
       onCategoryDeleted?.(cat);
     } catch {
       setHiddenDeleted((prev) => prev.filter((x) => x !== cat));
-      Alert.alert('Hata', 'Kategori silinirken hata oluştu.');
+      notify('Hata', 'Kategori silinirken hata oluştu.');
     } finally {
       setBusyKey(null);
     }
@@ -211,7 +209,7 @@ export default function LibraryCategoryManagerModal({
       snapshot.forEach((cat) => onCategoryDeleted?.(cat));
     } catch {
       setHiddenDeleted([]);
-      Alert.alert('Hata', 'Kategoriler temizlenirken hata oluştu.');
+      notify('Hata', 'Kategoriler temizlenirken hata oluştu.');
     } finally {
       setBusyKey(null);
     }
@@ -225,72 +223,102 @@ export default function LibraryCategoryManagerModal({
       >
         <View style={styles.backdrop}>
           <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
-          <View style={[styles.sheet, { backgroundColor: palette.surface }]}>
+          <View
+            style={[
+              styles.sheet,
+              { backgroundColor: theme.bg, borderColor: theme.cardBorder },
+            ]}
+          >
+            <View
+              style={[
+                styles.handle,
+                { backgroundColor: isDark ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.14)' },
+              ]}
+            />
+
             {/* Header */}
-            <View style={[styles.header, { borderBottomColor: palette.border }]}>
+            <View style={[styles.header, { borderBottomColor: theme.headerBorder }]}>
               <View style={styles.headerLeft}>
-                <View style={[styles.headerIconBox, { backgroundColor: palette.emeraldLight }]}>
-                  <Layers size={18} color={palette.emeraldText} />
-                </View>
-                <View>
-                  <Text style={[styles.title, { color: palette.text }]}>
+                <LinearGradient
+                  colors={['#10b981', '#0d9488']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.headerIconBox}
+                >
+                  <Layers size={19} color="#ffffff" />
+                </LinearGradient>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.title, { color: theme.textPrimary }]}>
                     Kategorilerim ({activeCategories.length})
                   </Text>
-                  <Text style={[styles.subtitle, { color: palette.muted }]}>
+                  <Text style={[styles.subtitle, { color: theme.textMuted }]}>
                     Yalnızca sizin eklediğiniz kategoriler listelenir
                   </Text>
                 </View>
               </View>
               <TouchableOpacity
                 onPress={onClose}
-                style={[styles.closeBtn, { backgroundColor: palette.surfaceSubtle }]}
+                activeOpacity={0.8}
+                style={[styles.closeBtn, { backgroundColor: theme.cardSubtle }]}
               >
-                <X size={18} color={palette.muted} />
+                <X size={18} color={theme.textSecondary} />
               </TouchableOpacity>
             </View>
 
             {/* Quick Add Row */}
-            <View style={[styles.addSection, { borderBottomColor: palette.border }]}>
+            <View style={[styles.addSection, { borderBottomColor: theme.headerBorder }]}>
               <View style={styles.addRow}>
-                <TextInput
-                  value={newCategoryName}
-                  onChangeText={setNewCategoryName}
-                  onSubmitEditing={handleCreate}
-                  returnKeyType="done"
-                  placeholder="Yeni kategori adı yazın... (Örn: Polisiye)"
-                  placeholderTextColor={palette.subtle}
+                <View
                   style={[
-                    styles.addInput,
+                    styles.addInputWrap,
                     {
-                      backgroundColor: palette.surfaceSubtle,
-                      color: palette.text,
-                      borderColor: palette.border,
+                      backgroundColor: theme.inputBg,
+                      borderColor: addFocused ? emerald : theme.inputBorder,
+                      borderWidth: addFocused ? 1.5 : 1,
                     },
                   ]}
-                />
+                >
+                  <Tag size={15} color={addFocused ? emerald : theme.textMuted} />
+                  <TextInput
+                    value={newCategoryName}
+                    onChangeText={setNewCategoryName}
+                    onFocus={() => setAddFocused(true)}
+                    onBlur={() => setAddFocused(false)}
+                    onSubmitEditing={handleCreate}
+                    returnKeyType="done"
+                    placeholder="Yeni kategori adı yazın... (Örn: Polisiye)"
+                    placeholderTextColor={theme.textMuted}
+                    style={[styles.addInput, { color: theme.textPrimary }]}
+                  />
+                </View>
                 <TouchableOpacity
                   onPress={handleCreate}
                   disabled={busyKey === 'add' || !newCategoryName.trim()}
+                  activeOpacity={0.85}
                   style={[
                     styles.addBtn,
                     {
-                      backgroundColor:
-                        newCategoryName.trim() ? palette.emerald : palette.surfaceSubtle,
+                      backgroundColor: newCategoryName.trim() ? emerald : theme.cardSubtle,
+                      borderColor: newCategoryName.trim() ? emerald : theme.cardBorder,
+                      borderWidth: newCategoryName.trim() ? 0 : 1,
+                      opacity: busyKey === 'add' ? 0.7 : 1,
                     },
                   ]}
                 >
                   {busyKey === 'add' ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <ActivityIndicator size="small" color="#ffffff" />
                   ) : (
                     <>
                       <Plus
                         size={16}
-                        color={newCategoryName.trim() ? '#FFFFFF' : palette.subtle}
+                        color={newCategoryName.trim() ? '#ffffff' : theme.textMuted}
                       />
                       <Text
                         style={[
                           styles.addBtnText,
-                          { color: newCategoryName.trim() ? '#FFFFFF' : palette.subtle },
+                          {
+                            color: newCategoryName.trim() ? '#ffffff' : theme.textMuted,
+                          },
                         ]}
                       >
                         Ekle
@@ -307,20 +335,20 @@ export default function LibraryCategoryManagerModal({
                     <View
                       style={[
                         styles.searchBox,
-                        { backgroundColor: palette.surfaceSubtle, borderColor: palette.border },
+                        { backgroundColor: theme.cardSubtle, borderColor: theme.cardBorder },
                       ]}
                     >
-                      <Search size={14} color={palette.subtle} />
+                      <Search size={14} color={theme.textMuted} />
                       <TextInput
                         value={searchQuery}
                         onChangeText={setSearchQuery}
                         placeholder="Kategorilerimde ara..."
-                        placeholderTextColor={palette.subtle}
-                        style={[styles.searchInput, { color: palette.text }]}
+                        placeholderTextColor={theme.textMuted}
+                        style={[styles.searchInput, { color: theme.textPrimary }]}
                       />
                       {searchQuery ? (
-                        <TouchableOpacity onPress={() => setSearchQuery('')}>
-                          <X size={14} color={palette.subtle} />
+                        <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
+                          <X size={14} color={theme.textMuted} />
                         </TouchableOpacity>
                       ) : null}
                     </View>
@@ -330,15 +358,16 @@ export default function LibraryCategoryManagerModal({
 
                   {!confirmClearAll ? (
                     <TouchableOpacity
+                      activeOpacity={0.8}
                       onPress={() => {
                         setConfirmDeleteCat(null);
                         setEditingCategory(null);
                         setConfirmClearAll(true);
                       }}
-                      style={[styles.clearAllChip, { backgroundColor: palette.dangerBg }]}
+                      style={[styles.clearAllChip, { backgroundColor: dangerSoft }]}
                     >
-                      <Trash2 size={12} color={palette.danger} />
-                      <Text style={[styles.clearAllText, { color: palette.danger }]}>
+                      <Trash2 size={12} color={danger} />
+                      <Text style={[styles.clearAllText, { color: danger }]}>
                         Tümünü Sil
                       </Text>
                     </TouchableOpacity>
@@ -351,25 +380,25 @@ export default function LibraryCategoryManagerModal({
                 <View
                   style={[
                     styles.confirmBanner,
-                    { backgroundColor: palette.dangerBg, borderColor: `${palette.danger}40` },
+                    { backgroundColor: dangerSoft, borderColor: `${danger}40` },
                   ]}
                 >
-                  <Text style={[styles.confirmBannerText, { color: palette.danger }]}>
+                  <Text style={[styles.confirmBannerText, { color: danger }]}>
                     Tüm kategoriler ({activeCategories.length}) silinsin mi?
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 7 }}>
                     <TouchableOpacity
                       onPress={() => setConfirmClearAll(false)}
-                      style={[styles.miniBtn, { backgroundColor: palette.surface }]}
+                      style={[styles.miniBtn, { backgroundColor: theme.card }]}
                     >
-                      <Text style={[styles.miniBtnText, { color: palette.text }]}>Vazgeç</Text>
+                      <Text style={[styles.miniBtnText, { color: theme.textPrimary }]}>Vazgeç</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={handleConfirmClearAll}
                       disabled={busyKey === 'clearAll'}
-                      style={[styles.miniBtn, { backgroundColor: palette.danger }]}
+                      style={[styles.miniBtn, { backgroundColor: danger }]}
                     >
-                      <Text style={[styles.miniBtnText, { color: '#FFFFFF' }]}>
+                      <Text style={[styles.miniBtnText, { color: '#ffffff' }]}>
                         Evet, Hepsini Sil
                       </Text>
                     </TouchableOpacity>
@@ -386,12 +415,27 @@ export default function LibraryCategoryManagerModal({
               keyboardShouldPersistTaps="handled"
             >
               {sortedCategories.length === 0 ? (
-                <View style={styles.emptyBox}>
-                  <Tag size={30} color={palette.subtle} />
-                  <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                <View
+                  style={[
+                    styles.emptyBox,
+                    {
+                      backgroundColor: theme.card,
+                      borderColor: theme.cardBorder,
+                    },
+                  ]}
+                >
+                  <LinearGradient
+                    colors={['#6366f1', '#8b5cf6']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.emptyIcon}
+                  >
+                    <Tag size={26} color="#ffffff" />
+                  </LinearGradient>
+                  <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
                     {searchQuery ? 'Eşleşen kategori yok' : 'Henüz kendi kategoriniz yok'}
                   </Text>
-                  <Text style={[styles.emptySub, { color: palette.muted }]}>
+                  <Text style={[styles.emptySub, { color: theme.textMuted }]}>
                     Yukarıdaki kutuya istediğiniz kategori adını yazıp "Ekle" butonuna basabilirsiniz.
                   </Text>
                 </View>
@@ -411,15 +455,16 @@ export default function LibraryCategoryManagerModal({
                         styles.catRow,
                         {
                           backgroundColor: isConfirmingDel
-                            ? palette.dangerBg
+                            ? dangerSoft
                             : isSelected
-                            ? palette.emeraldLight
-                            : palette.surfaceSubtle,
+                            ? emeraldSoft
+                            : theme.card,
                           borderColor: isConfirmingDel
-                            ? palette.danger
+                            ? danger
                             : isSelected
-                            ? palette.emerald
-                            : palette.border,
+                            ? emerald
+                            : theme.cardBorder,
+                          ...cardShadow(isDark),
                         },
                       ]}
                     >
@@ -433,21 +478,21 @@ export default function LibraryCategoryManagerModal({
                             style={[
                               styles.editInput,
                               {
-                                backgroundColor: palette.surface,
-                                color: palette.text,
-                                borderColor: palette.emerald,
+                                backgroundColor: theme.inputBg,
+                                color: theme.textPrimary,
+                                borderColor: emerald,
                               },
                             ]}
                           />
                           <TouchableOpacity
                             onPress={handleCommitRename}
                             disabled={isBusy}
-                            style={[styles.rowIconBtn, { backgroundColor: palette.emerald }]}
+                            style={[styles.rowIconBtn, { backgroundColor: emerald }]}
                           >
                             {isBusy ? (
-                              <ActivityIndicator size="small" color="#FFFFFF" />
+                              <ActivityIndicator size="small" color="#ffffff" />
                             ) : (
-                              <Check size={16} color="#FFFFFF" />
+                              <Check size={16} color="#ffffff" />
                             )}
                           </TouchableOpacity>
                           <TouchableOpacity
@@ -455,35 +500,35 @@ export default function LibraryCategoryManagerModal({
                               setEditingCategory(null);
                               setEditingDraft('');
                             }}
-                            style={[styles.rowIconBtn, { backgroundColor: palette.surface }]}
+                            style={[styles.rowIconBtn, { backgroundColor: theme.cardSubtle }]}
                           >
-                            <X size={16} color={palette.muted} />
+                            <X size={16} color={theme.textMuted} />
                           </TouchableOpacity>
                         </View>
                       ) : isConfirmingDel ? (
                         <View style={styles.confirmRow}>
                           <View style={{ flex: 1 }}>
-                            <Text style={[styles.catName, { color: palette.danger }]} numberOfLines={1}>
+                            <Text style={[styles.catName, { color: danger }]} numberOfLines={1}>
                               "{cat}" silinsin mi?
                             </Text>
                             {typeof count === 'number' && count > 0 ? (
-                              <Text style={[styles.catCount, { color: palette.danger }]}>
+                              <Text style={[styles.catCount, { color: danger }]}>
                                 {count} kitaptan da kaldırılacak
                               </Text>
                             ) : null}
                           </View>
                           <TouchableOpacity
                             onPress={() => setConfirmDeleteCat(null)}
-                            style={[styles.miniBtn, { backgroundColor: palette.surface }]}
+                            style={[styles.miniBtn, { backgroundColor: theme.card }]}
                           >
-                            <Text style={[styles.miniBtnText, { color: palette.text }]}>İptal</Text>
+                            <Text style={[styles.miniBtnText, { color: theme.textPrimary }]}>İptal</Text>
                           </TouchableOpacity>
                           <TouchableOpacity
                             onPress={() => handleConfirmDelete(cat)}
                             disabled={isBusy}
-                            style={[styles.miniBtn, { backgroundColor: palette.danger }]}
+                            style={[styles.miniBtn, { backgroundColor: danger }]}
                           >
-                            <Text style={[styles.miniBtnText, { color: '#FFFFFF' }]}>Sil</Text>
+                            <Text style={[styles.miniBtnText, { color: '#ffffff' }]}>Sil</Text>
                           </TouchableOpacity>
                         </View>
                       ) : (
@@ -498,28 +543,37 @@ export default function LibraryCategoryManagerModal({
                                 style={[
                                   styles.checkBox,
                                   {
-                                    backgroundColor: isSelected ? palette.emerald : palette.surface,
-                                    borderColor: isSelected ? palette.emerald : palette.border,
+                                    backgroundColor: isSelected ? emerald : theme.cardSubtle,
+                                    borderColor: isSelected ? emerald : theme.cardBorder,
                                   },
                                 ]}
                               >
-                                {isSelected ? <Check size={12} color="#FFFFFF" /> : null}
+                                {isSelected ? <Check size={12} color="#ffffff" /> : null}
                               </View>
                             ) : (
-                              <View style={[styles.dot, { backgroundColor: accent }]} />
+                              <View
+                                style={[
+                                  styles.colorTile,
+                                  {
+                                    backgroundColor: isDark ? `${accent}26` : `${accent}16`,
+                                  },
+                                ]}
+                              >
+                                <Tag size={13} color={accent} />
+                              </View>
                             )}
                             <View style={{ flex: 1 }}>
                               <Text
                                 style={[
                                   styles.catName,
-                                  { color: isSelected ? palette.emeraldText : palette.text },
+                                  { color: isSelected ? emeraldText : theme.textPrimary },
                                 ]}
                                 numberOfLines={1}
                               >
                                 {cat}
                               </Text>
                               {typeof count === 'number' ? (
-                                <Text style={[styles.catCount, { color: palette.muted }]}>
+                                <Text style={[styles.catCount, { color: theme.textMuted }]}>
                                   {count === 0 ? 'Henüz kitap yok' : `${count} kitap`}
                                 </Text>
                               ) : null}
@@ -530,9 +584,10 @@ export default function LibraryCategoryManagerModal({
                             <TouchableOpacity
                               onPress={() => handleStartEdit(cat)}
                               disabled={isBusy}
-                              style={[styles.actionChip, { backgroundColor: palette.surface }]}
+                              activeOpacity={0.8}
+                              style={[styles.actionChip, { backgroundColor: theme.cardSubtle }]}
                             >
-                              <Edit3 size={14} color={palette.text} />
+                              <Edit3 size={14} color={theme.textSecondary} />
                             </TouchableOpacity>
                             <TouchableOpacity
                               onPress={() => {
@@ -541,12 +596,13 @@ export default function LibraryCategoryManagerModal({
                                 setConfirmDeleteCat(cat);
                               }}
                               disabled={isBusy}
-                              style={[styles.actionChip, { backgroundColor: palette.dangerBg }]}
+                              activeOpacity={0.8}
+                              style={[styles.actionChip, { backgroundColor: dangerSoft }]}
                             >
                               {busyKey === `del:${cat}` ? (
-                                <ActivityIndicator size="small" color={palette.danger} />
+                                <ActivityIndicator size="small" color={danger} />
                               ) : (
-                                <Trash2 size={14} color={palette.danger} />
+                                <Trash2 size={14} color={danger} />
                               )}
                             </TouchableOpacity>
                           </View>
@@ -559,17 +615,25 @@ export default function LibraryCategoryManagerModal({
             </ScrollView>
 
             {/* Footer */}
-            <View style={[styles.footer, { borderTopColor: palette.border }]}>
+            <View style={[styles.footer, { borderTopColor: theme.headerBorder }]}>
               <TouchableOpacity
                 onPress={onClose}
-                style={[styles.doneBtn, { backgroundColor: palette.emerald }]}
+                activeOpacity={0.85}
+                style={styles.doneBtnWrap}
               >
-                <Check size={16} color="#FFFFFF" />
-                <Text style={styles.doneBtnText}>
-                  {onToggleSelect
-                    ? `Tamam (${selectedCategories?.length || 0} seçili)`
-                    : 'Tamam'}
-                </Text>
+                <LinearGradient
+                  colors={['#10b981', '#059669']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.doneBtn}
+                >
+                  <Check size={16} color="#ffffff" />
+                  <Text style={styles.doneBtnText}>
+                    {onToggleSelect
+                      ? `Tamam (${selectedCategories?.length || 0} seçili)`
+                      : 'Tamam'}
+                  </Text>
+                </LinearGradient>
               </TouchableOpacity>
             </View>
           </View>
@@ -582,47 +646,60 @@ export default function LibraryCategoryManagerModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.52)',
+    backgroundColor: 'rgba(2,6,23,0.62)',
     justifyContent: 'flex-end',
   },
   sheet: {
     height: '88%',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
     overflow: 'hidden',
+    paddingTop: 8,
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 6,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 18,
-    paddingVertical: 15,
+    paddingVertical: 13,
     borderBottomWidth: 1,
+    gap: 10,
   },
   headerLeft: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 11,
   },
   headerIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
-  subtitle: { fontSize: 12, fontWeight: '600', marginTop: 1 },
+  title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.25 },
+  subtitle: { fontSize: 11.5, fontWeight: '600', marginTop: 2 },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   addSection: {
     paddingHorizontal: 18,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderBottomWidth: 1,
   },
   addRow: {
@@ -630,19 +707,25 @@ const styles = StyleSheet.create({
     gap: 8,
     alignItems: 'center',
   },
+  addInputWrap: {
+    flex: 1,
+    height: 46,
+    borderRadius: 15,
+    paddingHorizontal: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   addInput: {
     flex: 1,
-    height: 44,
-    borderRadius: 13,
-    paddingHorizontal: 13,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '600',
-    borderWidth: 1,
+    paddingVertical: 0,
   },
   addBtn: {
-    height: 44,
+    height: 46,
     paddingHorizontal: 15,
-    borderRadius: 13,
+    borderRadius: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -657,8 +740,8 @@ const styles = StyleSheet.create({
   },
   searchBox: {
     flex: 1,
-    height: 38,
-    borderRadius: 11,
+    height: 40,
+    borderRadius: 13,
     borderWidth: 1,
     paddingHorizontal: 11,
     flexDirection: 'row',
@@ -667,9 +750,9 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 13, fontWeight: '600', paddingVertical: 0 },
   clearAllChip: {
-    height: 38,
+    height: 40,
     paddingHorizontal: 12,
-    borderRadius: 11,
+    borderRadius: 13,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -677,7 +760,7 @@ const styles = StyleSheet.create({
   clearAllText: { fontSize: 12, fontWeight: '800' },
   confirmBanner: {
     marginTop: 10,
-    borderRadius: 13,
+    borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -692,7 +775,7 @@ const styles = StyleSheet.create({
   },
   miniBtn: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: 10,
   },
   miniBtnText: { fontSize: 12, fontWeight: '800' },
@@ -703,17 +786,27 @@ const styles = StyleSheet.create({
   },
   emptyBox: {
     alignItems: 'center',
-    paddingVertical: 44,
+    paddingVertical: 40,
     paddingHorizontal: 24,
     gap: 7,
-  },
-  emptyTitle: { fontSize: 15, fontWeight: '800', marginTop: 4 },
-  emptySub: { fontSize: 12.5, textAlign: 'center', lineHeight: 18 },
-  catRow: {
-    borderRadius: 16,
+    borderRadius: 24,
     borderWidth: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
+  },
+  emptyIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  emptyTitle: { fontSize: 15.5, fontWeight: '800', marginTop: 4 },
+  emptySub: { fontSize: 12.5, fontWeight: '500', textAlign: 'center', lineHeight: 18 },
+  catRow: {
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -723,32 +816,34 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
+    gap: 10,
   },
-  dot: {
-    width: 11,
-    height: 11,
-    borderRadius: 6,
+  colorTile: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   checkBox: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
+    width: 24,
+    height: 24,
+    borderRadius: 8,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  catName: { fontSize: 14.5, fontWeight: '700' },
-  catCount: { fontSize: 11.5, fontWeight: '600', marginTop: 1 },
+  catName: { fontSize: 14.5, fontWeight: '800' },
+  catCount: { fontSize: 11.5, fontWeight: '600', marginTop: 2 },
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
   },
   actionChip: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -760,32 +855,42 @@ const styles = StyleSheet.create({
   },
   editInput: {
     flex: 1,
-    height: 38,
-    borderRadius: 10,
+    height: 40,
+    borderRadius: 11,
     borderWidth: 1.5,
     paddingHorizontal: 11,
     fontSize: 14,
     fontWeight: '700',
+    paddingVertical: 0,
   },
   rowIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   footer: {
     paddingHorizontal: 18,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderTopWidth: 1,
   },
+  doneBtnWrap: {
+    borderRadius: 15,
+    overflow: 'hidden',
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.26,
+    shadowRadius: 9,
+    elevation: 4,
+  },
   doneBtn: {
-    height: 46,
-    borderRadius: 14,
+    height: 50,
+    borderRadius: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
   },
-  doneBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  doneBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
 });

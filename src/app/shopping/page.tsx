@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Button } from "@/components/ui/button";
-import { Plus, ArrowLeft, ListChecks, ShoppingCart, Trash2, MoreVertical, CheckCircle2, Search, Sparkles, Home, Cake, Notebook, Edit, Check, ChevronUp, ChevronDown, Mic, Apple, Beef, Milk, Wheat, Coffee, Package, Droplets, Baby, Star, ShoppingBag, X, ChevronRight } from "lucide-react";
+import { Plus, ArrowLeft, ListChecks, ShoppingCart, Trash2, MoreVertical, CheckCircle2, Search, Sparkles, Home, Cake, Notebook, Edit, Check, ChevronUp, ChevronDown, Mic, Apple, Beef, Milk, Wheat, Coffee, Package, Droplets, Baby, Star, ShoppingBag, X, ChevronRight, LayoutGrid, List, CheckSquare } from "lucide-react";
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -228,9 +228,10 @@ function ListCard({ list, idx, onClick, onEdit, onDelete, onMove, isFirst, isLas
 }
 
 // ─── ITEM ROW (inside list detail) ── vibrant category colored ────────────────
-function ItemRow({ item, onToggle, onEdit, onDelete, isBought, isOddRow }: {
+function ItemRow({ item, onToggle, onEdit, onDelete, isBought, isOddRow, selectMode, isSelected }: {
   item: ShoppingListItemType;
   onToggle: () => void; onEdit?: () => void; onDelete: () => void; isBought: boolean; isOddRow?: boolean;
+  selectMode?: boolean; isSelected?: boolean;
 }) {
   const cat = CATEGORY_CONFIG[item.category || 'Diğer'] || CATEGORY_CONFIG['Diğer'];
   const CatIcon = cat.icon;
@@ -258,15 +259,19 @@ function ItemRow({ item, onToggle, onEdit, onDelete, isBought, isOddRow }: {
     <div onClick={onToggle}
       className={cn(
         "group relative flex items-center gap-3 px-4 py-3 rounded-2xl cursor-pointer transition-all duration-150 active:scale-[0.99] border-2 hover:shadow-md",
-        isOddRow ? cat.lightBg : cat.cardBg, cat.lightBorder
+        isSelected
+          ? "bg-indigo-50/90 dark:bg-indigo-950/50 border-indigo-500 ring-2 ring-indigo-500/20"
+          : cn(isOddRow ? cat.lightBg : cat.cardBg, cat.lightBorder)
       )}>
       {/* Check circle */}
       <button type="button" onClick={e => { e.stopPropagation(); onToggle(); }}
         className={cn(
-          "w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all bg-white dark:bg-slate-900 hover:border-emerald-500 hover:bg-emerald-50",
-          cat.lightBorder
+          "w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all",
+          isSelected
+            ? "bg-indigo-600 border-indigo-600 text-white"
+            : cn("bg-white dark:bg-slate-900 hover:border-emerald-500 hover:bg-emerald-50", cat.lightBorder)
         )}>
-        <Check className="h-3 w-3 text-emerald-500 opacity-0 group-hover:opacity-60 transition-opacity" />
+        <Check className={cn("h-3 w-3 transition-opacity", isSelected ? "text-white opacity-100 stroke-[3]" : "text-emerald-500 opacity-0 group-hover:opacity-60")} />
       </button>
 
       {/* Category icon badge */}
@@ -275,7 +280,7 @@ function ItemRow({ item, onToggle, onEdit, onDelete, isBought, isOddRow }: {
       </div>
 
       {/* Name */}
-      <span className={cn("flex-grow font-bold text-sm truncate", cat.cardText)}>
+      <span className={cn("flex-grow font-bold text-sm truncate", isSelected ? "line-through text-indigo-700 dark:text-indigo-300" : cat.cardText)}>
         {item.name}
       </span>
 
@@ -308,6 +313,13 @@ export default function ShoppingPage() {
   const [activeTab, setActiveTab] = useState<'pending' | 'bought'>('pending');
 
   const [isAddItemOpen, setIsAddItemOpen] = useState(false);
+  const [isBulkOpen, setIsBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const [bulkCategory, setBulkCategory] = useState<string>('Diğer');
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [newItemName, setNewItemName] = useState('');
   const [newItemCategory, setNewItemCategory] = useState<string>('Diğer');
   const [editingItem, setEditingItem] = useState<ShoppingListItemType | null>(null);
@@ -440,6 +452,85 @@ export default function ShoppingPage() {
     }
   };
 
+  const handleBulkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedList || !bulkText.trim()) return;
+    const names = bulkText
+      .split(/[\n,;]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (names.length === 0) return;
+    try {
+      await addShoppingListItemsBatchToList(
+        selectedList.id,
+        names.map(name => ({ name, category: bulkCategory }))
+      );
+      setBulkText('');
+      setIsBulkOpen(false);
+      toast({ title: `✅ ${names.length} ürün toplu eklendi` });
+    } catch {
+      toast({ title: "Toplu ekleme başarısız", variant: "destructive" });
+    }
+  };
+
+  const toggleSelectItem = (itemId: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      next.has(itemId) ? next.delete(itemId) : next.add(itemId);
+      return next;
+    });
+  };
+
+  const handleMoveSelectedToBought = async (ids: string[]) => {
+    if (!selectedList || ids.length === 0) return;
+    try {
+      for (const id of ids) {
+        await moveItemToBought(selectedList.id, id);
+      }
+      setSelectedIds(new Set());
+      setSelectMode(false);
+      toast({ title: `✅ ${ids.length} ürün alındı olarak işaretlendi` });
+    } catch {
+      toast({ title: "İşlem başarısız", variant: "destructive" });
+    }
+  };
+
+  const handleDeleteSelected = async (ids: string[]) => {
+    if (!selectedList || ids.length === 0) return;
+    try {
+      for (const id of ids) {
+        await deleteShoppingListItemFromList(selectedList.id, id, false);
+      }
+      setSelectedIds(new Set());
+      setSelectMode(false);
+      toast({ title: `🗑️ ${ids.length} ürün silindi` });
+    } catch {
+      toast({ title: "Silme başarısız", variant: "destructive" });
+    }
+  };
+
+  const toggleCollapseCategory = (catName: string) => {
+    setCollapsedCats(prev => {
+      const next = new Set(prev);
+      next.has(catName) ? next.delete(catName) : next.add(catName);
+      return next;
+    });
+  };
+
+  const handleMoveAllPendingToBought = async () => {
+    if (!selectedList) return;
+    const listItems = selectedList.items || [];
+    if (listItems.length === 0) return;
+    try {
+      for (const item of listItems) {
+        await moveItemToBought(selectedList.id, item.id);
+      }
+      toast({ title: `✅ ${listItems.length} ürün alındı olarak işaretlendi` });
+    } catch {
+      toast({ title: "Ürünler taşınamadı", variant: "destructive" });
+    }
+  };
+
   const handleSaveEditedItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedList || !editingItem || !editItemName.trim()) return;
@@ -507,7 +598,7 @@ export default function ShoppingPage() {
           <div className="px-4 py-4 flex items-center gap-3">
             <Button variant="ghost" size="icon"
               className="rounded-full h-9 w-9 bg-white/20 hover:bg-white/30 text-white active:scale-95"
-              onClick={() => setSelectedList(null)}>
+              onClick={() => { setSelectedList(null); setSelectMode(false); setSelectedIds(new Set()); setCollapsedCats(new Set()); }}>
               <ArrowLeft className="h-5 w-5" />
             </Button>
             <div className="p-2 bg-white/20 rounded-xl">
@@ -595,6 +686,30 @@ export default function ShoppingPage() {
                 </div>
               )}
 
+              {/* Bulk & Mark-All Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsBulkOpen(true)}
+                  className="rounded-xl text-xs font-bold border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+                >
+                  <ListChecks className="w-3.5 h-3.5 mr-1.5" /> Toplu Ekle
+                </Button>
+                {pendingItems.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleMoveAllPendingToBought}
+                    className="rounded-xl text-xs font-bold border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" /> Tümünü Alındı Yap ({pendingItems.length})
+                  </Button>
+                )}
+              </div>
+
               {/* Quick-add chips */}
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 <span className="text-[10px] font-black tracking-wider uppercase text-slate-400 mr-1">⚡ HIZLI EKLE:</span>
@@ -635,38 +750,186 @@ export default function ShoppingPage() {
                   <p className="font-bold text-slate-700 dark:text-slate-300 text-lg">Liste boş!</p>
                   <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">Yukarıdaki kutudan veya hızlı butonlardan ürün ekleyebilirsiniz.</p>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pb-4 items-start">
-                  {sortedCategories.map(([category, items]) => {
-                    const cat = CATEGORY_CONFIG[category] || CATEGORY_CONFIG['Diğer'];
-                    const CatIcon = cat.icon;
-                    return (
-                      <div key={category} className="bg-white/60 dark:bg-slate-900/50 backdrop-blur-sm p-3.5 rounded-3xl border border-white/80 dark:border-slate-800/80 shadow-sm">
-                        {/* Colored category header pill */}
-                        <div className={cn("flex items-center gap-3 px-4 py-2.5 rounded-2xl mb-2.5 shadow-sm", cat.lightBg, "border", cat.lightBorder)}>
-                          <div className={cn("p-1.5 rounded-xl shadow-sm", cat.solidBg)}>
-                            <CatIcon className="h-4 w-4 text-white" />
-                          </div>
-                          <span className={cn("text-xs font-black uppercase tracking-widest", cat.solidText)}>{category}</span>
-                          <div className={cn("ml-auto flex items-center justify-center min-w-[24px] h-6 rounded-full text-[11px] font-black text-white shadow-sm px-2", cat.solidBg)}>
-                            {items.length}
-                          </div>
-                        </div>
-                        {/* Items */}
-                        <div className="space-y-2">
-                          {items.map((item, idx) => (
-                            <ItemRow key={`${item.id}-${idx}`} item={item} isBought={false} isOddRow={idx % 2 === 1}
-                              onToggle={() => moveItemToBought(selectedList.id, item.id)}
-                              onEdit={() => { setEditingItem(item); setEditItemName(item.name); setEditItemCat(item.category || 'Diğer'); }}
-                              onDelete={() => deleteShoppingListItemFromList(selectedList.id, item.id, false)}
-                            />
-                          ))}
+              ) : (() => {
+                const activeSelectedIds = pendingItems.filter(it => selectedIds.has(it.id)).map(it => it.id);
+                const allSelected = pendingItems.length > 0 && activeSelectedIds.length === pendingItems.length;
+                const allCollapsed = sortedCategories.length > 0 && sortedCategories.every(([c]) => collapsedCats.has(c));
+                return (
+                  <div className="space-y-4">
+                    {/* Smart View & Selection Controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant={selectMode ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => {
+                            if (selectMode) { setSelectMode(false); setSelectedIds(new Set()); }
+                            else setSelectMode(true);
+                          }}
+                          className={cn("rounded-xl text-xs font-bold h-9", selectMode && "bg-indigo-600 hover:bg-indigo-700 text-white")}
+                        >
+                          <CheckSquare className="w-3.5 h-3.5 mr-1.5" />
+                          {selectMode ? `Seçim Modu (${activeSelectedIds.length})` : 'Çoklu Seç'}
+                        </Button>
+                        {selectMode && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              if (allSelected) setSelectedIds(new Set());
+                              else setSelectedIds(new Set(pendingItems.map(it => it.id)));
+                            }}
+                            className="rounded-xl text-xs font-bold h-9"
+                          >
+                            {allSelected ? 'Seçimi Temizle' : 'Tümünü Seç'}
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {sortedCategories.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              if (allCollapsed) setCollapsedCats(new Set());
+                              else setCollapsedCats(new Set(sortedCategories.map(([c]) => c)));
+                            }}
+                            className="rounded-xl text-xs font-bold h-9"
+                          >
+                            {allCollapsed ? <><ChevronDown className="w-3.5 h-3.5 mr-1" /> Genişlet</> : <><ChevronUp className="w-3.5 h-3.5 mr-1" /> Daralt</>}
+                          </Button>
+                        )}
+                        <div className="inline-flex p-1 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-border">
+                          <button
+                            type="button"
+                            onClick={() => setViewMode('list')}
+                            className={cn("p-1.5 rounded-lg transition-all", viewMode === 'list' ? "bg-indigo-600 text-white" : "text-muted-foreground")}
+                            title="Liste Görünümü"
+                          >
+                            <List className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setViewMode('grid')}
+                            className={cn("p-1.5 rounded-lg transition-all", viewMode === 'grid' ? "bg-indigo-600 text-white" : "text-muted-foreground")}
+                            title="Izgara Görünümü"
+                          >
+                            <LayoutGrid className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pb-4 items-start">
+                      {sortedCategories.map(([category, items]) => {
+                        const cat = CATEGORY_CONFIG[category] || CATEGORY_CONFIG['Diğer'];
+                        const CatIcon = cat.icon;
+                        const isCollapsed = collapsedCats.has(category);
+                        return (
+                          <div key={category} className="bg-white/60 dark:bg-slate-900/50 backdrop-blur-sm p-3.5 rounded-3xl border border-white/80 dark:border-slate-800/80 shadow-sm">
+                            <button
+                              type="button"
+                              onClick={() => toggleCollapseCategory(category)}
+                              className={cn("w-full flex items-center gap-3 px-4 py-2.5 rounded-2xl shadow-sm transition-all", !isCollapsed && "mb-2.5", cat.lightBg, "border", cat.lightBorder)}
+                            >
+                              <div className={cn("p-1.5 rounded-xl shadow-sm", cat.solidBg)}>
+                                <CatIcon className="h-4 w-4 text-white" />
+                              </div>
+                              <span className={cn("text-xs font-black uppercase tracking-widest", cat.solidText)}>{category}</span>
+                              <div className="ml-auto flex items-center gap-2">
+                                <span className={cn("flex items-center justify-center min-w-[24px] h-6 rounded-full text-[11px] font-black text-white shadow-sm px-2", cat.solidBg)}>
+                                  {items.length}
+                                </span>
+                                {isCollapsed ? <ChevronDown className={cn("w-4 h-4", cat.solidText)} /> : <ChevronUp className={cn("w-4 h-4", cat.solidText)} />}
+                              </div>
+                            </button>
+
+                            {!isCollapsed && (
+                              viewMode === 'grid' ? (
+                                <div className="grid grid-cols-2 gap-2">
+                                  {items.map((item, idx) => {
+                                    const isSel = selectedIds.has(item.id);
+                                    return (
+                                      <button
+                                        key={`${item.id}-${idx}`}
+                                        type="button"
+                                        onClick={() => selectMode ? toggleSelectItem(item.id) : moveItemToBought(selectedList.id, item.id)}
+                                        className={cn(
+                                          "flex items-center gap-2 p-2.5 rounded-2xl border-2 text-left transition-all active:scale-95",
+                                          isSel
+                                            ? "bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-700 dark:text-indigo-200"
+                                            : cn(cat.cardBg, cat.lightBorder, cat.cardText)
+                                        )}
+                                      >
+                                        <span className={cn("w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0", isSel ? "bg-indigo-600 border-indigo-600 text-white" : cn("bg-white dark:bg-slate-900", cat.lightBorder))}>
+                                          {isSel && <Check className="w-3 h-3 stroke-[3]" />}
+                                        </span>
+                                        <span className={cn("text-xs font-bold truncate", isSel && "line-through")}>{item.name}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <div className="space-y-2">
+                                  {items.map((item, idx) => (
+                                    <ItemRow
+                                      key={`${item.id}-${idx}`}
+                                      item={item}
+                                      isBought={false}
+                                      isOddRow={idx % 2 === 1}
+                                      selectMode={selectMode}
+                                      isSelected={selectedIds.has(item.id)}
+                                      onToggle={() => selectMode ? toggleSelectItem(item.id) : moveItemToBought(selectedList.id, item.id)}
+                                      onEdit={() => { setEditingItem(item); setEditItemName(item.name); setEditItemCat(item.category || 'Diğer'); }}
+                                      onDelete={() => deleteShoppingListItemFromList(selectedList.id, item.id, false)}
+                                    />
+                                  ))}
+                                </div>
+                              )
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Floating Batch Action Bar */}
+                    {activeSelectedIds.length > 0 && (
+                      <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-lg rounded-2xl bg-slate-900/95 dark:bg-card/95 backdrop-blur-xl text-white dark:text-foreground border border-white/15 dark:border-border shadow-2xl px-4 py-3 flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedIds(new Set())}
+                          className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 transition-colors"
+                          title="Seçimi temizle"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                        <span className="text-xs font-black flex-1">{activeSelectedIds.length} ürün seçili</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleDeleteSelected(activeSelectedIds)}
+                          className="rounded-xl text-xs font-bold h-8 bg-rose-500/20 border-rose-400/40 text-rose-200 hover:bg-rose-500/30"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 mr-1" /> Sil
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => handleMoveSelectedToBought(activeSelectedIds)}
+                          className="rounded-xl text-xs font-bold h-8 bg-emerald-500 hover:bg-emerald-600 text-white"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Alındı Yap
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </>
           )}
 
@@ -707,6 +970,45 @@ export default function ShoppingPage() {
             <Plus className="h-6 w-6" />
           </Button>
         </div>
+
+        {/* Bulk Add Dialog */}
+        <Dialog open={isBulkOpen} onOpenChange={setIsBulkOpen}>
+          <DialogContent className="w-[95%] sm:max-w-md rounded-3xl p-6">
+            <DialogHeader>
+              <DialogTitle className="font-black">📋 Toplu Ürün Ekle</DialogTitle>
+              <DialogDescription>Her satıra veya virgül arasına bir ürün yazarak tek seferde ekleyin.</DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleBulkSubmit} className="space-y-4 pt-2">
+              <div>
+                <label className="text-xs font-bold text-muted-foreground block mb-1.5">Ürün Listesi</label>
+                <textarea
+                  value={bulkText}
+                  onChange={e => setBulkText(e.target.value)}
+                  rows={6}
+                  placeholder={"Süt\nEkmek\nYumurta\nDomates"}
+                  className="w-full rounded-2xl border border-input bg-background px-3.5 py-2.5 text-sm font-medium outline-none focus:ring-2 focus:ring-primary/30 resize-none"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-muted-foreground block mb-1">Varsayılan Kategori</label>
+                <select
+                  value={bulkCategory}
+                  onChange={e => setBulkCategory(e.target.value)}
+                  className="w-full h-11 px-3 rounded-xl border border-input bg-background text-sm font-bold"
+                >
+                  {CATEGORY_ORDER.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setIsBulkOpen(false)} className="rounded-xl">İptal</Button>
+                <Button type="submit" disabled={!bulkText.trim()} className="rounded-xl bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] text-white font-bold">
+                  Tümünü Ekle
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
 
         {/* Edit Item Dialog */}
         <Dialog open={!!editingItem} onOpenChange={(o) => { if (!o) setEditingItem(null); }}>
@@ -844,56 +1146,61 @@ export default function ShoppingPage() {
   const totalBought  = shoppingLists.reduce((s, l) => s + (l.boughtItems || []).length, 0);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-100 via-violet-50 to-fuchsia-100 dark:from-slate-950 dark:via-indigo-950/30 dark:to-slate-950 relative overflow-x-hidden">
-      {/* Big colorful blobs */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-        <div className="absolute top-[-10%] left-[-5%] w-80 h-80 bg-indigo-400/30 dark:bg-indigo-700/20 rounded-full blur-3xl" />
-        <div className="absolute top-[20%] right-[-10%] w-72 h-72 bg-fuchsia-400/20 dark:bg-fuchsia-700/10 rounded-full blur-3xl" />
-        <div className="absolute bottom-[10%] left-[20%] w-64 h-64 bg-violet-400/20 dark:bg-violet-700/10 rounded-full blur-3xl" />
-      </div>
+    <div className="min-h-screen bg-background pb-28">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6 space-y-6">
+        {/* ── Unified Hero Banner ── */}
+        <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#4f46e5] via-[#6366f1] to-[#7c3aed] p-6 sm:p-8 text-white shadow-xl shadow-indigo-500/20">
+          <div className="pointer-events-none absolute -top-20 -right-16 h-64 w-64 rounded-full bg-white/15 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-fuchsia-300/20 blur-3xl" />
 
-      <div className="relative z-10 max-w-5xl mx-auto px-4 py-6 pb-32 space-y-6">
-        {/* ── Header ── */}
-        <div className="pt-4 md:pt-8">
-          <div className="flex items-center gap-3 mb-1">
-            <div className="p-3 bg-gradient-to-br from-indigo-500 to-violet-600 rounded-2xl shadow-lg shadow-indigo-500/30">
-              <ShoppingCart className="w-7 h-7 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
-                Alışveriş <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-fuchsia-600">Listeleri</span>
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">İhtiyaçlarını organize et.</p>
-            </div>
-          </div>
-        </div>
-
-        {/* ── Stats ── */}
-        {shoppingLists.length > 0 && (
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              { label: 'Liste', val: shoppingLists.length, gradient: 'from-indigo-500 to-violet-600', emoji: '📋' },
-              { label: 'Alınacak', val: totalPending, gradient: 'from-amber-500 to-orange-500', emoji: '🛒' },
-              { label: 'Alındı', val: totalBought, gradient: 'from-emerald-500 to-teal-500', emoji: '✅' },
-            ].map(s => (
-              <div key={s.label} className={cn("rounded-2xl p-4 flex flex-col items-center justify-center gap-1 text-white shadow-lg bg-gradient-to-br", s.gradient)}>
-                <span className="text-2xl">{s.emoji}</span>
-                <span className="text-2xl font-black">{s.val}</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-white/80">{s.label}</span>
+          <div className="relative flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div className="flex items-start gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-white/15 border border-white/25 backdrop-blur-md flex items-center justify-center shrink-0 shadow-inner">
+                <ShoppingCart className="w-7 h-7 text-white" />
               </div>
-            ))}
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-widest text-indigo-100/90">Ev &amp; Mutfak</span>
+                <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight">Alışveriş Listeleri</h1>
+                <p className="text-xs sm:text-sm text-indigo-100/85 font-medium mt-1">
+                  Haftalık market, pazar ve acil ihtiyaçlarını kategorili takip et.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {shoppingLists.length > 0 && (
+                <div className="flex items-center gap-2 bg-white/12 border border-white/20 backdrop-blur-md rounded-2xl px-3.5 py-2.5">
+                  <div className="text-center px-2">
+                    <div className="text-lg font-black leading-none">{shoppingLists.length}</div>
+                    <div className="text-[10px] font-bold text-indigo-100/80 mt-0.5">Liste</div>
+                  </div>
+                  <div className="w-px h-7 bg-white/20" />
+                  <div className="text-center px-2">
+                    <div className="text-lg font-black leading-none text-amber-200">{totalPending}</div>
+                    <div className="text-[10px] font-bold text-indigo-100/80 mt-0.5">Alınacak</div>
+                  </div>
+                  <div className="w-px h-7 bg-white/20" />
+                  <div className="text-center px-2">
+                    <div className="text-lg font-black leading-none text-emerald-200">{totalBought}</div>
+                    <div className="text-[10px] font-bold text-indigo-100/80 mt-0.5">Alındı</div>
+                  </div>
+                </div>
+              )}
+              <Button
+                onClick={() => { setEditingList(null); setListDialogOpen(true); }}
+                className="h-11 px-5 rounded-2xl bg-white text-indigo-700 hover:bg-indigo-50 font-black shadow-lg"
+              >
+                <Plus className="h-4 w-4 mr-1.5" /> Yeni Liste
+              </Button>
+            </div>
           </div>
-        )}
+        </section>
 
         {/* ── Lists Grid ── */}
         {shoppingLists.length > 0 ? (
           <div>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Listelerim</h2>
-              <Button onClick={() => { setEditingList(null); setListDialogOpen(true); }}
-                className="h-9 px-4 rounded-xl text-xs font-bold bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white shadow-md shadow-indigo-500/30">
-                <Plus className="h-3.5 w-3.5 mr-1" /> Yeni Liste
-              </Button>
+            <div className="flex items-center justify-between mb-4 px-1">
+              <h2 className="text-sm font-black uppercase tracking-widest text-muted-foreground">Listelerim ({shoppingLists.length})</h2>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
               {shoppingLists.map((list, index) => (

@@ -1,9 +1,9 @@
-import { View, Text, ScrollView, FlatList, TouchableOpacity, ActivityIndicator, Image, TextInput, Modal, Alert, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
-import { useColorScheme } from 'nativewind';
+import { View, Text, ScrollView, FlatList, TouchableOpacity, ActivityIndicator, Image, TextInput, Modal, Alert, KeyboardAvoidingView, Platform, StyleSheet, Share } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, Search, Plus, X, Trash2, Edit, Check, Settings, BookOpen, Layers, Star, LayoutGrid, LayoutList, Columns, Sparkles, RefreshCw } from 'lucide-react-native';
+import { format } from 'date-fns';
+import { ChevronLeft, Search, Plus, X, Trash2, Edit, Check, Settings, BookOpen, Layers, Star, LayoutGrid, LayoutList, Columns, Sparkles, RefreshCw, Upload, Download } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { useAuth } from '../context/auth-context';
@@ -14,6 +14,7 @@ import {
   deleteBook, 
   updateTags, 
   deleteLibraryCategory,
+  addLibraryCategory,
   addBook,
   addBookToMemberLibrary, 
   onUserLibrariesUpdate 
@@ -25,6 +26,8 @@ import CoverSearchModal from '../components/CoverSearchModal';
 import EditBookModal from '../components/EditBookModal';
 import LibraryCategoryManagerModal from '../components/LibraryCategoryManagerModal';
 import { runBatchCoverRepair } from '../lib/bookCoverTools';
+import { useAppTheme } from '../constants/theme';
+import { Chip, HeaderAction, ScreenHeader, SegmentedControl, TextField } from '../components/ui';
 
 const themeColors = {
   PAGE_BG: 'bg-[#e8f8f5] dark:bg-[#0b1b18]',
@@ -37,9 +40,16 @@ const themeColors = {
 export default function LibraryArchiveScreen() {
   const router = useRouter();
   const { missingOnly } = useLocalSearchParams<{ missingOnly?: string }>();
-  const { colorScheme } = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const { theme, isDark, colors } = useAppTheme();
   const { familyId, familyMembers } = useAuth();
+
+  const notify = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(message ? `${title}: ${message}` : title);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
 
   // State
   const [books, setBooks] = useState<Book[]>([]);
@@ -67,6 +77,9 @@ export default function LibraryArchiveScreen() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [bulkJsonText, setBulkJsonText] = useState('');
+  const [importingBulk, setImportingBulk] = useState(false);
   
   // Selected / Editing Book
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
@@ -140,6 +153,92 @@ export default function LibraryArchiveScreen() {
      return grouped;
   }, [filteredBooks, allTags]);
 
+  const handleBulkJsonImport = async () => {
+    if (importingBulk) return;
+    let parsed: any;
+    try {
+      parsed = JSON.parse(bulkJsonText);
+    } catch {
+      notify('Geçersiz JSON', 'JSON formatını kontrol edin.');
+      return;
+    }
+    if (!Array.isArray(parsed)) {
+      notify('Geçersiz JSON', 'JSON bir dizi (array) olmalıdır.');
+      return;
+    }
+    setImportingBulk(true);
+    try {
+      let added = 0;
+      const importedTags = new Set<string>();
+      for (const item of parsed) {
+        if (!item?.title) continue;
+        const tags = Array.isArray(item.tags) ? item.tags.map((t: any) => String(t)).filter(Boolean) : [];
+        tags.forEach((t: string) => importedTags.add(t));
+        await addBook({
+          type: 'Kitap',
+          title: String(item.title),
+          author: item.author ? String(item.author) : '',
+          pageCount: item.pageCount ? Number(item.pageCount) : undefined,
+          description: item.description ? String(item.description) : '',
+          image: normalizeBookCoverUri(item.image) || 'https://placehold.co/300x450.png',
+          tags,
+          isForChildren: !!item.isForChildren,
+          rating: 0,
+          readers: [],
+        });
+        added += 1;
+      }
+      const mergedTags = Array.from(new Set([...allTags, ...importedTags]));
+      if (mergedTags.length > allTags.length) {
+        await updateTags('libraryTags', mergedTags);
+      }
+      notify('Toplu İçe Aktarma Başarılı', `${added} kitap eklendi.`);
+      setBulkJsonText('');
+      setIsBulkModalOpen(false);
+    } catch (e: any) {
+      notify('Hata', e?.message || 'Kitaplar içe aktarılamadı.');
+    } finally {
+      setImportingBulk(false);
+    }
+  };
+
+  const handleDownloadList = async () => {
+    if (books.length === 0) {
+      notify('Hata', 'İndirilecek kitap yok.');
+      return;
+    }
+    const headers = ['Kitap Adı', 'Yazar', 'Sayfa', 'Raflar', 'Çocuk'];
+    const rows = books.map((book) => [
+      `"${book.title.replace(/"/g, '""')}"`,
+      `"${(book.author || '').replace(/"/g, '""')}"`,
+      book.pageCount || 0,
+      `"${(book.tags || []).join(', ').replace(/"/g, '""')}"`,
+      book.isForChildren ? 'Evet' : 'Hayır',
+    ]);
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const fileName = `kitap-listesi-${format(new Date(), 'yyyy-MM-dd')}.csv`;
+    if (Platform.OS === 'web') {
+      if (typeof document !== 'undefined') {
+        const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        notify('Başarılı', 'CSV dosyası indirildi.');
+      }
+      return;
+    }
+    try {
+      await Share.share({ title: fileName, message: csvContent });
+    } catch (e: any) {
+      notify('Hata', e?.message || 'Liste paylaşılamadı.');
+    }
+  };
+
   // Get assignments map for selectedBook: memberId -> boolean (is in library)
   const bookAssignments = useMemo(() => {
     const map = new Map<string, boolean>();
@@ -160,12 +259,12 @@ export default function LibraryArchiveScreen() {
       const res = await addBookToMemberLibrary(familyId, memberId, selectedBook.id);
       const member = familyMembers.find(m => m.id === memberId);
       if (res === 'added') {
-        Alert.alert("Başarılı", `Kitap ${member?.name} kütüphanesine (Sıradakiler) eklendi.`);
+        notify("Başarılı", `Kitap ${member?.name} kütüphanesine (Sıradakiler) eklendi.`);
       } else {
-        Alert.alert("Bilgi", `Bu kitap zaten ${member?.name} kütüphanesinde bulunuyor.`);
+        notify("Bilgi", `Bu kitap zaten ${member?.name} kütüphanesinde bulunuyor.`);
       }
     } catch (e) {
-      Alert.alert("Hata", "Kitap atama sırasında hata oluştu.");
+      notify("Hata", "Kitap atama sırasında hata oluştu.");
     }
   };
 
@@ -185,9 +284,9 @@ export default function LibraryArchiveScreen() {
       }
 
       setIsAddModalOpen(false);
-      Alert.alert("Başarılı", `"${formData.title}" başarıyla veritabanına eklendi.`);
+      notify("Başarılı", `"${formData.title}" başarıyla veritabanına eklendi.`);
     } catch (e) {
-      Alert.alert("Hata", "Yeni kitap eklenirken hata oluştu.");
+      notify("Hata", "Yeni kitap eklenirken hata oluştu.");
     }
   };
 
@@ -207,80 +306,76 @@ export default function LibraryArchiveScreen() {
     setBatchRunning(false);
 
     if (result.total === 0) {
-      Alert.alert('Tamam', 'Arşivdeki tüm kitapların kapak görseli mevcut.');
+      notify('Tamam', 'Arşivdeki tüm kitapların kapak görseli mevcut.');
       return;
     }
 
-    Alert.alert(
+    notify(
       result.cancelled ? 'Durduruldu' : 'Tamamlandı ✨',
       `${result.scanned} kitap tarandı.\n• ${result.updated} kapak otomatik eklendi / onarıldı.\n• ${result.failed} kitap bulunamadı ("Görselsiz Kitaplar" filtresinden elle seçebilirsiniz).`
     );
   };
 
   const handleDeleteBookConfirm = async (bookId: string, title: string) => {
-    Alert.alert(
-      "Kitabı Sil",
-      `"${title}" eserini veritabanından tamamen silmek istediğinize emin misiniz? Bu işlem geri alınamaz!`,
-      [
-        { text: "Vazgeç", style: "cancel" },
-        { 
-          text: "Sil", 
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteBook(bookId);
-              setIsDetailModalOpen(false);
-              setSelectedBook(null);
-              Alert.alert("Başarılı", "Kitap veritabanından silindi.");
-            } catch(e) {
-              Alert.alert("Hata", "Kitap silinirken bir sorun oluştu.");
-            }
-          }
-        }
-      ]
-    );
+    const runDelete = async () => {
+      try {
+        await deleteBook(bookId);
+        setIsDetailModalOpen(false);
+        setSelectedBook(null);
+        notify("Başarılı", "Kitap veritabanından silindi.");
+      } catch (e) {
+        notify("Hata", "Kitap silinirken bir sorun oluştu.");
+      }
+    };
+    const message = `"${title}" eserini veritabanından tamamen silmek istediğinize emin misiniz? Bu işlem geri alınamaz!`;
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert("Kitabı Sil", message, [
+      { text: "Vazgeç", style: "cancel" },
+      { text: "Sil", style: "destructive", onPress: () => { void runDelete(); } },
+    ]);
   };
 
   const handleCreateTag = async () => {
-    if (!newTagName.trim()) {
-      Alert.alert("Hata", "Lütfen bir raf adı girin.");
+    const clean = newTagName.trim();
+    if (!clean) {
+      notify("Hata", "Lütfen bir raf adı girin.");
       return;
     }
 
-    if (allTags.includes(newTagName.trim())) {
-      Alert.alert("Bilgi", "Bu raf zaten bulunuyor.");
+    if (allTags.some((t) => t.toLocaleLowerCase('tr-TR') === clean.toLocaleLowerCase('tr-TR'))) {
+      notify("Bilgi", "Bu raf zaten bulunuyor.");
       return;
     }
 
     try {
-      const updated = [...allTags, newTagName.trim()];
-      await updateTags("libraryTags", updated);
+      await addLibraryCategory(clean);
       setNewTagName("");
-      Alert.alert("Başarılı", "Yeni raf başarıyla oluşturuldu.");
+      notify("Başarılı", "Yeni raf başarıyla oluşturuldu.");
     } catch(e) {
-      Alert.alert("Hata", "Raf oluşturulurken hata oluştu.");
+      notify("Hata", "Raf oluşturulurken hata oluştu.");
     }
   };
 
   const handleDeleteTag = async (tag: string) => {
-    Alert.alert(
-      "Rafı Sil",
-      `"${tag}" kategorisini silmek istediğinize emin misiniz? Bu kategoriye bağlı kitaplardan da kaldırılacaktır.`,
-      [
-        { text: "İptal", style: "cancel" },
-        { 
-          text: "Sil", 
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteLibraryCategory(tag, true);
-            } catch (e) {
-              Alert.alert("Hata", "Raf silinirken sorun oluştu.");
-            }
-          }
-        }
-      ]
-    );
+    const runDelete = async () => {
+      try {
+        await deleteLibraryCategory(tag, true);
+      } catch (e) {
+        notify("Hata", "Raf silinirken sorun oluştu.");
+      }
+    };
+    const message = `"${tag}" kategorisini silmek istediğinize emin misiniz? Bu kategoriye bağlı kitaplardan da kaldırılacaktır.`;
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void runDelete();
+      return;
+    }
+    Alert.alert("Rafı Sil", message, [
+      { text: "İptal", style: "cancel" },
+      { text: "Sil", style: "destructive", onPress: () => { void runDelete(); } },
+    ]);
   };
 
   const handleOpenEdit = (book: Book) => {
@@ -297,186 +392,135 @@ export default function LibraryArchiveScreen() {
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-[#F2F2F7] dark:bg-black">
-        <ActivityIndicator size="large" color="#16a085" />
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.bg }}>
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
 
   return (
-    <View className="flex-1 bg-[#e8f8f5] dark:bg-[#0b1b18]">
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <Stack.Screen options={{ headerShown: false }} />
-      
-      {/* Background Glowing Orbs (Premium Colorful Theme) */}
-      <View className="absolute inset-0 pointer-events-none overflow-hidden" style={StyleSheet.absoluteFill}>
-        <View style={{
-          position: 'absolute',
-          top: -160,
-          right: -160,
-          width: 384,
-          height: 384,
-          borderRadius: 192,
-          backgroundColor: isDark ? 'rgba(22, 160, 133, 0.06)' : 'rgba(22, 160, 133, 0.15)',
-          transform: [{ scale: 2.0 }],
-          opacity: 0.8,
-        }} />
-        <View style={{
-          position: 'absolute',
-          bottom: -160,
-          left: -160,
-          width: 384,
-          height: 384,
-          borderRadius: 192,
-          backgroundColor: isDark ? 'rgba(46, 204, 113, 0.06)' : 'rgba(46, 204, 113, 0.15)',
-          transform: [{ scale: 2.0 }],
-          opacity: 0.8,
-        }} />
-        <View style={{
-          position: 'absolute',
-          top: '33%',
-          left: '25%',
-          width: 192,
-          height: 192,
-          borderRadius: 96,
-          backgroundColor: isDark ? 'rgba(52, 152, 219, 0.04)' : 'rgba(52, 152, 219, 0.12)',
-          transform: [{ scale: 2.5 }],
-          opacity: 0.6,
-        }} />
-      </View>
 
-      {/* Header */}
-      <View className="z-40 pb-2" style={{
-        backgroundColor: isDark ? 'rgba(28, 28, 30, 0.4)' : 'rgba(255, 255, 255, 0.4)',
-        borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.6)',
-        borderBottomWidth: 1 
-      }}>
-        <SafeAreaView edges={['top']} className="m-0 p-0" />
-        <View className="flex-row items-center justify-between px-4 h-12">
-            <TouchableOpacity onPress={() => router.back()} className="w-10 h-10 items-center justify-center -ml-3 active:opacity-50">
-                <ChevronLeft size={28} color="#16a085" />
-            </TouchableOpacity>
-            
-            <View className="absolute left-0 right-0 text-center pointer-events-none">
-                <Text className="text-[17px] font-semibold tracking-tight text-slate-800 dark:text-slate-100">Arşiv & Veritabanı</Text>
-                <Text className="text-[10px] text-slate-500 dark:text-slate-400 font-bold">Aile Kütüphanesi</Text>
-            </View>
-
-            <TouchableOpacity 
-              onPress={() => setView(view === 'books' ? 'shelves' : 'books')}
-              className="w-9 h-9 items-center justify-center rounded-full shadow-sm border"
-              style={{
-                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.65)',
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)',
-              }}
-            >
-                {view === 'books' ? <Settings size={18} color="#16a085" /> : <BookOpen size={18} color="#16a085" />}
-            </TouchableOpacity>
-        </View>
-      </View>
+      <ScreenHeader
+        title="Arşiv & Veritabanı"
+        subtitle={`${books.length} kitap • ${allTags.length} raf`}
+        showBack
+        onBack={() => router.back()}
+        icon={<BookOpen size={18} color="#ffffff" />}
+        iconColors={colors.primaryGradient}
+        right={
+          <HeaderAction
+            onPress={() => setView(view === 'books' ? 'shelves' : 'books')}
+            label={view === 'books' ? 'Raf yönetimi' : 'Kitaplara dön'}
+            variant="soft"
+            tint={colors.primary}
+          >
+            {view === 'books' ? (
+              <Settings size={18} color={colors.primary} />
+            ) : (
+              <BookOpen size={18} color={colors.primary} />
+            )}
+          </HeaderAction>
+        }
+      />
 
       {/* BOOKS VIEW */}
       {view === 'books' ? (
         <View className="flex-1">
             {/* Search and Tabs */}
-            <View className="px-4 py-3 gap-3" style={{
-              backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.65)',
-              borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.8)',
-              borderBottomWidth: 1
-            }}>
-                <View className="flex-row items-center rounded-xl px-3 py-1 border" style={{
-                  backgroundColor: isDark ? 'rgba(0, 0, 0, 0.4)' : 'rgba(226, 232, 240, 0.5)',
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(203, 213, 225, 0.3)',
-                }}>
-                   <Search size={18} color={isDark ? '#94a3b8' : '#64748b'} />
-                   <TextInput 
-                     placeholder="Kitap veya yazar ara..."
-                     placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
-                     value={searchQuery}
-                     onChangeText={setSearchQuery}
-                     className="flex-1 ml-2 text-[#1C1C1E] dark:text-white h-10 font-medium text-sm"
-                   />
-                </View>
-
-                {/* Yetişkin / Çocuk Tabs */}
-                <View className="flex-row p-1 rounded-xl border" style={{
-                  backgroundColor: isDark ? 'rgba(0, 0, 0, 0.4)' : 'rgba(226, 232, 240, 0.5)',
-                  borderColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(203, 213, 225, 0.3)',
-                }}>
-                    <TouchableOpacity 
-                      onPress={() => setActiveTab('adults')}
-                      className="flex-1 py-2 rounded-lg items-center"
-                      style={activeTab === 'adults' ? { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'white' } : {}}
-                    >
-                      <Text className={activeTab === 'adults' ? "text-xs font-bold text-[#16a085]" : "text-xs font-bold text-slate-500 dark:text-slate-400"}>Yetişkin Kitapları</Text>
+            <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 10 }}>
+              <TextField
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Kitap veya yazar ara..."
+                icon={<Search size={16} color={theme.textMuted} />}
+                right={
+                  searchQuery ? (
+                    <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8} accessibilityLabel="Aramayı temizle">
+                      <X size={16} color={theme.textMuted} />
                     </TouchableOpacity>
-                    <TouchableOpacity 
-                      onPress={() => setActiveTab('children')}
-                      className="flex-1 py-2 rounded-lg items-center"
-                      style={activeTab === 'children' ? { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'white' } : {}}
-                    >
-                      <Text className={activeTab === 'children' ? "text-xs font-bold text-[#16a085]" : "text-xs font-bold text-slate-500 dark:text-slate-400"}>Çocuk Kitapları</Text>
-                    </TouchableOpacity>
-                </View>
+                  ) : null
+                }
+                containerStyle={{ marginBottom: 0 }}
+              />
 
-                {onlyMissingCovers ? (
-                  <TouchableOpacity
+              <SegmentedControl
+                options={[
+                  { key: 'adults' as const, label: 'Yetişkin Kitapları' },
+                  { key: 'children' as const, label: 'Çocuk Kitapları' },
+                ]}
+                value={activeTab}
+                onChange={setActiveTab}
+              />
+
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  onPress={() => setIsBulkModalOpen(true)}
+                  activeOpacity={0.82}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    paddingVertical: 10,
+                    borderRadius: 14,
+                    backgroundColor: isDark ? 'rgba(99,102,241,0.16)' : 'rgba(99,102,241,0.1)',
+                    borderWidth: 1,
+                    borderColor: isDark ? 'rgba(99,102,241,0.3)' : 'rgba(99,102,241,0.22)',
+                  }}
+                >
+                  <Upload size={14} color={colors.primary} />
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: colors.primary }}>Toplu İçe Aktar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleDownloadList}
+                  activeOpacity={0.82}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    paddingVertical: 10,
+                    borderRadius: 14,
+                    backgroundColor: theme.card,
+                    borderWidth: 1,
+                    borderColor: theme.cardBorder,
+                  }}
+                >
+                  <Download size={14} color={theme.textSecondary} />
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: theme.textSecondary }}>CSV İndir</Text>
+                </TouchableOpacity>
+              </View>
+
+              {onlyMissingCovers ? (
+                <View style={{ flexDirection: 'row' }}>
+                  <Chip
+                    label={`Sadece Görselsizler (${missingCoverBooks.length})`}
+                    active
+                    color={colors.primary}
                     onPress={() => setOnlyMissingCovers(false)}
-                    className="self-start flex-row items-center gap-1.5 px-3 py-1.5 rounded-full bg-violet-600"
-                  >
-                    <Text className="text-white text-xs font-bold">
-                      Sadece Görselsizler ({missingCoverBooks.length})
-                    </Text>
-                    <X size={13} color="white" />
-                  </TouchableOpacity>
-                ) : null}
-                {/* Görünüm Seçenekleri Switcher Bar */}
-                <View className="flex-row items-center justify-between px-1 pt-1">
-                    <Text className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Görünüm Seçenekleri</Text>
-                    <View className="flex-row items-center p-1 rounded-xl" style={{
-                      backgroundColor: isDark ? 'rgba(0, 0, 0, 0.4)' : 'rgba(226, 232, 240, 0.5)',
-                    }}>
-                        <TouchableOpacity 
-                          onPress={() => setLayoutMode('shelves')}
-                          className="px-2.5 py-1 rounded-lg flex-row items-center gap-1"
-                          style={layoutMode === 'shelves' ? { backgroundColor: '#16a085' } : {}}
-                        >
-                          <Layers size={13} color={layoutMode === 'shelves' ? 'white' : (isDark ? '#94a3b8' : '#64748b')} />
-                          <Text className={`text-[10px] font-bold ${layoutMode === 'shelves' ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`}>Raflar</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                          onPress={() => setLayoutMode('grid')}
-                          className="px-2.5 py-1 rounded-lg flex-row items-center gap-1"
-                          style={layoutMode === 'grid' ? { backgroundColor: '#16a085' } : {}}
-                        >
-                          <LayoutGrid size={13} color={layoutMode === 'grid' ? 'white' : (isDark ? '#94a3b8' : '#64748b')} />
-                          <Text className={`text-[10px] font-bold ${layoutMode === 'grid' ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`}>Izgara</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                          onPress={() => setLayoutMode('list')}
-                          className="px-2.5 py-1 rounded-lg flex-row items-center gap-1"
-                          style={layoutMode === 'list' ? { backgroundColor: '#16a085' } : {}}
-                        >
-                          <LayoutList size={13} color={layoutMode === 'list' ? 'white' : (isDark ? '#94a3b8' : '#64748b')} />
-                          <Text className={`text-[10px] font-bold ${layoutMode === 'list' ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`}>Liste</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                          onPress={() => setLayoutMode('bookshelf')}
-                          className="px-2.5 py-1 rounded-lg flex-row items-center gap-1"
-                          style={layoutMode === 'bookshelf' ? { backgroundColor: '#16a085' } : {}}
-                        >
-                          <Columns size={13} color={layoutMode === 'bookshelf' ? 'white' : (isDark ? '#94a3b8' : '#64748b')} />
-                          <Text className={`text-[10px] font-bold ${layoutMode === 'bookshelf' ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`}>Kitaplık</Text>
-                        </TouchableOpacity>
-                    </View>
+                  />
                 </View>
+              ) : null}
+
+              <SegmentedControl
+                options={[
+                  { key: 'shelves' as const, label: 'Raflar', icon: <Layers size={13} color={layoutMode === 'shelves' ? colors.primary : theme.textMuted} /> },
+                  { key: 'grid' as const, label: 'Izgara', icon: <LayoutGrid size={13} color={layoutMode === 'grid' ? colors.primary : theme.textMuted} /> },
+                  { key: 'list' as const, label: 'Liste', icon: <LayoutList size={13} color={layoutMode === 'list' ? colors.primary : theme.textMuted} /> },
+                  { key: 'bookshelf' as const, label: 'Kitaplık', icon: <Columns size={13} color={layoutMode === 'bookshelf' ? colors.primary : theme.textMuted} /> },
+                ]}
+                value={layoutMode}
+                onChange={setLayoutMode}
+              />
             </View>
 
             {/* Books List / Virtualized Grid */}
             {filteredBooks.length === 0 ? (
-              <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+              <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
                 <View className="items-center justify-center py-20">
                     <View className="w-20 h-20 rounded-full items-center justify-center mb-4 shadow-sm border"
                           style={{
@@ -497,7 +541,7 @@ export default function LibraryArchiveScreen() {
                 numColumns={3}
                 keyExtractor={(item) => item.id}
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ padding: 16, paddingTop: 18, paddingBottom: 100 }}
+                contentContainerStyle={{ padding: 16, paddingTop: 18, paddingBottom: 40 }}
                 columnWrapperStyle={{ justifyContent: 'space-between' }}
                 initialNumToRender={12}
                 maxToRenderPerBatch={12}
@@ -541,7 +585,7 @@ export default function LibraryArchiveScreen() {
                 data={filteredBooks}
                 keyExtractor={(item) => item.id}
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ padding: 16, paddingBottom: 100, gap: 12 }}
+                contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 12 }}
                 initialNumToRender={10}
                 maxToRenderPerBatch={10}
                 windowSize={5}
@@ -567,7 +611,7 @@ export default function LibraryArchiveScreen() {
                       <Text className="text-sm font-bold text-slate-800 dark:text-slate-100 mb-0.5" numberOfLines={1}>
                         {book.title}
                       </Text>
-                      <Text className="text-xs font-semibold text-[#16a085] mb-2" numberOfLines={1}>
+                      <Text className="text-xs font-semibold text-[#4f46e5] mb-2" numberOfLines={1}>
                         {book.author || 'Bilinmeyen Yazar'}
                       </Text>
                       <View className="flex-row items-center gap-3">
@@ -586,7 +630,7 @@ export default function LibraryArchiveScreen() {
                         ) : null}
                         {book.tags && book.tags.length > 0 && (
                           <View className="bg-emerald-500/10 px-2 py-0.5 rounded-md">
-                            <Text className="text-[10px] font-bold text-[#16a085]">{book.tags[0]}</Text>
+                            <Text className="text-[10px] font-bold text-[#4f46e5]">{book.tags[0]}</Text>
                           </View>
                         )}
                       </View>
@@ -595,7 +639,7 @@ export default function LibraryArchiveScreen() {
                 )}
               />
             ) : (
-            <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+            <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
                 {layoutMode === 'bookshelf' ? (
                     /* AHŞAP KİTAPLIK GÖRÜNÜMÜ (Wooden Bookshelf Rows) */
                     <View className="gap-8">
@@ -718,7 +762,7 @@ export default function LibraryArchiveScreen() {
                   onPress={handleBatchFillMissingCovers}
                   activeOpacity={0.85}
                   className="flex-1 flex-row items-center justify-center gap-1.5 py-3 px-3 rounded-2xl"
-                  style={{ backgroundColor: batchRunning ? '#e11d48' : '#16a085' }}
+                  style={{ backgroundColor: batchRunning ? '#e11d48' : '#4f46e5' }}
                 >
                   {batchRunning ? (
                     <ActivityIndicator size="small" color="white" />
@@ -769,7 +813,7 @@ export default function LibraryArchiveScreen() {
                 />
                 <TouchableOpacity 
                   onPress={handleCreateTag}
-                  className="h-11 px-4 bg-[#16a085] rounded-xl justify-center active:opacity-85"
+                  className="h-11 px-4 bg-[#4f46e5] rounded-xl justify-center active:opacity-85"
                 >
                   <Text className="text-white font-bold text-sm">Oluştur</Text>
                 </TouchableOpacity>
@@ -781,13 +825,13 @@ export default function LibraryArchiveScreen() {
                 onPress={() => setIsCategoryManagerOpen(true)}
                 className="flex-row items-center gap-1.5 bg-emerald-500/15 px-3 py-1.5 rounded-full"
               >
-                <Edit size={12} color="#16a085" />
-                <Text className="text-[11px] font-bold text-[#16a085]">Kategorileri Düzenle</Text>
+                <Edit size={12} color="#4f46e5" />
+                <Text className="text-[11px] font-bold text-[#4f46e5]">Kategorileri Düzenle</Text>
               </TouchableOpacity>
             </View>
 
             {/* Shelves List */}
-            <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+            <ScrollView contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
                 {allTags.length === 0 ? (
                   <View className="items-center py-10">
                       <Layers size={24} color={isDark ? '#94a3b8' : '#64748b'} style={{ opacity: 0.5 }} />
@@ -808,7 +852,7 @@ export default function LibraryArchiveScreen() {
                       </View>
                       <View className="flex-row items-center gap-2">
                         <TouchableOpacity onPress={() => setIsCategoryManagerOpen(true)} className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/40 items-center justify-center">
-                          <Edit size={14} color="#16a085" />
+                          <Edit size={14} color="#4f46e5" />
                         </TouchableOpacity>
                         <TouchableOpacity onPress={() => handleDeleteTag(tag)} className="w-8 h-8 rounded-full bg-rose-50 dark:bg-rose-950/30 items-center justify-center">
                           <Trash2 size={14} color="#f43f5e" />
@@ -857,7 +901,7 @@ export default function LibraryArchiveScreen() {
                                   <Text className="text-xl font-bold text-center leading-tight text-slate-800 dark:text-slate-100" numberOfLines={2}>
                                       {selectedBook.title}
                                   </Text>
-                                  <Text className="text-md font-medium text-[#16a085] text-center mt-1">
+                                  <Text className="text-md font-medium text-[#4f46e5] text-center mt-1">
                                       {selectedBook.author || 'Bilinmeyen Yazar'}
                                   </Text>
                               </View>
@@ -865,7 +909,7 @@ export default function LibraryArchiveScreen() {
                               {/* Info Badges */}
                               <View className="flex-row justify-center items-center py-3 border-y border-black/5 dark:border-white/5 my-1">
                                   <View className="items-center px-4 border-r border-black/5 dark:border-white/5">
-                                      <Text className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Puan</Text>
+                                      <Text className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Puan</Text>
                                       <View className="flex-row items-center gap-1">
                                           <Text className="font-bold text-sm text-slate-800 dark:text-slate-100">{selectedBook.rating || '0'}</Text>
                                           <Star size={12} color="#FF9500" fill="#FF9500" />
@@ -873,12 +917,12 @@ export default function LibraryArchiveScreen() {
                                   </View>
                                   
                                   <View className="items-center px-4 border-r border-black/5 dark:border-white/5">
-                                      <Text className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Sayfa</Text>
+                                      <Text className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Sayfa</Text>
                                       <Text className="font-bold text-sm text-slate-800 dark:text-slate-100">{selectedBook.pageCount || '-'}</Text>
                                   </View>
 
                                   <View className="items-center px-4">
-                                      <Text className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Çocuk</Text>
+                                      <Text className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider mb-1">Çocuk</Text>
                                       <Text className="font-bold text-sm text-slate-800 dark:text-slate-100">{selectedBook.isForChildren ? 'Evet' : 'Hayır'}</Text>
                                   </View>
                               </View>
@@ -893,7 +937,7 @@ export default function LibraryArchiveScreen() {
                                           <View key={member.id} className="flex-row justify-between items-center py-2 border-b border-black/5 dark:border-white/5 last:border-0">
                                               <View className="flex-row items-center">
                                                   <View className="w-5 h-5 rounded-full items-center justify-center mr-2 shadow-sm" style={{ backgroundColor: member.color }}>
-                                                      <Text className="text-white text-[8px] font-bold">{member.name.charAt(0).toUpperCase()}</Text>
+                                                      <Text className="text-white text-[10px] font-bold">{member.name.charAt(0).toUpperCase()}</Text>
                                                   </View>
                                                   <Text className="font-bold text-xs text-slate-800 dark:text-slate-100">{member.name}</Text>
                                               </View>
@@ -906,7 +950,7 @@ export default function LibraryArchiveScreen() {
                                               ) : (
                                                   <TouchableOpacity 
                                                     onPress={() => handleAssignToMember(member.id)}
-                                                    className="bg-[#16a085] px-3 py-1 rounded-full active:opacity-75"
+                                                    className="bg-[#4f46e5] px-3 py-1 rounded-full active:opacity-75"
                                                   >
                                                       <Text className="text-white text-[10px] font-bold">+ Ekle</Text>
                                                   </TouchableOpacity>
@@ -928,10 +972,10 @@ export default function LibraryArchiveScreen() {
 
                                   <TouchableOpacity 
                                     onPress={() => handleOpenEdit(selectedBook)}
-                                    className="flex-1 h-12 border border-[#16a085] rounded-xl items-center justify-center flex-row gap-1.5 active:opacity-75"
+                                    className="flex-1 h-12 border border-[#4f46e5] rounded-xl items-center justify-center flex-row gap-1.5 active:opacity-75"
                                   >
-                                      <Edit size={15} color="#16a085" />
-                                      <Text className="text-[#16a085] font-semibold text-xs">Düzenle</Text>
+                                      <Edit size={15} color="#4f46e5" />
+                                      <Text className="text-[#4f46e5] font-semibold text-xs">Düzenle</Text>
                                   </TouchableOpacity>
 
                                   <TouchableOpacity 
@@ -962,10 +1006,72 @@ export default function LibraryArchiveScreen() {
         }}
       />
 
+      {/* BULK JSON IMPORT MODAL */}
+      <Modal visible={isBulkModalOpen} transparent animationType="slide" onRequestClose={() => setIsBulkModalOpen(false)}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, justifyContent: 'flex-end' }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View className="flex-1 bg-black/50 justify-end">
+            <TouchableOpacity className="absolute inset-0" activeOpacity={1} onPress={() => setIsBulkModalOpen(false)} />
+            <View
+              className="bg-white dark:bg-[#131624] rounded-t-[28px] border-t border-black/5 dark:border-white/5 p-5 pb-10"
+              style={{ maxHeight: '86%' }}
+            >
+              <View className="flex-row justify-between items-center mb-3">
+                <View className="flex-1 pr-3">
+                  <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">Toplu Kitap İçe Aktar</Text>
+                  <Text className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Kitap dizisini JSON olarak yapıştırın. Her öğede en az "title" bulunmalıdır.
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setIsBulkModalOpen(false)}
+                  className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 items-center justify-center"
+                >
+                  <X size={18} color={isDark ? '#94a3b8' : '#64748b'} />
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                multiline
+                value={bulkJsonText}
+                onChangeText={setBulkJsonText}
+                placeholder='[{"title":"Örnek Kitap","author":"Yazar","tags":["Roman"],"isForChildren":false}]'
+                placeholderTextColor={isDark ? '#475569' : '#94a3b8'}
+                textAlignVertical="top"
+                className="h-56 rounded-2xl border px-3 py-3 text-slate-800 dark:text-slate-100 font-medium text-xs"
+                style={{
+                  backgroundColor: isDark ? 'rgba(0, 0, 0, 0.35)' : 'rgba(226, 232, 240, 0.5)',
+                  borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(203, 213, 225, 0.4)',
+                }}
+              />
+              <View className="flex-row gap-2 mt-4">
+                <TouchableOpacity
+                  onPress={() => setIsBulkModalOpen(false)}
+                  className="flex-1 h-12 rounded-xl items-center justify-center border border-slate-200 dark:border-white/10"
+                >
+                  <Text className="font-bold text-sm text-slate-600 dark:text-slate-300">İptal</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleBulkJsonImport}
+                  disabled={importingBulk}
+                  className="flex-1 h-12 rounded-xl items-center justify-center bg-[#4f46e5]"
+                  style={{ opacity: importingBulk ? 0.7 : 1 }}
+                >
+                  <Text className="text-white font-bold text-sm">
+                    {importingBulk ? 'İçe Aktarılıyor...' : 'İçe Aktar'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
       {/* FAB - ADD NEW BOOK */}
       <TouchableOpacity 
           onPress={() => setIsAddModalOpen(true)}
-          className="absolute bottom-6 right-6 w-14 h-14 bg-[#16a085] rounded-2xl items-center justify-center shadow-lg shadow-[#16a085]/30 active:scale-95 z-50"
+          className="absolute bottom-6 right-6 w-14 h-14 bg-[#4f46e5] rounded-2xl items-center justify-center shadow-lg shadow-[#4f46e5]/30 active:scale-95 z-50"
           style={{ transform: [{ rotate: '45deg' }] }}
       >
           <View style={{ transform: [{ rotate: '-45deg' }] }}>
@@ -998,12 +1104,15 @@ export default function LibraryArchiveScreen() {
                       </TouchableOpacity>
                   </View>
 
-                  <NewBookForm 
-                      onSubmit={handleAddNewBook} 
-                      onCancel={() => setIsAddModalOpen(false)} 
+                  {isAddModalOpen && (
+                  <NewBookForm
+                      onSubmit={handleAddNewBook}
+                      onCancel={() => setIsAddModalOpen(false)}
                       allTags={allTags}
                       books={books}
+                      defaultIsForChildren={activeTab === 'children'}
                   />
+                  )}
               </View>
           </View>
         </KeyboardAvoidingView>
@@ -1027,7 +1136,7 @@ export default function LibraryArchiveScreen() {
             await updateBook(selectedBook.id, { image: uri });
             setSelectedBook((prev) => (prev ? { ...prev, image: uri } : prev));
           } catch {
-            Alert.alert('Hata', 'Kapak kaydedilemedi.');
+            notify('Hata', 'Kapak kaydedilemedi.');
           }
         }}
         onClose={() => setIsCoverSearchOpen(false)}

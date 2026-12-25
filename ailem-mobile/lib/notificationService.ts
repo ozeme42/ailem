@@ -3,6 +3,22 @@ import { Platform } from 'react-native';
 import { CalendarEvent, Bill } from './data';
 import { parseISO, subMinutes, isAfter, isSameDay, startOfDay, isValid } from 'date-fns';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const NOTIFICATIONS_PREF_KEY = '@ailem/notifications-enabled';
+let notificationsEnabledCache: boolean | null = null;
+
+/** Kullanıcının bildirim tercihini döndürür (varsayılan: açık). */
+export async function getNotificationsEnabled(): Promise<boolean> {
+  if (notificationsEnabledCache !== null) return notificationsEnabledCache;
+  try {
+    const raw = await AsyncStorage.getItem(NOTIFICATIONS_PREF_KEY);
+    notificationsEnabledCache = raw === null ? true : raw === 'true';
+  } catch {
+    notificationsEnabledCache = true;
+  }
+  return notificationsEnabledCache;
+}
 
 // Expo Go'da push/native bildirim desteği SDK 53 sonrasında kaldırıldığı için
 // Expo Go içindeyken veya web'deyken modülü yüklemiyoruz; release/dev build'lerde sorunsuz çalışır.
@@ -31,6 +47,9 @@ if (!isExpoGo && Platform.OS !== 'web') {
 // İzinleri kontrol et ve iste
 export async function registerForPushNotificationsAsync() {
   if (!Notifications || isExpoGo) {
+    return false;
+  }
+  if (!(await getNotificationsEnabled())) {
     return false;
   }
 
@@ -71,6 +90,7 @@ export async function registerForPushNotificationsAsync() {
 // Bir etkinlik için bildirim kur
 export async function scheduleEventNotification(event: CalendarEvent) {
   if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  if (!(await getNotificationsEnabled())) return;
   // Eski bildirimi varsa iptal et (güncelleme durumları için)
   await cancelEventNotification(event.id);
 
@@ -131,13 +151,44 @@ export async function cancelEventNotification(eventId: string) {
 
 let lastEventFingerprint: string | null = null;
 let lastBillFingerprint: string | null = null;
+let lastEvents: CalendarEvent[] = [];
+let lastBills: Bill[] = [];
+
+/** Bildirim tercihini kaydeder. Kapatınca planlı tüm bildirimleri iptal eder. */
+export async function setNotificationsEnabled(enabled: boolean): Promise<void> {
+  notificationsEnabledCache = enabled;
+  try {
+    await AsyncStorage.setItem(NOTIFICATIONS_PREF_KEY, enabled ? 'true' : 'false');
+  } catch (e) {
+    console.warn('Bildirim tercihi kaydedilemedi:', e);
+  }
+  lastEventFingerprint = null;
+  lastBillFingerprint = null;
+
+  if (!enabled) {
+    if (Notifications && !isExpoGo && Platform.OS !== 'web') {
+      try {
+        await Notifications.cancelAllScheduledNotificationsAsync();
+      } catch (e) {
+        console.warn('Planlı bildirimler iptal edilemedi:', e);
+      }
+    }
+    return;
+  }
+  await registerForPushNotificationsAsync().catch(() => {});
+  // Bildirimler kapatılırken veri değişmiş olabilir; açınca son durumu yeniden planla.
+  if (lastEvents.length > 0) await syncLocalNotifications(lastEvents);
+  if (lastBills.length > 0) await syncBillNotifications(lastBills);
+}
 
 // Firebase'den gelen tüm etkinlikleri senkronize et (Silinmişleri iptal et, yenileri kur)
 export async function syncLocalNotifications(events: CalendarEvent[]) {
+  lastEvents = events;
   if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  if (!(await getNotificationsEnabled())) return;
   try {
-    const fingerprint = events
-      .filter(e => e.reminderMinutes && e.reminderMinutes > 0)
+    const eventsWithReminder = events.filter(e => e.reminderMinutes && e.reminderMinutes > 0);
+    const fingerprint = eventsWithReminder
       .map(e => `${e.id}|${e.startDate}|${e.startTime || ''}|${e.reminderMinutes}|${e.title}|${e.location || ''}`)
       .sort()
       .join(';');
@@ -148,21 +199,19 @@ export async function syncLocalNotifications(events: CalendarEvent[]) {
     const scheduledNotifications = await Notifications.getAllScheduledNotificationsAsync();
     const scheduledIds = scheduledNotifications.map((n: any) => n.identifier);
 
-    // Gelen etkinliklerdeki ID'leri al
-    const eventIds = new Set(events.map(e => e.id));
+    // Hatırlatıcısı olan etkinliklerin ID'leri (hatırlatıcı kaldırılanlar da iptal edilsin)
+    const desiredEventIds = new Set(eventsWithReminder.map(e => e.id));
 
-    // Silinmiş etkinliklerin bildirimlerini iptal et (yalnızca fatura olmayanlar)
+    // Silinmiş veya hatırlatıcısı kaldırılmış etkinliklerin bildirimlerini iptal et (fatura olmayanlar)
     await Promise.allSettled(
       scheduledIds
-        .filter((id: string) => !id.startsWith('bill-') && !eventIds.has(id))
+        .filter((id: string) => !id.startsWith('bill-') && !desiredEventIds.has(id))
         .map((id: string) => cancelEventNotification(id))
     );
 
     // Aktif etkinlikler için (eğer hatırlatıcı varsa) paralel bildirim kur
     await Promise.allSettled(
-      events
-        .filter(e => e.reminderMinutes && e.reminderMinutes > 0)
-        .map(e => scheduleEventNotification(e))
+      eventsWithReminder.map(e => scheduleEventNotification(e))
     );
   } catch (e) {
     console.warn('Error syncing local notifications:', e);
@@ -174,6 +223,7 @@ export async function syncLocalNotifications(events: CalendarEvent[]) {
 // Bir fatura için son ödeme günü bildirim kur (Sabah 09:00 veya son gün ise anında)
 export async function scheduleBillNotification(bill: Bill) {
   if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  if (!(await getNotificationsEnabled())) return;
   if (!bill || !bill.dueDate || bill.isPaid) {
     if (bill?.id) await cancelBillNotification(bill.id);
     return;
@@ -254,7 +304,9 @@ export async function cancelBillNotification(billId: string) {
 
 // Tüm faturaları senkronize et (Ödenmiş/silinmişleri iptal et, bekleyenler için bildirim kur)
 export async function syncBillNotifications(bills: Bill[]) {
+  lastBills = bills;
   if (!Notifications || isExpoGo || Platform.OS === 'web') return;
+  if (!(await getNotificationsEnabled())) return;
   try {
     const fingerprint = bills
       .map(b => `${b.id}|${b.dueDate || ''}|${b.amount || 0}|${b.isPaid ? 1 : 0}|${b.title}`)

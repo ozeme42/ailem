@@ -1,7 +1,7 @@
 import { db, storage } from './firebase';
 import { collection, getDocs, doc, getDoc, addDoc, updateDoc, deleteDoc, setDoc, writeBatch, query, where, onSnapshot, arrayUnion, arrayRemove, orderBy, limit, Unsubscribe, serverTimestamp } from "firebase/firestore";
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
-import type { Book, Task, CalendarEvent, ShoppingList, ShoppingItem, Test, PracticeExam, MealPlan, Recipe, User, FamilyMember, UserLibrary, UserLibraryBook, BookReadingStatus, Mistake, StudyPlan, StudyAssignment, Goal, GoalSection, ReadingSession, AmbientSound, MemorizationItem, MemorizationProgress, Notebook, Note, PrayerProgress, Video, CalorieLog, DailyTracking, BankQuestion, TrackedBook, TrackedBookTest, BudgetCategory, PomodoroProject, PomodoroSession, Summary, PerformanceGoal, Bill, TransactionTemplate, Transaction, Account, QuickTestQuestion, Deck, Flashcard, BehaviorRecord, RewardItem, RewardClaim, FamilyRewardSettings, StickerRecord, BehaviorOption, MemberRewardTarget } from './data';
+import type { Book, Task, CalendarEvent, ShoppingList, ShoppingItem, Need, Test, PracticeExam, MealPlan, Recipe, User, FamilyMember, UserLibrary, UserLibraryBook, BookReadingStatus, Mistake, StudyPlan, StudyAssignment, Goal, GoalSection, ReadingSession, AmbientSound, MemorizationItem, MemorizationProgress, Notebook, Note, PrayerProgress, Video, CalorieLog, DailyTracking, BankQuestion, TrackedBook, TrackedBookTest, BudgetCategory, PomodoroProject, PomodoroSession, Summary, PerformanceGoal, Bill, TransactionTemplate, Transaction, Account, QuickTestQuestion, Deck, Flashcard, BehaviorRecord, RewardItem, RewardClaim, FamilyRewardSettings, StickerRecord, BehaviorOption, MemberRewardTarget, EarnedSticker, ShopSticker } from './data';
 import { DEFAULT_REWARD_SETTINGS, DEFAULT_POSITIVE_BEHAVIORS, DEFAULT_NEGATIVE_BEHAVIORS } from './data';
 import { syncLocalNotifications, syncBillNotifications, cancelBillNotification } from './notificationService';
 import { isPast, parseISO, isSameDay, subDays, format, startOfWeek, endOfWeek, subWeeks, isWithinInterval, differenceInDays, startOfMonth, endOfMonth, isFuture, subMonths, addMonths, parse } from 'date-fns';
@@ -917,6 +917,24 @@ export const upsertCalorieLog = async (data: any) => {
     await setDoc(doc(db, 'calorieLogs', data.id), { ...data, familyId }, { merge: true });
 };
 
+// --- NEEDS ---
+export const onNeedsUpdate = (cb: (needs: Need[]) => void, familyId?: string | null) =>
+    onFamilyDataUpdate<Need>('needs', cb, false, undefined, undefined, familyId);
+export const addNeed = async (data: { name: string; isUrgent?: boolean; addedBy?: string }) => {
+    const familyId = await getCurrentFamilyId();
+    return addDoc(collection(db, 'needs'), {
+        name: data.name,
+        isUrgent: !!data.isUrgent,
+        isPurchased: false,
+        addedBy: data.addedBy || '',
+        familyId,
+        createdAt: new Date().toISOString(),
+    });
+};
+export const updateNeed = (id: string, data: Partial<Pick<Need, 'name' | 'isUrgent' | 'isPurchased'>>) =>
+    updateDoc(doc(db, 'needs', id), data);
+export const deleteNeed = (id: string) => deleteDoc(doc(db, 'needs', id));
+
 // --- SHOPPING LISTS ---
 export const onShoppingListsUpdate = (cb: (l: ShoppingList[]) => void, familyId?: string | null) => onFamilyDataUpdate<ShoppingList>('shoppingLists', cb, false, undefined, undefined, familyId);
 export const addShoppingList = async (name: string, icon: string, colorId?: string) => {
@@ -938,6 +956,8 @@ export const addShoppingListItemToList = async (listId: string, item: any) => {
 export const addShoppingListItemsToList = async (listId: string, items: any[]) => {
     if (!items || items.length === 0) return;
     const listRef = doc(db, 'shoppingLists', listId);
+    const snap = await getDoc(listRef);
+    if (!snap.exists()) return;
     const now = Date.now();
     const payloads = items.map((item, idx) => ({
         ...item,
@@ -945,7 +965,24 @@ export const addShoppingListItemsToList = async (listId: string, items: any[]) =
         isBought: false,
         createdAt: item?.createdAt || new Date(now + idx).toISOString(),
     }));
-    await updateDoc(listRef, { items: arrayUnion(...payloads) });
+    const existing = snap.data().items || [];
+    await updateDoc(listRef, { items: [...existing, ...payloads] });
+};
+// Web ile ortak isim alias'ı
+export const addShoppingListItemsBatchToList = addShoppingListItemsToList;
+export const updateShoppingListItemInList = async (
+    listId: string,
+    itemId: string,
+    data: Partial<{ name: string; category: string; quantity?: string; note?: string }>,
+    fromBought: boolean = false
+) => {
+    const listRef = doc(db, 'shoppingLists', listId);
+    const snap = await getDoc(listRef);
+    if (!snap.exists()) return;
+    const field = fromBought ? 'boughtItems' : 'items';
+    const items = snap.data()[field] || [];
+    const next = items.map((i: any) => (i.id === itemId ? { ...i, ...data } : i));
+    await updateDoc(listRef, { [field]: next });
 };
 export const toggleShoppingListItemStatusInList = async (listId: string, itemId: string, isBought: boolean) => {
     const listRef = doc(db, 'shoppingLists', listId);
@@ -963,11 +1000,12 @@ export const moveItemToBought = async (listId: string, itemId: string) => {
     const snap = await getDoc(listRef);
     if (!snap.exists()) return;
     const items = snap.data().items || [];
+    const boughtItems = snap.data().boughtItems || [];
     const item = items.find((i: any) => i.id === itemId);
     if (item) {
-        await updateDoc(listRef, { 
-            items: arrayRemove(item),
-            boughtItems: arrayUnion({ ...item, isBought: true, boughtAt: new Date().toISOString() })
+        await updateDoc(listRef, {
+            items: items.filter((i: any) => i.id !== itemId),
+            boughtItems: [{ ...item, isBought: true, boughtAt: new Date().toISOString() }, ...boughtItems],
         });
     }
 };
@@ -975,12 +1013,13 @@ export const moveItemToPending = async (listId: string, itemId: string) => {
     const listRef = doc(db, 'shoppingLists', listId);
     const snap = await getDoc(listRef);
     if (!snap.exists()) return;
+    const items = snap.data().items || [];
     const boughtItems = snap.data().boughtItems || [];
     const item = boughtItems.find((i: any) => i.id === itemId);
     if (item) {
-        await updateDoc(listRef, { 
-            boughtItems: arrayRemove(item),
-            items: arrayUnion({ ...item, isBought: false, createdAt: new Date().toISOString() })
+        await updateDoc(listRef, {
+            boughtItems: boughtItems.filter((i: any) => i.id !== itemId),
+            items: [{ ...item, isBought: false, createdAt: new Date().toISOString() }, ...items],
         });
     }
 };
@@ -1021,6 +1060,8 @@ export const clearBoughtItemsFromList = async (listId: string) => {
     const listRef = doc(db, 'shoppingLists', listId);
     await updateDoc(listRef, { boughtItems: [] });
 };
+// Web ile ortak isim alias'ı
+export const clearBoughtItemsInList = clearBoughtItemsFromList;
 
 // --- TAGS & LIBRARY CATEGORIES ---
 
@@ -1233,6 +1274,7 @@ export const onBehaviorRecordsUpdate = (familyId: string, callback: (records: Be
 export const addBehaviorRecord = async (familyId: string, memberId: string, data: {
     type: 'positive' | 'negative';
     title: string;
+    emoji?: string;
     stars: number;
     note?: string;
     createdBy: string;
@@ -1266,6 +1308,7 @@ export const addBehaviorRecord = async (familyId: string, memberId: string, data
             memberId,
             type: data.type,
             title: data.title,
+            emoji: data.emoji || (data.type === 'positive' ? '⭐' : '⚠️'),
             stars: starsNum,
             createdBy: data.createdBy || 'Ebeveyn',
             memberName: data.memberName,
@@ -1397,7 +1440,7 @@ export const onRewardSettingsUpdate = (familyId: string, callback: (s: FamilyRew
 
 export const saveFamilyRewardSettings = async (familyId: string, settings: Partial<Omit<FamilyRewardSettings, 'familyId'>>) => {
     const ref = doc(db, 'rewardSettings', familyId);
-    await setDoc(ref, { ...settings }, { merge: true });
+    await setDoc(ref, { familyId, ...settings }, { merge: true });
 };
 
 export const onStickerRecordsUpdate = (familyId: string, callback: (records: StickerRecord[]) => void) => {
@@ -1412,17 +1455,63 @@ export const awardSticker = async (
     familyId: string,
     memberId: string,
     memberName: string,
-    starsPerSticker: number = 10,
+    starsPerSticker: number = 20,
     count: number = 1,
     createdBy: string = 'Ebeveyn',
     note?: string,
-    deductStars: boolean = true
+    deductStars: boolean = true,
+    pickedSticker?: { emoji: string; name: string }
 ) => {
-    const validStarsPerSticker = Number(starsPerSticker) || 10;
+    const validStarsPerSticker = Number(starsPerSticker) || 20;
     const validCount = Number(count) || 1;
     const starsSpent = deductStars ? validStarsPerSticker * validCount : 0;
-    
-    // Log record
+    const nowIso = new Date().toISOString();
+
+    const familyRef = doc(db, 'families', familyId);
+    const familySnap = await getDoc(familyRef);
+    if (!familySnap.exists()) throw new Error('Aile bulunamadı');
+
+    const members = familySnap.data().members || [];
+    const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
+    if (idx === -1) throw new Error('Üye bulunamadı');
+
+    const currentStarBalance = Number(members[idx].starBalance) || 0;
+    const currentStickerBalance = Number(members[idx].stickerBalance) || 0;
+    const currentTotalStickers = Number(members[idx].totalStickersEarned) || 0;
+
+    if (deductStars && currentStarBalance < starsSpent) {
+        throw new Error(`Yetersiz Yıldız! Gereken: ${starsSpent}, Mevcut: ${currentStarBalance}`);
+    }
+
+    const nextCollection: EarnedSticker[] = Array.isArray(members[idx].stickerCollection)
+        ? [...members[idx].stickerCollection]
+        : [];
+    while (nextCollection.length < currentStickerBalance) {
+        nextCollection.push({
+            id: `legacy_${nextCollection.length}`,
+            emoji: '🌟',
+            name: 'Etiket',
+            earnedAt: nowIso,
+        });
+    }
+    for (let i = 0; i < validCount; i++) {
+        nextCollection.push({
+            id: `${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+            emoji: pickedSticker?.emoji || '🌟',
+            name: pickedSticker?.name || 'Yıldız Etiketi',
+            earnedAt: nowIso,
+            starsSpent: deductStars ? validStarsPerSticker : 0,
+        });
+    }
+
+    const starBalance = Math.max(0, currentStarBalance - starsSpent);
+    const stickerBalance = currentStickerBalance + validCount;
+    const totalStickersEarned = currentTotalStickers + validCount;
+
+    members[idx] = { ...members[idx], starBalance, stickerBalance, totalStickersEarned, stickerCollection: nextCollection };
+    await updateDoc(familyRef, { members });
+
+    const stickerLabel = pickedSticker ? `${pickedSticker.emoji} ${pickedSticker.name}` : `${validCount} etiket`;
     const record: any = {
         familyId,
         memberId,
@@ -1430,31 +1519,15 @@ export const awardSticker = async (
         type: 'sticker_awarded',
         count: validCount,
         starsSpent,
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
         createdBy: createdBy || 'Ebeveyn',
+        note: note || (deductStars ? `${starsSpent} yıldız ile ${stickerLabel} alındı` : `Doğrudan ${stickerLabel} eklendi`),
     };
-    if (note) record.note = note;
-    await addDoc(collection(db, 'stickerRecords'), record);
-
-    // Update member balances
-    const familyRef = doc(db, 'families', familyId);
-    const familySnap = await getDoc(familyRef);
-    if (familySnap.exists()) {
-        const members = familySnap.data().members || [];
-        const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
-        if (idx > -1) {
-            const currentStarBalance = Number(members[idx].starBalance) || 0;
-            const currentStickerBalance = Number(members[idx].stickerBalance) || 0;
-            const currentTotalStickers = Number(members[idx].totalStickersEarned) || 0;
-
-            const starBalance = Math.max(0, currentStarBalance - starsSpent);
-            const stickerBalance = currentStickerBalance + validCount;
-            const totalStickersEarned = currentTotalStickers + validCount;
-
-            members[idx] = { ...members[idx], starBalance, stickerBalance, totalStickersEarned };
-            await updateDoc(familyRef, { members });
-        }
+    if (pickedSticker) {
+        record.stickerEmoji = pickedSticker.emoji;
+        record.stickerName = pickedSticker.name;
     }
+    await addDoc(collection(db, 'stickerRecords'), record);
 };
 
 // Büyük ödül ver: X etiket harca, büyük ödül sayacını artır
@@ -1468,8 +1541,33 @@ export const awardBigReward = async (
     note?: string
 ) => {
     const validStickersNeeded = Number(stickersPerBigReward) || 10;
-    
-    // Log record
+
+    const familyRef = doc(db, 'families', familyId);
+    const familySnap = await getDoc(familyRef);
+    if (!familySnap.exists()) throw new Error('Aile bulunamadı');
+
+    const members = familySnap.data().members || [];
+    const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
+    if (idx === -1) throw new Error('Üye bulunamadı');
+
+    const currentStickerBalance = Number(members[idx].stickerBalance) || 0;
+    if (currentStickerBalance < validStickersNeeded) {
+        throw new Error(`Yetersiz Etiket! Gereken: ${validStickersNeeded}, Mevcut: ${currentStickerBalance}`);
+    }
+
+    const currentTotalBigRewards = Number(members[idx].totalBigRewardsEarned) || 0;
+    const prevCollection: EarnedSticker[] = Array.isArray(members[idx].stickerCollection)
+        ? [...members[idx].stickerCollection]
+        : [];
+    const nextCollection = prevCollection.slice(validStickersNeeded);
+
+    const stickerBalance = Math.max(0, currentStickerBalance - validStickersNeeded);
+    const totalBigRewardsEarned = currentTotalBigRewards + 1;
+
+    members[idx] = { ...members[idx], stickerBalance, totalBigRewardsEarned, stickerCollection: nextCollection };
+    await updateDoc(familyRef, { members });
+
+    // Ödül kaydı, üye bakiyesi güncellendikten sonra yazılır
     const record: any = {
         familyId,
         memberId,
@@ -1479,26 +1577,8 @@ export const awardBigReward = async (
         createdAt: new Date().toISOString(),
         createdBy: createdBy || 'Ebeveyn',
     };
-    if (note || rewardTitle) record.note = note || rewardTitle;
+    record.note = note || `${rewardTitle} ödülü kazanıldı! (${validStickersNeeded} etiket harcandı)`;
     await addDoc(collection(db, 'stickerRecords'), record);
-
-    // Update member balances
-    const familyRef = doc(db, 'families', familyId);
-    const familySnap = await getDoc(familyRef);
-    if (familySnap.exists()) {
-        const members = familySnap.data().members || [];
-        const idx = members.findIndex((m: any) => String(m.id) === String(memberId) || (m.uid && String(m.uid) === String(memberId)));
-        if (idx > -1) {
-            const currentStickerBalance = Number(members[idx].stickerBalance) || 0;
-            const currentTotalBigRewards = Number(members[idx].totalBigRewardsEarned) || 0;
-
-            const stickerBalance = Math.max(0, currentStickerBalance - validStickersNeeded);
-            const totalBigRewardsEarned = currentTotalBigRewards + 1;
-
-            members[idx] = { ...members[idx], stickerBalance, totalBigRewardsEarned };
-            await updateDoc(familyRef, { members });
-        }
-    }
 };
 
 // Manuel etiket düzeltme (etiket geri al)
@@ -1534,8 +1614,12 @@ export const removeSticker = async (
     const stickerBalance = Math.max(0, currentStickerBalance - actualRemoved);
     const totalStickersEarned = Math.max(0, currentTotalStickers - actualRemoved);
     const starBalance = currentStarBalance + validRefundStars;
+    const prevCollection: EarnedSticker[] = Array.isArray(members[idx].stickerCollection)
+        ? [...members[idx].stickerCollection]
+        : [];
+    const nextCollection = prevCollection.slice(0, Math.min(prevCollection.length, stickerBalance));
 
-    members[idx] = { ...members[idx], stickerBalance, totalStickersEarned, starBalance };
+    members[idx] = { ...members[idx], stickerBalance, totalStickersEarned, starBalance, stickerCollection: nextCollection };
     await updateDoc(familyRef, { members });
 
     const defaultNote = validRefundStars > 0
@@ -1554,6 +1638,22 @@ export const removeSticker = async (
     };
     if (validRefundStars > 0) record.starsRefunded = validRefundStars;
     await addDoc(collection(db, 'stickerRecords'), record);
+};
+
+export const addOrUpdateCustomShopSticker = async (familyId: string, sticker: ShopSticker) => {
+    const currentSettings = await getFamilyRewardSettings(familyId);
+    const currentCustom = currentSettings.customShopStickers || [];
+    const idx = currentCustom.findIndex((s) => s.id === sticker.id);
+    const updated = idx > -1
+        ? currentCustom.map((s, i) => (i === idx ? sticker : s))
+        : [...currentCustom, sticker];
+    await saveFamilyRewardSettings(familyId, { customShopStickers: updated });
+};
+
+export const deleteCustomShopSticker = async (familyId: string, stickerId: string) => {
+    const currentSettings = await getFamilyRewardSettings(familyId);
+    const updated = (currentSettings.customShopStickers || []).filter((s) => s.id !== stickerId);
+    await saveFamilyRewardSettings(familyId, { customShopStickers: updated });
 };
 
 export const addOrUpdateBehaviorOption = async (familyId: string, option: BehaviorOption) => {
