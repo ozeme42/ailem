@@ -210,7 +210,7 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
       <div class="sheet-page ${!isLast ? 'page-break' : ''}">
         <div class="sheet-header">
           <div class="header-left">
-            <div class="avatar-circle" style="background:${escapeHtml(member.color || '#4f46e5')}22; color:${escapeHtml(member.color || '#4f46e5')}; border-color:${escapeHtml(member.color || '#4f46e5')}66;">
+            <div class="avatar-circle" style="border-color:${escapeHtml(member.color || '#4f46e5')};">
               ${memberAvatar}
             </div>
             <div>
@@ -326,7 +326,7 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border: 2px solid #1e293b;
+      border: 1.5px solid #94a3b8;
       border-bottom: 3px solid #4f46e5;
       border-radius: 10px 10px 0 0;
       padding: 10px 14px;
@@ -344,6 +344,8 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
       height: 44px;
       border-radius: 12px;
       border: 2px solid #4f46e5;
+      background: #f1f5f9;
+      color: #0f172a;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -355,7 +357,7 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
       font-size: 10px;
       font-weight: 800;
       letter-spacing: 0.08em;
-      color: #4f46e5;
+      color: #4338ca;
     }
     .member-title {
       margin: 2px 0 0;
@@ -368,9 +370,10 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
     }
     .period-pill {
       display: inline-block;
-      background: #4f46e5;
-      color: #fff;
-      padding: 4px 10px;
+      background: #e0e7ff;
+      color: #312e81;
+      border: 1px solid #a5b4fc;
+      padding: 3px 10px;
       border-radius: 6px;
       font-size: 11px;
       font-weight: 800;
@@ -385,7 +388,7 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
       width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
-      border: 2px solid #1e293b;
+      border: 1.5px solid #475569;
       border-top: none;
     }
     .excel-table th, .excel-table td {
@@ -394,18 +397,20 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
       vertical-align: middle;
     }
     .excel-table thead th {
-      background: #1e293b;
-      color: #fff;
+      background: #eef2ff;
+      color: #1e293b;
       font-weight: 800;
       text-align: center;
       padding: 6px 2px;
-      border-color: #475569;
+      border-color: #94a3b8;
     }
     .excel-table thead th.weekend {
-      background: #3730a3;
+      background: #dde5ff;
+      color: #312e81;
     }
-    .dh-name { font-size: 9px; opacity: 0.85; text-transform: uppercase; }
-    .dh-num { font-size: 11px; font-weight: 900; margin-top: 1px; }
+    .excel-table thead th.weekend .dh-name { color: #4338ca; }
+    .dh-name { font-size: 9px; color: #475569; text-transform: uppercase; }
+    .dh-num { font-size: 11px; font-weight: 900; color: inherit; margin-top: 1px; }
     .monthly-table .dh-name { font-size: 7.5px; }
     .monthly-table .dh-num { font-size: 9.5px; }
     .idx-col { width: 24px; font-size: 10px; }
@@ -428,21 +433,22 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
       background: #e2e8f0;
       color: #334155;
     }
-    .badge-habit { background: #ffedd5; color: #c2410c; }
-    .badge-prayer { background: #ccfbf1; color: #0f766e; }
-    .badge-task { background: #e0e7ff; color: #3730a3; }
-    .star-cell { text-align: center; font-size: 10px; font-weight: 800; color: #b45309; background: #fffbeb; }
+    .badge-habit { background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; }
+    .badge-prayer { background: #ccfbf1; color: #115e59; border: 1px solid #5eead4; }
+    .badge-task { background: #e0e7ff; color: #3730a3; border: 1px solid #a5b4fc; }
+    .star-cell { text-align: center; font-size: 10px; font-weight: 800; color: #92400e; background: #fffbeb; }
     .alt-row { background: #f8fafc; }
     .blank-row .task-cell { height: 26px; }
-    .check-cell { text-align: center; height: 30px; }
+    .check-cell { text-align: center; height: 30px; background: #fff; }
     .monthly-table .check-cell { height: 24px; }
-    .weekend { background: #eef2ff !important; }
-    .done-cell { background: #ecfdf5 !important; }
+    .excel-table td.weekend { background: #f4f6ff; }
+    .excel-table td.done-cell { background: #ecfdf5; }
+    .excel-table td.done-cell.weekend { background: #ecfdf5; }
     .check-box {
       display: inline-block;
       width: 15px;
       height: 15px;
-      border: 1.4px solid #64748b;
+      border: 1.4px solid #475569;
       border-radius: 3px;
       background: #fff;
       vertical-align: middle;
@@ -454,7 +460,7 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
       border-radius: 2px;
     }
     .check-mark {
-      color: #059669;
+      color: #047857;
       font-weight: 900;
       font-size: 14px;
     }
@@ -484,12 +490,14 @@ export function generateTasksPrintHTML(options: PrintTasksOptions): string {
     .tip-bar {
       margin-top: 6px;
       font-size: 9.5px;
-      color: #64748b;
+      color: #475569;
       text-align: center;
     }
     @media print {
       .no-print { display: none !important; }
       .sheet-page { padding: 0; }
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; }
     }
   </style>
 </head>
