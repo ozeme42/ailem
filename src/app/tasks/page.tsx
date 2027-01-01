@@ -5,7 +5,8 @@ import Link from "next/link";
 import {
   Plus, Search, X, Trophy, Target, Star,
   LayoutGrid, Check, Edit, Trash2, MoreHorizontal, ArrowLeft,
-  BookOpen, ChevronDown, Sparkles, AlertTriangle, RotateCcw, Award, Printer, FileSpreadsheet, ChevronLeft, ChevronRight, CalendarDays
+  BookOpen, ChevronDown, Sparkles, Printer, FileSpreadsheet, ChevronLeft, ChevronRight, CalendarDays,
+  ListTodo, Flame, CheckCircle2
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { format, subDays, startOfDay, addWeeks, addMonths } from "date-fns";
@@ -17,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { ToastAction } from "@/components/ui/toast";
 import { NewTaskForm } from "@/components/new-task-form";
 import { HabitTrackerCard } from "@/components/habit-tracker-card";
-import { Task, MemorizationItem, MemorizationProgress, PrayerProgress, getLevelInfo } from "@/lib/data";
+import { FamilyMember, Task, MemorizationItem, MemorizationProgress, PrayerProgress, getLevelInfo } from "@/lib/data";
 import {
   onTasksUpdate, addTask, updateTask, updateHabitCompletion, deleteTask,
   onMemorizationItemsUpdate, onMemorizationProgressUpdate, updateMemorizationProgress,
@@ -39,22 +40,6 @@ import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-
-const COLORS = [
-  { bg: "bg-red-400",    light: "bg-red-50 border-red-200",       dark: "dark:bg-red-500/15 dark:border-red-400/30",      text: "text-red-700 dark:text-red-300" },
-  { bg: "bg-orange-400", light: "bg-orange-50 border-orange-200", dark: "dark:bg-orange-500/15 dark:border-orange-400/30", text: "text-orange-700 dark:text-orange-300" },
-  { bg: "bg-amber-400",  light: "bg-amber-50 border-amber-200",   dark: "dark:bg-amber-500/15 dark:border-amber-400/30",   text: "text-amber-700 dark:text-amber-300" },
-  { bg: "bg-green-400",  light: "bg-green-50 border-green-200",   dark: "dark:bg-green-500/15 dark:border-green-400/30",   text: "text-green-700 dark:text-green-300" },
-  { bg: "bg-teal-400",   light: "bg-teal-50 border-teal-200",     dark: "dark:bg-teal-500/15 dark:border-teal-400/30",     text: "text-teal-700 dark:text-teal-300" },
-  { bg: "bg-blue-400",   light: "bg-blue-50 border-blue-200",     dark: "dark:bg-blue-500/15 dark:border-blue-400/30",     text: "text-blue-700 dark:text-blue-300" },
-  { bg: "bg-indigo-400", light: "bg-indigo-50 border-indigo-200", dark: "dark:bg-indigo-500/15 dark:border-indigo-400/30", text: "text-indigo-700 dark:text-indigo-300" },
-  { bg: "bg-purple-400", light: "bg-purple-50 border-purple-200", dark: "dark:bg-purple-500/15 dark:border-purple-400/30", text: "text-purple-700 dark:text-purple-300" },
-  { bg: "bg-pink-400",   light: "bg-pink-50 border-pink-200",     dark: "dark:bg-pink-500/15 dark:border-pink-400/30",     text: "text-pink-700 dark:text-pink-300" },
-];
-type C = typeof COLORS[0];
-
-const MC: Record<string, C> = { "Ezber": COLORS[3], "Namaz": COLORS[2] };
-function gc(m: string): C { return MC[m] || COLORS[6]; }
 
 const STAR_OPTIONS = [0, 1, 2, 3, 5, 10];
 const JS_DAY_TO_ID = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -103,13 +88,15 @@ function computeStreakFromDates(habit: Task, completedDates: string[]): number {
   return streak;
 }
 
+const DEFAULT_ACCENT = "#6366f1";
+const MOD_COLOR: Record<string, string> = { Ezber: "#0d9488", Namaz: "#059669" };
+
 const TaskRow = ({
-  task, assignee, color, todayStr,
+  task, accent, todayStr,
   onToggle, onToggleSubtask, onDeductMissed, onEdit, onDelete
 }: {
   task: Task;
-  assignee?: { name: string; color?: string };
-  color: C;
+  accent?: string;
   todayStr: string;
   onToggle: () => void;
   onToggleSubtask: (subId: string) => void;
@@ -120,13 +107,19 @@ const TaskRow = ({
   const stars = getTaskStars(task);
   const penalty = getTaskPenaltyStars(task);
   const missedToday = task.missedDates?.includes(todayStr);
+  const accentColor = accent || DEFAULT_ACCENT;
+  const subTotal = task.subtasks?.length || 0;
+  const subDone = task.subtasks?.filter((s) => s.completed).length || 0;
 
   return (
     <div className={cn(
-      "rounded-2xl border transition-all group",
-      task.completed ? "opacity-60 bg-slate-100 dark:bg-slate-800/50 border-transparent" : cn(color.light, color.dark)
+      "relative rounded-2xl border transition-all duration-200 group overflow-hidden",
+      task.completed
+        ? "bg-slate-50/80 dark:bg-slate-800/40 border-transparent"
+        : "bg-white dark:bg-slate-900 border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 hover:shadow-md hover:shadow-slate-200/60 dark:hover:shadow-none"
     )}>
-      <div className="flex items-center gap-3 px-3.5 py-2.5">
+      {!task.completed && <span className="absolute inset-y-0 left-0 w-[3px]" style={{ backgroundColor: accentColor }} />}
+      <div className="flex items-center gap-3 pl-4 pr-3 py-2.5">
         <button
           type="button"
           onClick={onToggle}
@@ -134,22 +127,31 @@ const TaskRow = ({
             "w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-all",
             task.completed
               ? "border-transparent bg-emerald-500 text-white"
-              : cn("border-current bg-white/80 dark:bg-slate-900", color.text, "hover:scale-110")
+              : "bg-white dark:bg-slate-900 hover:scale-110"
           )}
+          style={!task.completed ? { borderColor: accentColor, color: accentColor } : undefined}
           title={task.completed ? "Geri al" : "Tamamla"}
         >
           {task.completed && <Check className="w-3 h-3" strokeWidth={3} />}
         </button>
 
         <div className="flex-1 min-w-0 cursor-pointer" onClick={onToggle}>
-          <span className={cn("text-sm font-bold block truncate", task.completed ? "line-through text-slate-400" : color.text)}>
+          <span className={cn("text-sm font-bold block truncate", task.completed ? "line-through text-slate-400" : "text-slate-800 dark:text-slate-100")}>
             {task.title}
           </span>
+          {(subTotal > 0 || (task.dueDate && !task.completed)) && (
+            <div className="flex items-center gap-2 mt-0.5 text-[10px] font-semibold text-slate-400">
+              {subTotal > 0 && <span>{subDone}/{subTotal} alt görev</span>}
+              {task.dueDate && !task.completed && (
+                <span>{format(new Date(task.dueDate), "d MMM", { locale: tr })}</span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {stars > 0 && (
-            <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+            <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/20">
               +{stars}⭐
             </span>
           )}
@@ -157,28 +159,18 @@ const TaskRow = ({
             <button
               type="button"
               onClick={onDeductMissed}
-              className="text-[10px] font-black px-1.5 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 transition-colors"
+              className="text-[10px] font-black px-1.5 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/70 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/20 transition-colors"
               title="Yapılmadı (-yıldız)"
             >
               -{penalty}⭐
             </button>
           )}
           {missedToday && !task.completed && (
-            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-200/70 text-rose-800">Ceza işlendi</span>
-          )}
-          {assignee && (
-            <span className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-black text-white" style={{ backgroundColor: assignee.color || "#888" }}>
-              {assignee.name[0]}
-            </span>
-          )}
-          {task.dueDate && !task.completed && (
-            <span className={cn("hidden sm:inline text-[10px] font-bold px-1.5 py-0.5 rounded-lg opacity-75", color.text)}>
-              {format(new Date(task.dueDate), "d MMM", { locale: tr })}
-            </span>
+            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">Ceza işlendi</span>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className={cn("w-6 h-6 rounded-lg flex items-center justify-center md:opacity-0 md:group-hover:opacity-100 transition-opacity hover:bg-black/10", color.text)}>
+              <button className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 md:opacity-0 md:group-hover:opacity-100 transition-opacity hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-600">
                 <MoreHorizontal className="w-3.5 h-3.5" />
               </button>
             </DropdownMenuTrigger>
@@ -207,7 +199,7 @@ const TaskRow = ({
               onClick={() => onToggleSubtask(st.id)}
               className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-600 w-full text-left"
             >
-              <span className={cn("w-3.5 h-3.5 rounded border flex items-center justify-center", st.completed ? "bg-emerald-500 border-emerald-500 text-white" : "border-slate-300 bg-white")}>
+              <span className={cn("w-3.5 h-3.5 rounded border flex items-center justify-center", st.completed ? "bg-emerald-500 border-emerald-500 text-white" : "border-slate-300 bg-white dark:bg-slate-800")}>
                 {st.completed && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
               </span>
               <span className={cn(st.completed && "line-through text-slate-400")}>{st.title}</span>
@@ -219,41 +211,79 @@ const TaskRow = ({
   );
 };
 
-const ModRow = ({ task, assignee }: { task: MT; assignee: any }) => {
+const ModRow = ({ task, accent }: { task: MT; accent?: string }) => {
   const [loading, setLoading] = React.useState(false);
-  const c = gc(task.module);
+  const accentColor = accent || MOD_COLOR[task.module] || DEFAULT_ACCENT;
   const Icon = task.icon;
   return (
-    <div className={cn("flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border transition-all", task.isCompleted ? "opacity-55 bg-slate-100 dark:bg-slate-800/50 border-transparent" : cn(c.light, c.dark))}>
+    <div className={cn("relative overflow-hidden flex items-center gap-3 pl-4 pr-3 py-2.5 rounded-2xl border transition-all", task.isCompleted ? "bg-slate-50/80 dark:bg-slate-800/40 border-transparent" : "bg-white dark:bg-slate-900 border-slate-200/80 dark:border-white/10 hover:shadow-md hover:shadow-slate-200/60 dark:hover:shadow-none")}>
+      {!task.isCompleted && <span className="absolute inset-y-0 left-0 w-[3px]" style={{ backgroundColor: accentColor }} />}
       <button onClick={async () => { setLoading(true); try { await task.onToggle(!task.isCompleted); } finally { setLoading(false); } }} disabled={loading}
-        className={cn("w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-all", task.isCompleted ? "border-transparent bg-emerald-500 text-white" : cn("border-current bg-white/80 dark:bg-slate-900", c.text, "hover:scale-110"), loading && "opacity-50 cursor-wait")}>
+        className={cn("w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-all", task.isCompleted ? "border-transparent bg-emerald-500 text-white" : "bg-white dark:bg-slate-900 hover:scale-110", loading && "opacity-50 cursor-wait")}
+        style={!task.isCompleted ? { borderColor: accentColor, color: accentColor } : undefined}>
         {task.isCompleted && <Check className="w-3 h-3 text-white" strokeWidth={3} />}
       </button>
-      <span className={cn("flex-1 text-sm font-bold truncate", task.isCompleted ? "line-through text-slate-400" : c.text)}>{task.title}</span>
+      <span className={cn("flex-1 text-sm font-bold truncate", task.isCompleted ? "line-through text-slate-400" : "text-slate-800 dark:text-slate-100")}>{task.title}</span>
       <div className="flex items-center gap-1.5 shrink-0">
-        {task.stars > 0 && <span className="text-[10px] font-black px-1.5 py-0.5 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">+{task.stars}⭐</span>}
-        <span className={cn("text-[9px] font-black px-1.5 py-0.5 rounded-lg flex items-center gap-1 bg-white/60 dark:bg-black/20", c.text)}><Icon className="w-2.5 h-2.5" />{task.module}</span>
-        {assignee && <span className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-black text-white" style={{ backgroundColor: assignee.color || "#888" }}>{assignee.name[0]}</span>}
+        {task.stars > 0 && <span className="text-[10px] font-black px-1.5 py-0.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/20">+{task.stars}⭐</span>}
+        <span className="text-[9px] font-black px-1.5 py-0.5 rounded-lg flex items-center gap-1 bg-slate-50 dark:bg-white/5 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-white/10"><Icon className="w-2.5 h-2.5" />{task.module}</span>
       </div>
     </div>
   );
 };
 
-const CatGroup = ({ emoji, title, color, count, children, open: init = true }: { emoji: string; title: string; color: C; count: number; children: React.ReactNode; open?: boolean }) => {
-  const [open, setOpen] = React.useState(init);
+const MemberSection = ({
+  member, subtitle, badges, defaultOpen = true, children
+}: {
+  member: FamilyMember;
+  subtitle?: string;
+  badges?: React.ReactNode;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) => {
+  const [open, setOpen] = React.useState(defaultOpen);
+  const accent = member.color || DEFAULT_ACCENT;
   return (
-    <div className="rounded-3xl overflow-hidden border border-slate-200 dark:border-white/10 shadow-sm bg-white dark:bg-slate-900">
-      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
-        <div className="flex items-center gap-3">
-          <div className={cn("w-9 h-9 rounded-2xl flex items-center justify-center text-lg shadow-sm", color.bg)}>{emoji}</div>
-          <div><p className="font-black text-sm text-slate-900 dark:text-white">{title}</p><p className="text-xs text-slate-500 font-medium">{count} görev</p></div>
+    <section className="rounded-3xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-sm shadow-slate-200/60 dark:shadow-none">
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        className="w-full relative flex items-center justify-between gap-3 pl-5 pr-4 py-4 text-left transition-colors hover:bg-slate-50/80 dark:hover:bg-white/5"
+      >
+        <span className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: accent }} />
+        <div className="flex items-center gap-3 min-w-0">
+          <Avatar className="w-11 h-11 shrink-0 shadow-sm">
+            <AvatarFallback className="rounded-2xl font-black text-white text-base" style={{ backgroundColor: accent }}>
+              {member.name.charAt(0).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <p className="font-black text-base text-slate-900 dark:text-white truncate">{member.name}</p>
+            <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+              {member.role}{subtitle ? ` · ${subtitle}` : ""}
+            </p>
+          </div>
         </div>
-        <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform", open ? "rotate-180" : "")} />
+        <div className="flex items-center gap-2 shrink-0">
+          {badges}
+          <ChevronDown className={cn("w-4 h-4 text-slate-400 transition-transform", open && "rotate-180")} />
+        </div>
       </button>
-      {open && <div className="px-3 pb-3 space-y-2 border-t border-slate-100 dark:border-white/5 pt-2">{children}</div>}
-    </div>
+      {open && (
+        <div className="px-3 pb-3 pt-3 border-t border-slate-100 dark:border-white/5 space-y-2 bg-slate-50/60 dark:bg-white/[0.02]">
+          {children}
+        </div>
+      )}
+    </section>
   );
 };
+
+const RowGroupLabel = ({ emoji, label, count }: { emoji: string; label: string; count: number }) => (
+  <div className="flex items-center gap-1.5 px-1 pt-1">
+    <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">{emoji} {label}</span>
+    <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/10 text-slate-500 dark:text-slate-400">{count}</span>
+  </div>
+);
 
 type MT = { id: string; title: string; module: string; stars: number; assigneeId: string; isCompleted: boolean; dueDate?: string; icon: any; onToggle: (c: boolean) => Promise<void> };
 
@@ -275,6 +305,7 @@ export default function TasksPage() {
   const [quickTitle, setQuickTitle] = React.useState("");
   const [quickStars, setQuickStars] = React.useState(2);
   const [savingQuick, setSavingQuick] = React.useState(false);
+  const [quickAssigneeId, setQuickAssigneeId] = React.useState<string>("");
 
   // Printable Excel-style matrix modal state
   const [printOpen, setPrintOpen] = React.useState(false);
@@ -317,9 +348,13 @@ export default function TasksPage() {
   const todayStr = format(new Date(), "yyyy-MM-dd");
 
   const defaultAssignee = React.useMemo(() => {
+    if (quickAssigneeId) {
+      const picked = familyMembers.find(m => m.id === quickAssigneeId);
+      if (picked) return picked;
+    }
     if (mid) return ga(mid);
     return familyMembers.find(m => m.role.includes("Çocuk")) || familyMembers[0];
-  }, [mid, ga, familyMembers]);
+  }, [quickAssigneeId, mid, ga, familyMembers]);
 
   const rollbackRecords = async (key: string) => {
     if (!familyId) return;
@@ -647,7 +682,10 @@ export default function TasksPage() {
     const pt = fil.filter(t => !t.isRecurring && !t.completed);
     const ct = fil.filter(t => !t.isRecurring && t.completed);
     const habits = fil.filter(t => t.isRecurring);
-    const targetM = mid ? familyMembers.find(m => m.id === mid) : defaultAssignee;
+    const targetM = mid ? familyMembers.find(m => m.id === mid) : null;
+    const starsTotal = targetM
+      ? targetM.starBalance ?? 0
+      : familyMembers.reduce((sum, m) => sum + (m.starBalance ?? 0), 0);
     return {
       pt,
       ct,
@@ -655,40 +693,72 @@ export default function TasksPage() {
       stats: {
         pend: pt.length + pMod.length,
         habs: habits.length,
-        stars: targetM?.starBalance ?? 0,
+        done: ct.length + cMod.length,
+        stars: starsTotal,
       }
     };
-  }, [tasks, search, familyMembers, pMod.length, mid, ga, defaultAssignee]);
+  }, [tasks, search, familyMembers, pMod.length, cMod.length, mid, ga]);
 
   const todayLabel = format(new Date(), "d MMMM EEEE", { locale: tr });
-  const HC = [
-    "bg-red-50 border-red-200 text-red-900 dark:bg-red-500/20 dark:border-red-400/30 dark:text-red-100",
-    "bg-orange-50 border-orange-200 text-orange-900 dark:bg-orange-500/20 dark:border-orange-400/30 dark:text-orange-100",
-    "bg-purple-50 border-purple-200 text-purple-900 dark:bg-purple-500/20 dark:border-purple-400/30 dark:text-purple-100",
-    "bg-teal-50 border-teal-200 text-teal-900 dark:bg-teal-500/20 dark:border-teal-400/30 dark:text-teal-100",
-    "bg-pink-50 border-pink-200 text-pink-900 dark:bg-pink-500/20 dark:border-pink-400/30 dark:text-pink-100"
+
+  // Group everything by family member so similar tasks never mix up
+  const groupedMembers = familyMembers.filter(m => !mid || m.id === mid);
+  const pendingGroups = groupedMembers
+    .map((member) => {
+      const memberTasks = pt.filter(t => t.assigneeId === member.id);
+      const memberEzber = pMod.filter(t => t.module === "Ezber" && t.assigneeId === member.id);
+      const memberNamaz = pMod.filter(t => t.module === "Namaz" && t.assigneeId === member.id);
+      return {
+        member,
+        tasks: memberTasks,
+        ezber: memberEzber,
+        namaz: memberNamaz,
+        total: memberTasks.length + memberEzber.length + memberNamaz.length,
+      };
+    })
+    .filter(g => g.total > 0);
+
+  const completedGroups = groupedMembers
+    .map((member) => {
+      const memberTasks = ct.filter(t => t.assigneeId === member.id);
+      const memberMods = cMod.filter(t => t.assigneeId === member.id);
+      return { member, tasks: memberTasks, mods: memberMods, total: memberTasks.length + memberMods.length };
+    })
+    .filter(g => g.total > 0);
+
+  const habitGroups = groupedMembers
+    .map((member) => ({
+      member,
+      memberHabits: habits.filter(h => h.assigneeId === member.id),
+    }))
+    .filter(g => g.memberHabits.length > 0);
+
+  const statCards = [
+    { label: "Bekleyen Görev", value: stats.pend, icon: ListTodo, tint: "from-indigo-500 to-violet-500", soft: "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300" },
+    { label: "Alışkanlık", value: stats.habs, icon: Flame, tint: "from-orange-500 to-amber-500", soft: "bg-orange-50 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300" },
+    { label: "Tamamlanan", value: stats.done, icon: CheckCircle2, tint: "from-emerald-500 to-teal-500", soft: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300" },
+    { label: mid ? "Üye Yıldızı" : "Aile Yıldızı", value: stats.stars, icon: Star, tint: "from-amber-500 to-yellow-500", soft: "bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300" },
   ];
 
   return (
     <div className="space-y-6 pb-32 md:pb-12 font-sans">
-      <PageHeader title="Görevler & Yıldız Sistemi" className="bg-gradient-to-br from-[#090d16] via-[#1b1947] to-[#4f46e5] border border-white/10">
+      <PageHeader title="Görevler & Alışkanlıklar" className="bg-gradient-to-br from-[#090d16] via-[#1b1947] to-[#4f46e5] border border-white/10">
         <div className="flex flex-col items-center gap-4">
-          <p className="text-xs font-bold uppercase tracking-widest text-indigo-100">{todayLabel}</p>
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-indigo-100/90 bg-white/10 border border-white/15 rounded-full px-3 py-1 backdrop-blur">
+            <CalendarDays className="w-3.5 h-3.5" /> {todayLabel}
+          </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
-            <Button onClick={() => router.back()} className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md">
+            <Button onClick={() => router.back()} className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold backdrop-blur-md h-9 text-xs">
               <ArrowLeft className="w-4 h-4 mr-1" /> Geri
             </Button>
-            <span className="px-3 py-1.5 rounded-xl bg-white/15 border border-white/20 text-white text-xs font-bold backdrop-blur">
-              🔥 {stats.habs} alışkanlık
-            </span>
-            <Link href="/rewards">
-              <span className="px-3 py-1.5 rounded-xl bg-amber-300/90 hover:bg-amber-300 text-amber-900 text-xs font-black flex items-center gap-1 cursor-pointer transition-colors shadow-sm">
-                ⭐ {stats.stars} Yıldız
-              </span>
-            </Link>
             <Button onClick={() => openPrintDialog()} className="rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold backdrop-blur-md h-9 px-3.5 text-xs">
               <Printer className="w-3.5 h-3.5 mr-1.5" /> Yazdır / Excel
             </Button>
+            <Link href="/rewards">
+              <span className="h-9 px-3.5 rounded-xl bg-amber-300/95 hover:bg-amber-300 text-amber-950 text-xs font-black inline-flex items-center gap-1 cursor-pointer transition-colors shadow-sm">
+                <Star className="w-3.5 h-3.5 fill-amber-700 text-amber-700" /> Ödül Marketi
+              </span>
+            </Link>
             <Button onClick={() => { setEditTask(null); setFormOpen(true); }} className="rounded-xl bg-white text-indigo-700 hover:bg-white/90 font-black shadow-lg shadow-indigo-900/20 h-9 px-4 text-xs">
               <Plus className="w-4 h-4 mr-1" /> Detaylı Görev
             </Button>
@@ -697,18 +767,18 @@ export default function TasksPage() {
           <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-center w-full">
             <div className="relative flex-1 max-w-md mx-auto sm:mx-0 w-full">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/70" />
-              <Input placeholder="Görev ara..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9 rounded-xl h-10 bg-white/15 border-white/20 text-white placeholder:text-white/60 focus-visible:ring-2 focus-visible:ring-white/40 text-sm backdrop-blur-md" />
+              <Input placeholder="Görev, alışkanlık veya kişi ara..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9 rounded-xl h-10 bg-white/15 border-white/20 text-white placeholder:text-white/60 focus-visible:ring-2 focus-visible:ring-white/40 text-sm backdrop-blur-md" />
               {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/70 hover:text-white"><X className="w-4 h-4" /></button>}
             </div>
 
             <div className="flex items-center justify-center gap-1.5 overflow-x-auto pb-1 flex-wrap">
-              <button onClick={() => setMid(null)} className={cn("px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all", mid === null ? "bg-white text-indigo-700 shadow-md" : "bg-white/15 text-white border border-white/20 hover:bg-white/25")}>
+              <button onClick={() => { setMid(null); setQuickAssigneeId(""); }} className={cn("px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all", mid === null ? "bg-white text-indigo-700 shadow-md" : "bg-white/15 text-white border border-white/20 hover:bg-white/25")}>
                 Tümü
               </button>
               {familyMembers.map(m => (
-                <button key={m.id} onClick={() => setMid(m.id)} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border border-white/20", mid === m.id ? "text-white shadow-md" : "bg-white/15 text-white hover:bg-white/25")} style={mid === m.id ? { backgroundColor: m.color || "#6366f1" } : {}}>
+                <button key={m.id} onClick={() => { setMid(m.id); setQuickAssigneeId(m.id); }} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border border-white/20", mid === m.id ? "text-white shadow-md" : "bg-white/15 text-white hover:bg-white/25")} style={mid === m.id ? { backgroundColor: m.color || "#6366f1" } : {}}>
                   <span className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-black text-white bg-black/20">{m.name[0]}</span>
-                  <span>{m.name}</span>
+                  <span>{m.name.split(" ")[0]}</span>
                   <span className="opacity-75 text-[10px]">({m.starBalance ?? 0}⭐)</span>
                 </button>
               ))}
@@ -717,26 +787,78 @@ export default function TasksPage() {
         </div>
       </PageHeader>
 
-      <div className="max-w-5xl mx-auto w-full">
-        <div className="flex gap-1 border-b border-slate-200 dark:border-white/10 overflow-x-auto">
+      <div className="max-w-6xl mx-auto w-full space-y-5">
+        {/* Özet Kartları */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {statCards.map((s) => {
+            const Icon = s.icon;
+            return (
+              <div key={s.label} className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-4 shadow-sm flex items-center gap-3">
+                <div className={cn("w-11 h-11 rounded-2xl flex items-center justify-center shrink-0", s.soft)}>
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400 truncate">{s.label}</p>
+                  <p className="text-xl font-black text-slate-900 dark:text-white leading-tight">{s.value}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Sekmeler */}
+        <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-sm overflow-x-auto w-full sm:w-fit">
           {[
             { key: "tasks", lbl: "Görevler", cnt: pt.length + pMod.length, em: "✅" },
-            { key: "habits", lbl: "Alışkanlıklar & Seriler", cnt: habits.length, em: "🔥" },
+            { key: "habits", lbl: "Alışkanlıklar", cnt: habits.length, em: "🔥" },
             { key: "leaderboard", lbl: "Yıldız Sıralaması", cnt: familyMembers.length, em: "🏆" }
           ].map(t => (
-            <button key={t.key} onClick={() => setTab(t.key as "tasks" | "habits" | "leaderboard")} className={cn("flex items-center gap-2 px-4 py-3 text-sm font-bold transition-all border-b-2 -mb-[2px] shrink-0", tab === t.key ? "border-indigo-500 text-indigo-600 dark:text-indigo-400" : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300")}>
+            <button key={t.key} onClick={() => setTab(t.key as "tasks" | "habits" | "leaderboard")} className={cn("flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all flex-1 sm:flex-none", tab === t.key ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5")}>
               <span>{t.em}</span>{t.lbl}
-              {t.cnt > 0 && <span className={cn("px-1.5 py-0.5 rounded-lg text-[10px] font-black", tab === t.key ? "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300" : "bg-slate-100 dark:bg-slate-800 text-slate-500")}>{t.cnt}</span>}
+              {t.cnt > 0 && <span className={cn("px-1.5 py-0.5 rounded-lg text-[10px] font-black", tab === t.key ? "bg-white/20 text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-500")}>{t.cnt}</span>}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="max-w-6xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT MAIN COLUMN */}
         <div className="lg:col-span-8 space-y-5">
-          {/* Quick Inline Add Bar (with Star Reward Selector) */}
+          {/* Quick Inline Add Bar (with Member + Star Selector) */}
           <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 border border-slate-200 dark:border-white/10 shadow-sm space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                <Plus className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-sm font-black text-slate-900 dark:text-white">Hızlı {tab === "habits" ? "Alışkanlık" : "Görev"} Ekle</p>
+                <p className="text-[11px] font-semibold text-slate-400">Kime eklemek istediğini seç, karışıklık olmasın</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {familyMembers.map(m => {
+                const active = defaultAssignee?.id === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setQuickAssigneeId(m.id)}
+                    className={cn(
+                      "flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition-all shrink-0",
+                      active
+                        ? "text-white border-transparent shadow-sm"
+                        : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+                    )}
+                    style={active ? { backgroundColor: m.color || "#6366f1" } : undefined}
+                  >
+                    <span className={cn("w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-black", active ? "bg-white/25 text-white" : "bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200")}>{m.name[0]}</span>
+                    {m.name.split(" ")[0]}
+                  </button>
+                );
+              })}
+            </div>
+
             <form onSubmit={(e) => handleQuickAdd(e)} className="flex gap-2">
               <Input
                 value={quickTitle}
@@ -744,7 +866,7 @@ export default function TasksPage() {
                 placeholder={`${defaultAssignee?.name.split(" ")[0] || "Üye"} için hızlı ${tab === "habits" ? "alışkanlık" : "görev"} ekle...`}
                 className="h-11 rounded-2xl bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-sm font-medium"
               />
-              <Button type="submit" disabled={!quickTitle.trim() || savingQuick} className="h-11 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shrink-0">
+              <Button type="submit" disabled={!quickTitle.trim() || savingQuick} className="h-11 px-5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-bold shrink-0 shadow-md shadow-indigo-500/20">
                 <Plus className="w-4 h-4 mr-1" /> Ekle
               </Button>
             </form>
@@ -770,121 +892,175 @@ export default function TasksPage() {
 
           {tab === "tasks" && (
             <div className="space-y-4">
-              <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-sm">
                 {[
                   { key: "pending", lbl: "Yapılacaklar", cnt: pt.length + pMod.length, em: "📋" },
                   { key: "completed", lbl: "Tamamlananlar", cnt: ct.length + cMod.length, em: "✅" }
                 ].map(f => (
-                  <button key={f.key} onClick={() => setFilter(f.key as "pending" | "completed")} className={cn("flex-1 flex items-center justify-center gap-2 py-2.5 rounded-2xl text-xs font-bold transition-all", filter === f.key ? "bg-indigo-600 text-white shadow-md" : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/10")}>
+                  <button key={f.key} onClick={() => setFilter(f.key as "pending" | "completed")} className={cn("flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold transition-all", filter === f.key ? "bg-indigo-600 text-white shadow-md" : "text-slate-500 hover:bg-slate-50 dark:hover:bg-white/5")}>
                     <span>{f.em}</span>{f.lbl}<span className={cn("px-1.5 py-0.5 rounded-md text-[10px] font-black", filter === f.key ? "bg-white/20 text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-500")}>{f.cnt}</span>
                   </button>
                 ))}
               </div>
+
               {filter === "pending" ? (
-                <>
-                  {pt.length > 0 && (
-                    <CatGroup emoji="📌" title="Kişisel Görevler (Tamamla → ⭐ Kazan)" color={COLORS[6]} count={pt.length}>
-                      {pt.map((t, i) => (
-                        <TaskRow
-                          key={t.id}
-                          task={t}
-                          todayStr={todayStr}
-                          assignee={ga(t.assigneeId)}
-                          color={COLORS[i % COLORS.length]}
-                          onToggle={() => handleToggleTaskCompletion(t)}
-                          onToggleSubtask={(subId) => handleToggleSubtask(t, subId)}
-                          onDeductMissed={() => handleDeductMissedTask(t, false)}
-                          onEdit={() => { setEditTask(t); setFormOpen(true); }}
-                          onDelete={async () => { try { await deleteTask(t.id); toast({ title: "Silindi" }); } catch { toast({ title: "Hata", variant: "destructive" }); } }}
-                        />
-                      ))}
-                    </CatGroup>
-                  )}
-                  {pMod.filter(t => t.module === "Ezber").length > 0 && (
-                    <CatGroup emoji="🧠" title="Ezber (+2⭐)" color={MC["Ezber"]} count={pMod.filter(t => t.module === "Ezber").length}>
-                      {pMod.filter(t => t.module === "Ezber").map(mt => <ModRow key={mt.id} task={mt} assignee={ga(mt.assigneeId)} />)}
-                    </CatGroup>
-                  )}
-                  {pMod.filter(t => t.module === "Namaz").length > 0 && (
-                    <CatGroup emoji="🕌" title="Namaz (+1⭐)" color={MC["Namaz"]} count={pMod.filter(t => t.module === "Namaz").length}>
-                      {pMod.filter(t => t.module === "Namaz").map(mt => <ModRow key={mt.id} task={mt} assignee={ga(mt.assigneeId)} />)}
-                    </CatGroup>
-                  )}
-                  {pt.length === 0 && pMod.length === 0 && (
-                    <div className="text-center py-16 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-white/10">
-                      <div className="text-5xl mb-3">🎉</div>
-                      <p className="text-lg font-black">Süpersin!</p>
-                      <p className="text-sm text-slate-500 mt-1">Yapılacak görev kalmadı.</p>
-                    </div>
-                  )}
-                </>
+                pendingGroups.length > 0 ? (
+                  <div className="space-y-4">
+                    {pendingGroups.map(({ member, tasks: memberTasks, ezber, namaz, total }) => (
+                      <MemberSection
+                        key={member.id}
+                        member={member}
+                        subtitle={`${total} bekleyen iş`}
+                        badges={(
+                          <>
+                            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-black border border-amber-200/70 dark:border-amber-500/20">
+                              ⭐ {member.starBalance ?? 0}
+                            </span>
+                            <span className="px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[11px] font-black">{total}</span>
+                          </>
+                        )}
+                      >
+                        {memberTasks.length > 0 && (
+                          <div className="space-y-2">
+                            {ezber.length + namaz.length > 0 && <RowGroupLabel emoji="📌" label="Görevler" count={memberTasks.length} />}
+                            {memberTasks.map(t => (
+                              <TaskRow
+                                key={t.id}
+                                task={t}
+                                accent={member.color}
+                                todayStr={todayStr}
+                                onToggle={() => handleToggleTaskCompletion(t)}
+                                onToggleSubtask={(subId) => handleToggleSubtask(t, subId)}
+                                onDeductMissed={() => handleDeductMissedTask(t, false)}
+                                onEdit={() => { setEditTask(t); setFormOpen(true); }}
+                                onDelete={async () => { try { await deleteTask(t.id); toast({ title: "Silindi" }); } catch { toast({ title: "Hata", variant: "destructive" }); } }}
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {ezber.length > 0 && (
+                          <div className="space-y-2">
+                            <RowGroupLabel emoji="🧠" label="Ezber" count={ezber.length} />
+                            {ezber.map(mt => <ModRow key={mt.id} task={mt} accent={member.color} />)}
+                          </div>
+                        )}
+                        {namaz.length > 0 && (
+                          <div className="space-y-2">
+                            <RowGroupLabel emoji="🕌" label="Namaz" count={namaz.length} />
+                            {namaz.map(mt => <ModRow key={mt.id} task={mt} accent={member.color} />)}
+                          </div>
+                        )}
+                      </MemberSection>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-16 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-white/10">
+                    <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 flex items-center justify-center text-3xl">🎉</div>
+                    <p className="text-lg font-black">Süpersin!</p>
+                    <p className="text-sm text-slate-500 mt-1">Yapılacak görev kalmadı.</p>
+                  </div>
+                )
+              ) : completedGroups.length > 0 ? (
+                <div className="space-y-4">
+                  {completedGroups.map(({ member, tasks: memberTasks, mods, total }) => (
+                    <MemberSection
+                      key={member.id}
+                      member={member}
+                      subtitle={`${total} tamamlanan iş`}
+                      defaultOpen={true}
+                      badges={(
+                        <span className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[11px] font-black">{total}</span>
+                      )}
+                    >
+                      {memberTasks.length > 0 && (
+                        <div className="space-y-2">
+                          {memberTasks.map(t => (
+                            <TaskRow
+                              key={t.id}
+                              task={t}
+                              accent={member.color}
+                              todayStr={todayStr}
+                              onToggle={() => handleToggleTaskCompletion(t)}
+                              onToggleSubtask={(subId) => handleToggleSubtask(t, subId)}
+                              onDeductMissed={() => handleDeductMissedTask(t, false)}
+                              onEdit={() => { setEditTask(t); setFormOpen(true); }}
+                              onDelete={async () => { try { await deleteTask(t.id); toast({ title: "Silindi" }); } catch { toast({ title: "Hata", variant: "destructive" }); } }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      {mods.length > 0 && (
+                        <div className="space-y-2">
+                          {memberTasks.length > 0 && <RowGroupLabel emoji="📖" label="Ezber & Namaz" count={mods.length} />}
+                          {mods.map(mt => <ModRow key={mt.id} task={mt} accent={member.color} />)}
+                        </div>
+                      )}
+                    </MemberSection>
+                  ))}
+                </div>
               ) : (
-                <>
-                  {ct.length > 0 && (
-                    <CatGroup emoji="✅" title="Tamamlanan Görevler" color={COLORS[3]} count={ct.length} open={true}>
-                      {ct.map((t, i) => (
-                        <TaskRow
-                          key={t.id}
-                          task={t}
-                          todayStr={todayStr}
-                          assignee={ga(t.assigneeId)}
-                          color={COLORS[i % COLORS.length]}
-                          onToggle={() => handleToggleTaskCompletion(t)}
-                          onToggleSubtask={(subId) => handleToggleSubtask(t, subId)}
-                          onDeductMissed={() => handleDeductMissedTask(t, false)}
-                          onEdit={() => { setEditTask(t); setFormOpen(true); }}
-                          onDelete={async () => { try { await deleteTask(t.id); toast({ title: "Silindi" }); } catch { toast({ title: "Hata", variant: "destructive" }); } }}
-                        />
-                      ))}
-                    </CatGroup>
-                  )}
-                  {cMod.length > 0 && (
-                    <CatGroup emoji="📖" title="Tamamlanan Ezber & Namaz" color={COLORS[4]} count={cMod.length} open={true}>
-                      {cMod.map(mt => <ModRow key={mt.id} task={mt} assignee={ga(mt.assigneeId)} />)}
-                    </CatGroup>
-                  )}
-                  {ct.length === 0 && cMod.length === 0 && (
-                    <div className="text-center py-16 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-white/10">
-                      <div className="text-5xl mb-3">💤</div>
-                      <p className="text-lg font-black">Henüz biten yok</p>
-                      <p className="text-sm text-slate-500 mt-1">Tamamlanan görevler burada görünür.</p>
-                    </div>
-                  )}
-                </>
+                <div className="text-center py-16 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-white/10">
+                  <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-3xl">💤</div>
+                  <p className="text-lg font-black">Henüz biten yok</p>
+                  <p className="text-sm text-slate-500 mt-1">Tamamlanan görevler burada görünür.</p>
+                </div>
               )}
             </div>
           )}
 
           {tab === "habits" && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               <button
                 onClick={handleAddStarterHabits}
-                className="w-full p-4 rounded-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-emerald-500/10 border border-orange-200/50 dark:border-orange-500/20 flex items-center justify-between hover:scale-[1.01] transition-all cursor-pointer"
+                className="w-full p-4 rounded-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-emerald-500/10 border border-orange-200/60 dark:border-orange-500/20 flex items-center justify-between gap-3 hover:shadow-md transition-all cursor-pointer group"
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-orange-500 text-white font-bold flex items-center justify-center shadow-md">🔥</div>
-                  <div className="text-left">
-                    <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">Temel Alışkanlık Paketi Yükle (Yıldız Ödüllü)</h4>
-                    <p className="text-xs text-slate-500 font-medium">5 Hazır Alışkanlık (Her 3 günlük seride +3⭐ bonus)</p>
+                <div className="flex items-center gap-3 text-left">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white flex items-center justify-center shadow-md shrink-0">
+                    <Flame className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-black text-sm text-slate-900 dark:text-white">Temel Alışkanlık Paketi Yükle</h4>
+                    <p className="text-xs text-slate-500 font-medium">
+                      {defaultAssignee?.name.split(" ")[0] || "Üye"} için 5 hazır alışkanlık • her 3 günlük seride +3⭐
+                    </p>
                   </div>
                 </div>
-                <Sparkles className="w-5 h-5 text-orange-500" />
+                <Sparkles className="w-5 h-5 text-orange-500 shrink-0 group-hover:rotate-12 transition-transform" />
               </button>
 
-              {habits.length > 0 ? habits.map((h, i) => (
-                <HabitTrackerCard
-                  key={h.id}
-                  task={h}
-                  assignee={ga(h.assigneeId)}
-                  onToggleDay={(day, ic) => handleToggleHabitDayWithStars(h, day, ic)}
-                  onDeductMissed={() => handleDeductMissedTask(h, true)}
-                  onEdit={() => { setEditTask(h); setFormOpen(true); }}
-                  onDelete={async () => { try { await deleteTask(h.id); } catch { toast({ title: "Hata", variant: "destructive" }); } }}
-                  colorClass={HC[i % HC.length]}
-                />
-              )) : (
+              {habitGroups.length > 0 ? (
+                <div className="space-y-4">
+                  {habitGroups.map(({ member, memberHabits }) => (
+                    <MemberSection
+                      key={member.id}
+                      member={member}
+                      subtitle={`${memberHabits.length} alışkanlık`}
+                      badges={(
+                        <span className="px-2 py-1 rounded-lg bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-300 text-[11px] font-black">
+                          🔥 {memberHabits.length}
+                        </span>
+                      )}
+                    >
+                      <div className="space-y-2">
+                        {memberHabits.map(h => (
+                          <HabitTrackerCard
+                            key={h.id}
+                            task={h}
+                            assignee={ga(h.assigneeId)}
+                            accentColor={member.color}
+                            onToggleDay={(day, ic) => handleToggleHabitDayWithStars(h, day, ic)}
+                            onDeductMissed={() => handleDeductMissedTask(h, true)}
+                            onEdit={() => { setEditTask(h); setFormOpen(true); }}
+                            onDelete={async () => { try { await deleteTask(h.id); } catch { toast({ title: "Hata", variant: "destructive" }); } }}
+                          />
+                        ))}
+                      </div>
+                    </MemberSection>
+                  ))}
+                </div>
+              ) : (
                 <div className="text-center py-16 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-white/10">
-                  <div className="text-5xl mb-3">🔥</div>
+                  <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-orange-50 dark:bg-orange-500/15 flex items-center justify-center text-3xl">🔥</div>
                   <p className="text-lg font-black">Alışkanlık Edin</p>
                   <p className="text-sm text-slate-500 mt-1">Zinciri kırmadan devam edip seri bonusu yıldızları topla.</p>
                 </div>
@@ -954,19 +1130,33 @@ export default function TasksPage() {
         <div className="lg:col-span-4 space-y-5">
           {/* Quick Templates */}
           <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 p-4 shadow-sm">
-            <h3 className="font-black text-sm text-slate-900 dark:text-white mb-3 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-indigo-500" /> Hazır Görev Şablonları
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-black text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </span>
+                Hazır Şablonlar
+              </h3>
+              {defaultAssignee && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 shrink-0">
+                  <span className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-black text-white" style={{ backgroundColor: defaultAssignee.color || DEFAULT_ACCENT }}>
+                    {defaultAssignee.name[0]}
+                  </span>
+                  {defaultAssignee.name.split(" ")[0]} için
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-400 font-medium mt-1 mb-3 pl-10">Seçili kişiye tek tıkla eklenir</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
               {TASK_TEMPLATES.map((tpl) => (
                 <button
                   key={tpl.title}
                   type="button"
                   onClick={() => handleQuickAdd(undefined, tpl)}
-                  className="flex items-center justify-between p-2.5 rounded-2xl bg-slate-50 hover:bg-indigo-50 dark:bg-slate-800/70 dark:hover:bg-indigo-950/40 border border-slate-200/70 dark:border-slate-700/70 text-left transition-all active:scale-95"
+                  className="group flex items-center justify-between p-2.5 rounded-2xl bg-slate-50 hover:bg-indigo-50 dark:bg-slate-800/70 dark:hover:bg-indigo-950/40 border border-slate-200/70 dark:border-slate-700/70 hover:border-indigo-200 dark:hover:border-indigo-500/30 text-left transition-all active:scale-[0.98]"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-lg">{tpl.emoji}</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-base shrink-0">{tpl.emoji}</span>
                     <div className="min-w-0">
                       <p className="text-xs font-bold truncate text-slate-800 dark:text-slate-100">{tpl.title}</p>
                       <p className="text-[10px] text-slate-400 font-semibold">{tpl.recurring ? "Günlük alışkanlık" : "Tek seferlik görev"}</p>
@@ -984,7 +1174,9 @@ export default function TasksPage() {
           <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
             <div className="px-5 py-4 border-b border-slate-100 dark:border-white/5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Trophy className="w-5 h-5 text-amber-500" />
+                <span className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-500 flex items-center justify-center">
+                  <Trophy className="w-4 h-4" />
+                </span>
                 <h3 className="font-black text-sm text-slate-900 dark:text-white">Yıldız Sıralaması</h3>
               </div>
               <Link href="/rewards" className="text-xs font-bold text-indigo-600 hover:underline">
@@ -993,17 +1185,22 @@ export default function TasksPage() {
             </div>
             <div className="p-3 space-y-1">
               {[...familyMembers].sort((a, b) => (b.starBalance ?? 0) - (a.starBalance ?? 0)).map((m, i) => (
-                <div key={m.id} className="flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
-                  <span className={cn("w-7 h-7 rounded-full flex items-center justify-center font-black text-xs", i === 0 ? "bg-amber-400 text-white" : i === 1 ? "bg-slate-300 text-slate-700" : i === 2 ? "bg-orange-300 text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-500")}>{i + 1}</span>
-                  <Avatar className="w-8 h-8 border-2 border-white dark:border-slate-700">
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => { setMid(m.id); setQuickAssigneeId(m.id); setTab("tasks"); }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-slate-50 dark:hover:bg-white/5 transition-colors text-left"
+                >
+                  <span className={cn("w-7 h-7 rounded-full flex items-center justify-center font-black text-xs shrink-0", i === 0 ? "bg-amber-400 text-white" : i === 1 ? "bg-slate-300 text-slate-700" : i === 2 ? "bg-orange-300 text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-500")}>{i + 1}</span>
+                  <Avatar className="w-8 h-8 border-2 border-white dark:border-slate-700 shrink-0">
                     <AvatarFallback style={{ backgroundColor: m.color || "#6366f1" }} className="text-white text-xs font-bold">{m.name[0]}</AvatarFallback>
                   </Avatar>
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-sm truncate text-slate-900 dark:text-white">{m.name}</p>
                     <p className="text-[10px] text-slate-400 font-medium">Toplam {m.totalStarsEarned ?? 0}⭐</p>
                   </div>
-                  <span className="font-black text-sm text-amber-500">⭐ {m.starBalance ?? 0}</span>
-                </div>
+                  <span className="font-black text-sm text-amber-500 shrink-0">⭐ {m.starBalance ?? 0}</span>
+                </button>
               ))}
             </div>
           </div>
@@ -1051,7 +1248,7 @@ export default function TasksPage() {
             const previewRows = previewMember
               ? [
                   ...(printIncludeHabits ? tasks.filter((t) => t.assigneeId === previewMember.id && t.isRecurring) : []),
-                  ...(printIncludeTasks ? tasks.filter((t) => t.assigneeId === previewMember.id && !t.isRecurring) : []),
+                  ...(printIncludeTasks ? tasks.filter((t) => t.assigneeId === previewMember.id && !t.isRecurring && !t.completed) : []),
                 ].slice(0, 5)
               : [];
 

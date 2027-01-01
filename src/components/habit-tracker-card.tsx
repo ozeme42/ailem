@@ -23,6 +23,7 @@ const glassColors = {
 interface HabitTrackerCardProps {
   task: Task;
   assignee?: { name: string; avatar?: string; color?: string };
+  accentColor?: string;
   onToggleDay: (day: Date, isCompleted: boolean) => void;
   onDeductMissed?: () => void;
   onEdit: () => void;
@@ -33,6 +34,7 @@ interface HabitTrackerCardProps {
 export const HabitTrackerCard = React.forwardRef<HTMLDivElement, HabitTrackerCardProps>(({ 
   task, 
   assignee, 
+  accentColor,
   onToggleDay, 
   onDeductMissed,
   onEdit, 
@@ -84,7 +86,17 @@ export const HabitTrackerCard = React.forwardRef<HTMLDivElement, HabitTrackerCar
   return (
     <>
         {/* LİSTE ÖĞESİ GÖRÜNÜMÜ */}
-        <div ref={ref} className={cn("group flex items-center justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl transition-all duration-300 relative overflow-hidden cursor-pointer", colorClass || glassColors.CARD_BG, "hover:scale-[1.01] shadow-sm hover:shadow-md")} onClick={() => setIsStatsOpen(true)}>
+        <div
+            ref={ref}
+            style={accentColor ? { borderLeftColor: accentColor } : undefined}
+            className={cn(
+                "group flex items-center justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl transition-all duration-300 relative overflow-hidden cursor-pointer",
+                colorClass || glassColors.CARD_BG,
+                accentColor && "border-l-[3px]",
+                "hover:scale-[1.01] shadow-sm hover:shadow-md"
+            )}
+            onClick={() => setIsStatsOpen(true)}
+        >
             
             <div className="flex flex-col flex-1 min-w-0 pl-1 sm:pl-2">
                 <h4 className={cn("font-bold truncate text-sm sm:text-base", colorClass ? "opacity-90" : glassColors.TEXT_MAIN)}>{task.title}</h4>
